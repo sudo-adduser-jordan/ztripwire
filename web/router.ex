@@ -1,13 +1,15 @@
 defmodule TripwireWeb.Router do
   use TripwireWeb, :router
 
-  defp authorized(conn, _opts) do
-    if get_session(conn, :current_user) do
-      conn
-    else
-      conn
-      |> Phoenix.Controller.redirect(to: "/")
-      |> Plug.Conn.halt()
+  defp load_current_user(conn, _opts) do
+    case get_session(conn, :current_user) do
+      %{id: eve_id} ->
+        character = Tripwire.Accounts.get_character_by_eve_id(eve_id)
+
+        assign(conn, :current_user, character && %{id: character.eve_id, name: character.name})
+
+      _ ->
+        assign(conn, :current_user, nil)
     end
   end
 
@@ -18,22 +20,17 @@ defmodule TripwireWeb.Router do
     plug :put_root_layout, html: {TripwireWeb.RootLayout, :root}
     plug :protect_from_forgery
     plug :put_secure_browser_headers
+    plug :load_current_user
   end
 
   pipeline :api do
     plug :accepts, ["json"]
   end
 
-  pipeline :browser_authorized do
-    plug :browser
-    plug :authorized
-  end
-
   scope "/", TripwireWeb do
     pipe_through :browser
     get "/", HomeController, :home
-    get "/dashboard/Admin", DashboardController, :dashboard_admin_demo
-    get "/dashboard/User", DashboardController, :dashboard_user_demo
+    live "/dashboard/:user", DashboardLive
   end
 
   scope "/auth", TripwireWeb do
@@ -41,11 +38,6 @@ defmodule TripwireWeb.Router do
     get "/:provider", AuthController, :request
     get "/:provider/callback", AuthController, :callback
     delete "/logout", AuthController, :delete
-  end
-
-  scope "/", TripwireWeb do
-    pipe_through :browser_authorized
-    get "/dashboard/:user", DashboardController, :dashboard
   end
 
   if Application.compile_env(:tripwire, :dev_routes) do
