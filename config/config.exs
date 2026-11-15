@@ -31,7 +31,6 @@ config :tripwire, Tripwire.Vault,
   ]
 
 config :tripwire, TripwireWeb.Endpoint,
-  server: true,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,
   render_errors: [
@@ -67,6 +66,12 @@ config :tailwind,
     ),
     cd: Path.expand("..", __DIR__)
   ]
+
+config :tripwire, Tripwire.Log,
+  service: "tripwire",
+  sample_rate: 1.0,
+  test_path: "logs/test",
+  error_path: "logs/errors"
 
 config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",

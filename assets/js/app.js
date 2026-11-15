@@ -4,8 +4,52 @@ import { LiveSocket } from "phoenix_live_view"
 import { hooks as colocatedHooks } from "phoenix-colocated/tripwire"
 import topbar from "../vendor/topbar"
 import mapDrag, { ChartMount } from "./mapDrag"
+import GridWidget from "./gridWidget"
 
-const hooks = { ...colocatedHooks, MapDrag: mapDrag, ChartMount: ChartMount }
+const GridStack = {
+    mounted() {
+        this._tries = 0
+        this._ensure()
+    },
+
+    updated() {
+        if (window.TripwireGridStack) {
+            window.TripwireGridStack.init(this.el)
+            window.TripwireGridStack.refresh(this.el)
+        } else {
+            this._ensure()
+        }
+    },
+
+    // dashboard.js (gridstack lib) is 3MB+ and may still be downloading when
+    // LiveView mounts. Retry instead of leaving the grid hidden forever.
+    _ensure() {
+        if (window.TripwireGridStack) {
+            window.TripwireGridStack.init(this.el)
+            window.TripwireGridStack.refresh(this.el)
+            return
+        }
+        if (this._tries < 100) {
+            this._tries += 1
+            setTimeout(() => this._ensure(), 100)
+            return
+        }
+        // Last resort: never leave the dashboard invisible.
+        this.el.classList.remove('grid-stack-loading')
+    },
+
+    destroyed() {
+        window.TripwireGridStack?.destroy()
+    },
+}
+
+const hooks = {
+    ...colocatedHooks,
+    MapDrag: mapDrag,
+    ChartMount: ChartMount,
+    GridStack: GridStack,
+    GridWidget: GridWidget,
+}
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {

@@ -10,7 +10,8 @@
   </div>
 
   <div class=" flex flex-col p-2 ">
-    <div class="grid-stack" id="grid-stack">
+    <div class="grid-stack grid-stack-loading" id="grid-stack" phx-hook="GridStack">
+      <.settings :if={@settings_open} />
       <.system systems={@systems} selected_system_id={@selected_system_id} />
       <.notes />
       <.signatures
@@ -28,5 +29,3 @@
     </div>
   </div>
 </RootLayout.app>
-
-<.settings :if={@settings_open} />
