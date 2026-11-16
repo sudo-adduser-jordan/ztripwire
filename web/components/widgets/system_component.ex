@@ -16,15 +16,15 @@ defmodule TripwireWeb.SystemComponent do
       class="grid-stack-item"
       tabindex="0"
     >
-      <div class="grid-stack-item-content bg-base-100/50">
-        <div class="size-full">
-          <div id="" class="flex flex-col size-full ">
-            <div class="flex flex-row items-center w-full lg:p-8 lg:pb-4 sm:p-4 sm:pb-2 p-1 ">
-              <p class="text-2xl">System</p>
+      <div class="grid-stack-item-content bg-base-100/50 flex flex-col overflow-hidden">
+        <div class="flex min-h-0 size-full flex-col">
+          <ul class="list rounded-box shadow-md shrink-0">
+            <li class="list-row h-fit items-center gap-1 p-1">
+              <p class="px-1 text-lg font-semibold">System</p>
 
               <svg
                 tabindex="0"
-                class="size-6 mx-2"
+                class="size-5 opacity-60"
                 xmlns="http://www.w3.org/2000/svg"
                 fill="none"
                 viewBox="0 0 24 24"
@@ -38,29 +38,33 @@ defmodule TripwireWeb.SystemComponent do
                 />
               </svg>
 
-              <.icon name="hero-star" class="m-1 size-6" />
-            </div>
+              <.icon name="hero-star" class="size-5 opacity-60" />
 
-            <div class="flex flex-row flex-wrap gap-1 px-1 sm:px-4">
-              <button
-                :for={sys <- @systems}
-                class={"btn btn-xs " <> (if sys.id == @selected_system_id, do: "btn-primary", else: "btn-ghost")}
-                phx-click="select-system"
-                phx-value-id={sys.id}
-              >
-                {sys.name}
-              </button>
-              <span :if={@systems == []} class="text-sm opacity-50 p-1">No systems on map yet</span>
-            </div>
+              <span class="ml-auto text-xs opacity-60">
+                {length(@systems)} systems
+              </span>
+            </li>
+          </ul>
 
-            <div
-              id="system-chart"
-              phx-hook="ChartMount"
-              data-chart-fn="initSystemChart"
-              phx-update="ignore"
-              class="size-full"
+          <div class="flex flex-row flex-wrap gap-1 p-2">
+            <button
+              :for={sys <- @systems}
+              class={"btn btn-xs " <> (if sys.id == @selected_system_id, do: "btn-primary", else: "btn-ghost")}
+              phx-click="select-system"
+              phx-value-id={sys.id}
             >
-            </div>
+              {sys.name}
+            </button>
+            <span :if={@systems == []} class="p-1 text-sm opacity-50">No systems on map yet</span>
+          </div>
+
+          <div
+            id="system-chart"
+            phx-hook="ChartMount"
+            data-chart-fn="initSystemChart"
+            phx-update="ignore"
+            class="min-h-0 w-full flex-1"
+          >
           </div>
         </div>
       </div>

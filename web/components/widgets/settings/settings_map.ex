@@ -1,63 +1,85 @@
 defmodule TripwireWeb.SettingsMapComponent do
   use Phoenix.Component
 
+  attr :settings_tab, :string, default: "account"
+  attr :map_layout, :string, default: "default"
+
   def settings_map(assigns) do
     ~H"""
-    <input type="radio" name="my_tabs_6" class="tab" aria-label="Map" />
-    <div class="tab-content overflow-y-scroll bg-base-100/50 border-base-300 p-6" enabled>
-      Map Settings
-      <div
-        id="treeMap"
-        class="w-full h-96 mb-4 rounded-lg border border-base-300"
-        phx-hook="ChartMount"
-        data-chart-fn="initTreeMap"
-        phx-update="ignore"
-      >
-      </div>
-      <div class="flex flex-col gap-4 p-1 md:p-4">
-        <div class="flex flex-row gap-4">
-          <p class="w-25/100 sm:pl-8">Map Render</p>
-          <select class="select">
-            <option disabled selected>Default</option>
-            <option>Default</option>
-            <option>Radial</option>
-            <option>Top</option>
-            <option>Bottom</option>
-            <option>Left</option>
-            <option>Right</option>
-          </select>
+    <input
+      type="radio"
+      name="my_tabs_6"
+      class="tab"
+      aria-label="Map"
+      checked={@settings_tab == "map"}
+      phx-click="settings-tab"
+      phx-value-tab="map"
+    />
+    <div class="tab-content w-full max-w-full overflow-hidden p-3 sm:p-4">
+      <div class="flex min-h-0 w-full max-w-full flex-col gap-2 overflow-hidden sm:gap-3">
+        <p class="text-sm font-semibold">Map Settings</p>
+        <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
+          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Map Layout</p>
+          <form phx-change="map-layout" class="min-w-0">
+            <select name="layout" class="select select-sm w-full max-w-48">
+              <option value="default" selected={@map_layout == "default"}>Default</option>
+              <option value="radial" selected={@map_layout == "radial"}>Radial</option>
+              <option value="top" selected={@map_layout == "top"}>Top</option>
+              <option value="bottom" selected={@map_layout == "bottom"}>Bottom</option>
+              <option value="left" selected={@map_layout == "left"}>Left</option>
+              <option value="right" selected={@map_layout == "right"}>Right</option>
+            </select>
+          </form>
         </div>
 
-        <div class="flex flex-row gap-4">
-          <p class="w-4/10 sm:pl-8">Show Jump Lines</p>
-          <input type="checkbox" checked="checked" class="toggle toggle-primary" />
+        <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
+          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Show Jump Lines</p>
+          <input type="checkbox" checked="checked" class="toggle toggle-primary toggle-sm" />
         </div>
-        <div class="flex flex-row gap-4">
-          <p class="w-4/10 sm:pl-8">Show Line Glow</p>
-          <input type="checkbox" checked="checked" class="toggle toggle-secondary" />
+        <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
+          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Show Line Glow</p>
+          <input type="checkbox" checked="checked" class="toggle toggle-secondary toggle-sm" />
         </div>
-        <div class="flex flex-row gap-4">
-          <p class="w-4/10 sm:pl-8">Show Node Signatures</p>
-          <input type="checkbox" checked="checked" class="toggle toggle-neutral" />
-        </div>
-
-        <div class="flex flex-row gap-4">
-          <p class="w-25/100 sm:pl-8">Map Scale</p>
-          <input type="range" min="0" max="100" value="40" class="range range-primary" />
-        </div>
-        <div class="flex flex-row gap-4">
-          <p class="w-25/100 sm:pl-8">Line Weight</p>
-          <input type="range" min="0" max="100" value="40" class="range range-primary" />
-        </div>
-        <div class="flex flex-row gap-4">
-          <p class="w-25/100 sm:pl-8">Node Spacing</p>
-          <input type="range" min="0" max="100" value="40" class="range range-primary" />
+        <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
+          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Show Node Signatures</p>
+          <input type="checkbox" checked="checked" class="toggle toggle-neutral toggle-sm" />
         </div>
 
-        <div class="flex flex-row gap-4">
-          <p class="w-25/100 sm:pl-8">Background Image</p>
-          <label class="input">
-            <input type="text" placeholder="domain name" />
+        <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
+          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Map Scale</p>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value="40"
+            class="range range-primary range-xs min-w-0 max-w-full flex-1 sm:max-w-64"
+          />
+        </div>
+        <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
+          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Line Weight</p>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value="40"
+            class="range range-primary range-xs min-w-0 max-w-full flex-1 sm:max-w-64"
+          />
+        </div>
+        <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
+          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Node Spacing</p>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value="40"
+            class="range range-primary range-xs min-w-0 max-w-full flex-1 sm:max-w-64"
+          />
+        </div>
+
+        <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
+          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Background Image</p>
+          <label class="input input-sm min-w-0 max-w-full flex-1 sm:max-w-64">
+            <input type="text" placeholder="domain name" class="min-w-0" />
             <span class="label">.com</span>
           </label>
         </div>
