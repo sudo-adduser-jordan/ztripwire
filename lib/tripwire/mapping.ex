@@ -45,30 +45,23 @@ defmodule Tripwire.Mapping do
     |> Enum.map(fn conn -> {conn, conn.from_system, conn.to_system} end)
   end
 
-  # ViewBox is 1000x700 and nodes are 120x88, so origins clamp to 880x612.
-  @layout_max_x 880.0
-  @layout_max_y 612.0
-
-  @pan_free_limit 800
   @pan_pad_y 40
 
   @doc """
-  Clamps a chain-map pan origin. Nodes may extend past the left, right,
-  and bottom viewport edges, but never past the top edge, keeping a
-  small margin above the topmost node. Returns `{x, y}` floats.
+  Clamps a chain-map pan origin only to the top edge: the viewport never
+  pans above the topmost node, keeping a small margin above it. All other
+  directions pan freely. Returns `{x, y}` floats.
   """
   def clamp_pan(systems, x, y) do
-    {clamp_number(x, -@pan_free_limit, @pan_free_limit), clamp_top(systems, y)}
+    {x, clamp_top(systems, y)}
   end
 
-  defp clamp_top([], value), do: clamp_number(value, -@pan_free_limit, @pan_free_limit)
+  defp clamp_top([], value), do: value
 
   defp clamp_top(systems, value) do
     top = systems |> Enum.map(&(&1.y - @pan_pad_y)) |> Enum.min()
-    value |> max(-@pan_free_limit) |> min(top)
+    max(value, top)
   end
-
-  defp clamp_number(value, min, max), do: value |> max(min) |> min(max)
 
   @doc """
   Groups system ids into `{depth, [id]}` layers, sorted by depth. Depths
@@ -115,13 +108,12 @@ defmodule Tripwire.Mapping do
     |> depth_layers(connections)
     |> Enum.flat_map(fn {depth, members} ->
       n = length(members)
-      radius = if depth == 0 and n == 1, do: 0.0, else: min(150.0 * max(depth, 1), 330.0)
+      radius = if depth == 0 and n == 1, do: 0.0, else: 150.0 * max(depth, 1)
 
       Enum.with_index(members, fn id, i ->
         angle = 2 * :math.pi() * i / max(n, 1) + depth * 0.5
 
-        {id,
-         {clamp_x(460.0 + radius * :math.cos(angle)), clamp_y(325.0 + radius * :math.sin(angle))}}
+        {id, {460.0 + radius * :math.cos(angle), 325.0 + radius * :math.sin(angle)}}
       end)
     end)
     |> Elixir.Map.new(fn {id, {x, y}} -> {id, %{x: x, y: y}} end)
@@ -180,21 +172,18 @@ defmodule Tripwire.Mapping do
 
     case orientation do
       "up" ->
-        {clamp_x(460.0 + (i - mid) * 150.0), clamp_y(590.0 - depth * 160.0)}
+        {460.0 + (i - mid) * 150.0, 590.0 - depth * 160.0}
 
       "left" ->
-        {clamp_x(860.0 - depth * 170.0), clamp_y(325.0 + (i - mid) * 120.0)}
+        {860.0 - depth * 170.0, 325.0 + (i - mid) * 120.0}
 
       "right" ->
-        {clamp_x(60.0 + depth * 170.0), clamp_y(325.0 + (i - mid) * 120.0)}
+        {60.0 + depth * 170.0, 325.0 + (i - mid) * 120.0}
 
       _ ->
-        {clamp_x(460.0 + (i - mid) * 150.0), clamp_y(60.0 + depth * 160.0)}
+        {460.0 + (i - mid) * 150.0, 60.0 + depth * 160.0}
     end
   end
-
-  defp clamp_x(value), do: value |> max(0.0) |> min(@layout_max_x)
-  defp clamp_y(value), do: value |> max(0.0) |> min(@layout_max_y)
 
   @doc """
   Finds a connection between two systems in either direction and updates it,
@@ -620,7 +609,7 @@ defmodule Tripwire.Mapping do
     %{solar_system_id: 30_000_142, name: "Jita", security: 0.9, x: 880.0, y: 380.0},
     %{solar_system_id: 30_000_201, name: "Tama", security: 0.2, x: 700.0, y: 540.0},
     %{solar_system_id: 30_000_301, name: "1DQ1-A", security: -1.0, x: 450.0, y: 560.0},
-    %{solar_system_id: 31_000_010, name: "Raravoss", alias: "Pochven", x: 200.0, y: 540.0}
+    %{solar_system_id: 31_000_010, name: "Raravoss", alias: "Pochven", sys_class: "Trig", x: 200.0, y: 540.0}
   ]
 
   @demo_shortcuts """
@@ -649,9 +638,9 @@ defmodule Tripwire.Mapping do
     {2, 4, "B274", "critical", "stable"},
     {4, 5, "K162", "stable", "stable"},
     {5, 6, "C140", "stable", "stable"},
-    {6, 7, "K162", "stable", "stable"},
-    {7, 8, "N968", "stable", "stable"},
-    {8, 9, "K162", "stable", "stable"}
+    {4, 7, "K162", "stable", "stable"},
+    {3, 8, "N968", "stable", "stable"},
+    {2, 9, "K162", "stable", "stable"}
   ]
 
   @demo_signatures %{
