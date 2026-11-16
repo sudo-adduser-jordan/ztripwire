@@ -78,7 +78,7 @@ defmodule TripwireWeb.DashboardLiveTest do
 
     [map] = Repo.all(Mapping.Map)
     assert map.mask_id == mask.id
-    assert length(Mapping.list_systems(map.id)) == 10
+    assert length(Mapping.list_systems(map.id)) == 13
 
     assert html =~ "C3"
     assert html =~ "K162"
@@ -92,7 +92,7 @@ defmodule TripwireWeb.DashboardLiveTest do
     assert_push_event(view, "reset-pan", %{x: 0, y: 20.0})
 
     reloaded = Mapping.get_system!(system.id)
-    assert reloaded.x == 460.0
+    assert reloaded.x == 572.5
     assert reloaded.y == 60.0
   end
 
@@ -536,7 +536,7 @@ defmodule TripwireWeb.DashboardLiveTest do
     assert Mapping.get_system!(other.id).y == 220.0
   end
 
-  test "connections render as orthogonal paths", %{conn: conn, character: character} do
+  test "connections render as straight paths", %{conn: conn, character: character} do
     {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
 
     {:ok, other} =
@@ -544,11 +544,11 @@ defmodule TripwireWeb.DashboardLiveTest do
 
     {:ok, _link, _new?} = Mapping.upsert_connection(map.id, system.id, other.id)
 
-    # first load applies the top tree layout: parent above child, vertical edge
+    # first load applies the top tree layout: parent above child, straight edge
     {:ok, _view, html} = live(login(conn, character), ~p"/dashboard")
 
     assert html =~ "<path"
-    assert html =~ "M 520.0 104.0 V 184.0 H 520.0 V 264.0"
+    assert html =~ "M 520.0 104.0 L 520.0 264.0"
   end
 
   test "row guides and counts outline systems per row", %{conn: conn, character: character} do
@@ -687,8 +687,8 @@ defmodule TripwireWeb.DashboardLiveTest do
       |> element(~s|#settings-widget form[phx-change="map-layout"]|)
       |> render_change(%{layout: "bottom"})
 
-    assert html =~ "translate(460.0, 590.0)"
-    refute html =~ "translate(460.0, 60.0)"
+    assert html =~ "translate(572.5, 590.0)"
+    refute html =~ "translate(572.5, 60.0)"
   end
 
   test "delete then undo restores the signature", %{conn: conn, character: character} do
