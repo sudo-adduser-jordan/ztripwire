@@ -73,6 +73,7 @@
         module={TripwireWeb.LiveComponents.NotesLive}
         id="notes-live"
         selected_system_id={@selected_system_id}
+        selected_system_name={@selected_system_name}
         comments={@comments}
         character={@character}
       />
@@ -80,6 +81,7 @@
         module={TripwireWeb.LiveComponents.SignaturesLive}
         id="signatures"
         selected_system_id={@selected_system_id}
+        selected_system_name={@selected_system_name}
         signatures={@signatures}
         character={@character}
       />
@@ -87,6 +89,8 @@
         module={TripwireWeb.LiveComponents.MapLive}
         id="map-live"
         map_id={@map && @map.id}
+        map={@map}
+        maps={Map.get(assigns, :maps, [])}
         systems={@systems}
         connections={@connections}
         selected_system_id={@selected_system_id}
