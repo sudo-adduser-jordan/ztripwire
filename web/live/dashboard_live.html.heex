@@ -92,51 +92,6 @@
         selected_system_id={@selected_system_id}
         map_name={if @map, do: @map.name, else: "Demo"}
       />
-      <div class="grid-stack-item" gs-w="6" gs-h="4" gs-x="0" gs-y="18">
-        <div class="grid-stack-item-content bg-base-100/50 flex min-h-0 flex-col gap-2 p-2">
-          <p class="text-lg font-semibold">System</p>
-          <form phx-submit="update-system" class="flex flex-col gap-2">
-            <label class="form-control">
-              <span class="label label-text">Alias</span>
-              <input
-                name="system[alias]"
-                value={@sys_form["alias"]}
-                placeholder="Optional alias"
-                autocomplete="off"
-                class="input input-bordered input-sm w-full"
-              />
-            </label>
-            <label class="label cursor-pointer justify-start gap-2">
-              <input
-                type="checkbox"
-                name="system[locked]"
-                value="true"
-                checked={@sys_form["locked"] in [true, "true", "on"]}
-                class="checkbox checkbox-sm"
-              />
-              <span class="label-text">Locked</span>
-            </label>
-            <div class="flex gap-2">
-              <button type="submit" class="btn btn-primary btn-sm">Save</button>
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                phx-click="delete-system"
-                data-confirm="Delete this system?"
-              >
-                Delete
-              </button>
-            </div>
-          </form>
-          <div id="occupants">
-            <p class="text-sm font-semibold">Occupants ({length(@occupants)})</p>
-            <ul class="text-xs">
-              <li :for={occ <- @occupants}>{occ.character_name} — {occ.system_name}</li>
-            </ul>
-            <p :if={@occupants == []} class="text-xs opacity-50">No tracked occupants.</p>
-          </div>
-        </div>
-      </div>
     </div>
   </div>
 
