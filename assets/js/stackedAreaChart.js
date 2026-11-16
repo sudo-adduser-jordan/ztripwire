@@ -3,6 +3,7 @@ import * as echarts from 'echarts'
 let stackedChart = null
 
 const stackedChartOptions = {
+    backgroundColor: 'transparent',
     animationDurationUpdate: 100,
     grid: {
         top: '10%',
@@ -40,7 +41,13 @@ const stackedChartOptions = {
             name: 'Ships Destoryed',
             type: 'line',
             stack: 'Total',
-            areaStyle: {},
+            symbol: 'circle',
+            showSymbol: true,
+            symbolSize: 6,
+            color: '#ee6666',
+            lineStyle: { width: 2, color: '#ee6666' },
+            itemStyle: { color: 'transparent', borderColor: '#ee6666', borderWidth: 2 },
+            areaStyle: { color: '#ee6666', opacity: 0.25 },
             emphasis: {
                 focus: 'series',
             },
@@ -50,7 +57,13 @@ const stackedChartOptions = {
             name: 'Pods Destroyed',
             type: 'line',
             stack: 'Total',
-            areaStyle: {},
+            symbol: 'circle',
+            showSymbol: true,
+            symbolSize: 6,
+            color: '#fac858',
+            lineStyle: { width: 2, color: '#fac858' },
+            itemStyle: { color: 'transparent', borderColor: '#fac858', borderWidth: 2 },
+            areaStyle: { color: '#fac858', opacity: 0.25 },
             emphasis: {
                 focus: 'series',
             },
@@ -60,7 +73,13 @@ const stackedChartOptions = {
             name: 'Jumps',
             type: 'line',
             stack: 'Total',
-            areaStyle: {},
+            symbol: 'circle',
+            showSymbol: true,
+            symbolSize: 6,
+            color: '#91cc75',
+            lineStyle: { width: 2, color: '#91cc75' },
+            itemStyle: { color: 'transparent', borderColor: '#91cc75', borderWidth: 2 },
+            areaStyle: { color: '#91cc75', opacity: 0.25 },
             emphasis: {
                 focus: 'series',
             },
@@ -70,7 +89,13 @@ const stackedChartOptions = {
             name: 'NPCs Destroyed',
             type: 'line',
             stack: 'Total',
-            areaStyle: {},
+            symbol: 'circle',
+            showSymbol: true,
+            symbolSize: 6,
+            color: '#5470c6',
+            lineStyle: { width: 2, color: '#5470c6' },
+            itemStyle: { color: 'transparent', borderColor: '#5470c6', borderWidth: 2 },
+            areaStyle: { color: '#5470c6', opacity: 0.25 },
             emphasis: {
                 focus: 'series',
             },
