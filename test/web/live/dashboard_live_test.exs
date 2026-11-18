@@ -231,6 +231,96 @@ defmodule TripwireWeb.DashboardLiveTest do
     assert [%Mapping.Signature{sig_id: "NEW-002"}] = Mapping.list_signatures(system.id)
   end
 
+  test "confirming the stale toast drops wormhole connections and hides orphan nodes", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, neighbour} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+    {:ok, lone} = Mapping.add_system_to_map(map, %{solar_system_id: 3, name: "J150323"})
+
+    {:ok, _, _} = Mapping.upsert_connection(map.id, system.id, neighbour.id, %{hole_type: "O477"})
+
+    {:ok, _} =
+      Mapping.create_signature(
+        system,
+        %{
+          sig_id: "ABC-123",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (O477)"
+        },
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#system-container button[title='Select system J150321']")
+    |> render_click()
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "NEW-002\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    assert render(view) =~ "stale-toast"
+
+    view |> element("#stale-toast button[phx-click='delete-stale']") |> render_click()
+
+    html = render(view)
+    refute html =~ "stale-toast"
+    refute html =~ "ABC-123"
+
+    assert Mapping.connection_between(map.id, system.id, neighbour.id) == nil
+
+    assert %Mapping.MapSystem{hidden_at: hidden} = Mapping.get_system!(neighbour.id)
+    refute is_nil(hidden)
+    assert is_nil(Mapping.get_system!(lone.id).hidden_at)
+
+    assert html =~ "J150323"
+    refute html =~ "J150322"
+  end
+
+  test "pasting wormhole signatures auto-links systems sharing the scan", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, jita} = Mapping.add_system_to_map(map, %{solar_system_id: 30_000_142, name: "J150099"})
+
+    {:ok, _} =
+      Mapping.create_signature(
+        jita,
+        %{
+          sig_id: "TUV-679",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (M555)"
+        },
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#system-container button[title='Select system J150321']")
+    |> render_click()
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "TUV-679\tCosmic Signature\tUnstable Wormhole (M555)\t100.00%\t1.21 AU"
+    })
+
+    assert %Mapping.MapConnection{hole_type: "M555"} =
+             connection =
+             Mapping.connection_between(map.id, system.id, jita.id)
+
+    assert render(view) =~ "connection-#{connection.id}"
+  end
+
   test "dismissing the stale toast keeps missing signatures", %{
     conn: conn,
     character: character
@@ -839,14 +929,14 @@ defmodule TripwireWeb.DashboardLiveTest do
 
     assert html =~ ~s|id="system-copy"|
     assert view |> element("#topbar-system") |> render() =~ "J150321"
-    assert view |> element("#system-container p") |> render() =~ "J150321"
+    assert view |> element("#system-copy") |> render() =~ "J150321"
 
     view
     |> element("#system-container button[title='Select system J150322']")
     |> render_click()
 
     assert view |> element("#topbar-system") |> render() =~ "J150322"
-    assert view |> element("#system-container p") |> render() =~ "J150322"
+    assert view |> element("#system-copy") |> render() =~ "J150322"
 
     copy_html = view |> element("#system-copy") |> render()
     assert copy_html =~ ~s|data-copy="J150322"|
@@ -1014,7 +1104,7 @@ defmodule TripwireWeb.DashboardLiveTest do
       assert html =~ "Manage masks"
 
       view
-      |> element("button[title=\"Remove Second Char']")
+      |> element(~s|button[title="Remove Second Char"]|)
       |> render_click()
 
       html = render(view)
@@ -1035,7 +1125,7 @@ defmodule TripwireWeb.DashboardLiveTest do
     refute has_element?(view, "#settings-widget")
 
     view
-    |> element("button[title=\"Manage masks']")
+    |> element(~s|button[title="Manage masks"]|)
     |> render_click()
 
     assert has_element?(view, "#settings-widget")
@@ -1216,7 +1306,7 @@ defmodule TripwireWeb.DashboardLiveTest do
 
     assert {_, {:live_redirect, %{to: "/dashboard"}}} =
              view
-             |> element("button[title=\"Remove #{character.name}']")
+             |> element(~s|button[title="Remove #{character.name}"]|)
              |> render_click()
   end
 
