@@ -995,7 +995,9 @@ defmodule TripwireWeb.DashboardLive do
         }
 
         case Mapping.update_connection(conn, attrs) do
-          {:ok, _} ->
+          {:ok, updated} ->
+            _ = Mapping.sync_connection_life(updated)
+
             {:noreply,
              socket
              |> assign(:conn_modal_open, false)
@@ -1873,36 +1875,31 @@ defmodule TripwireWeb.DashboardLive do
   # Pushes a wormhole signature's connection code onto the chain map:
   # connections touching the system with a blank code (or the signature's
   # previous code) adopt the new code so the map reflects the widget edit.
-  defp sync_map_hole_type(socket, _system, _old_code, nil), do: socket
-
   defp sync_map_hole_type(socket, system, old_code, new_code) do
-    targets =
-      Enum.filter(socket.assigns.connections, fn {conn, from, to} ->
-        (from.id == system.id or to.id == system.id) and
-          (conn.hole_type in [nil, ""] or
-             (not is_nil(old_code) and conn.hole_type == old_code))
-      end)
+    case new_code do
+      nil ->
+        socket
 
-    if targets == [] do
-      socket
-    else
-      Enum.each(targets, fn {conn, _, _} ->
-        Mapping.update_connection(conn, %{hole_type: new_code})
-      end)
+      _code ->
+        :ok =
+          Mapping.sync_signature_to_connections(
+            socket.assigns.map,
+            system,
+            old_code,
+            new_code
+          )
 
-      Tripwire.Tracking.broadcast_map_update(socket.assigns.map.id)
+        Tripwire.Tracking.broadcast_map_update(socket.assigns.map.id)
 
-      assign(socket, :connections, Mapping.list_connections_with_endpoints(socket.assigns.map.id))
+        assign(
+          socket,
+          :connections,
+          Mapping.list_connections_with_endpoints(socket.assigns.map.id)
+        )
     end
   end
 
-  defp sig_hole_code(%{site_type: "wormhole", type_name: name}) when is_binary(name) do
-    case Regex.run(~r/\b([A-Z][0-9]{3})\b/, String.upcase(name)) do
-      [_, code] -> code
-      _ -> nil
-    end
-  end
-
+  defp sig_hole_code(%{site_type: "wormhole", type_name: name}), do: SigParser.wormhole_code(name)
   defp sig_hole_code(_), do: nil
 
   defp suggest_systems(systems, query) when is_list(systems) do
