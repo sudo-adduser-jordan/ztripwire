@@ -1,6 +1,7 @@
 defmodule TripwireWeb.LiveComponents.MapLive do
   use TripwireWeb, :live_component
 
+  alias Tripwire.EveImages
   alias Tripwire.Mapping
   alias Tripwire.Signatures, as: SigParser
   alias Tripwire.Wormholes
@@ -336,10 +337,39 @@ defmodule TripwireWeb.LiveComponents.MapLive do
                 />
                 <g
                   :if={occupied_count(@occupants, system.id) > 0}
-                  transform="translate(104, 8)"
+                  transform="translate(104, 0)"
                 >
                   <title>{occupied_names(@occupants, system.id)}</title>
-                  <circle r="8" class="fill-primary" />
+                  <clipPath id={"occupant-clip-#{system.id}"}>
+                    <rect x="-8" y="-8" width="16" height="16" rx="4" />
+                  </clipPath>
+                  <image
+                    href={
+                      EveImages.character_portrait(system_occupant(@occupants, system.id).eve_id, 32)
+                    }
+                    x="-8"
+                    y="-8"
+                    width="16"
+                    height="16"
+                    preserveAspectRatio="xMidYMid slice"
+                    clip-path={"url(#occupant-clip-#{system.id})"}
+                    onerror="this.onerror=null;this.setAttribute('href','/images/alliance-default.png')"
+                  />
+                  <rect
+                    x="-8"
+                    y="-8"
+                    width="16"
+                    height="16"
+                    rx="4"
+                    class="fill-none stroke-primary"
+                    stroke-width="1.5"
+                  />
+                </g>
+                <g
+                  :if={occupied_count(@occupants, system.id) > 1}
+                  transform="translate(117, 13)"
+                >
+                  <circle r="7" class="fill-primary" />
                   <text y="3" text-anchor="middle" class="fill-primary-content text-[9px] font-bold">
                     {occupied_count(@occupants, system.id)}
                   </text>
@@ -590,11 +620,21 @@ defmodule TripwireWeb.LiveComponents.MapLive do
     Enum.count(occupants, &(&1.system_id == system_id))
   end
 
+  defp system_occupant(occupants, system_id) do
+    Enum.find(occupants, &(&1.system_id == system_id))
+  end
+
   defp occupied_names(occupants, system_id) do
     occupants
     |> Enum.filter(&(&1.system_id == system_id))
-    |> Enum.map_join(", ", & &1.character_name)
+    |> Enum.map_join("\n", &occupant_label/1)
   end
+
+  defp occupant_label(%{character_name: name, ship_name: ship})
+       when is_binary(ship) and ship != "",
+       do: "#{name} - #{ship}"
+
+  defp occupant_label(%{character_name: name}), do: name
 
   defp node_activity(stats, system_id) do
     case Map.get(stats, system_id) do

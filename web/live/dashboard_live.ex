@@ -10,6 +10,8 @@ defmodule TripwireWeb.DashboardLive do
 
   @demo_character_eve_id 9_000_002
   @demo_character_name "Demo User"
+  @demo_ship_name "Cenotaph"
+  @demo_ship_type_id 85_086
   @topbar_refresh_ms 60_000
   @chart_refresh_ms 60_000
   @chart_ranges ~w(24h 48h week)
@@ -32,6 +34,33 @@ defmodule TripwireWeb.DashboardLive do
     {:ok, assign(socket, :characters, session_characters(session, socket.assigns.character))}
   end
 
+  defp ensure_demo_presence(character, map, systems) do
+    case Enum.find(systems, &(&1.alias == "Home")) do
+      %{id: _} = home ->
+        Tracking.DemoPresence.ensure_started(character, map, home, ship_name: @demo_ship_name)
+
+      nil ->
+        :ok
+    end
+  end
+
+  defp refresh_occupants(socket) do
+    occupants =
+      if socket.assigns.map, do: Tracking.list_occupants(socket.assigns.map.id), else: []
+
+    assign(socket, :occupants, occupants)
+  end
+
+  defp assign_demo_presence(socket) do
+    {system_name, online, ship_type_id} =
+      fetch_character_presence(socket.assigns.character)
+
+    socket
+    |> assign(:current_system_name, system_name)
+    |> assign(:character_online, online)
+    |> assign(:ship_type_id, ship_type_id)
+  end
+
   defp mount_demo(socket) do
     {:ok, character} =
       Accounts.upsert_character(%{
@@ -44,6 +73,7 @@ defmodule TripwireWeb.DashboardLive do
     {:ok, _} = Masks.add_membership(mask, character)
     {:ok, map} = Mapping.ensure_demo_map(mask.id)
     systems = ensure_jita_system(map, Mapping.list_systems(map.id))
+    ensure_demo_presence(character, map, systems)
 
     socket
     |> assign(:current_user, nil)
@@ -55,6 +85,7 @@ defmodule TripwireWeb.DashboardLive do
     |> assign(:maps, Mapping.list_maps_for_mask(mask.id))
     |> assign(:systems, visible_systems(systems))
     |> assign(:connections, Mapping.list_connections_with_endpoints(map.id))
+    |> refresh_occupants()
     |> apply_tree_layout("top")
     |> assign(:selected_system_id, nil)
     |> assign(:selected_system_name, nil)
@@ -83,6 +114,7 @@ defmodule TripwireWeb.DashboardLive do
     })
     |> assign(:sig_errors, [])
     |> assign_topbar_defaults()
+    |> assign_demo_presence()
     |> assign(:sso_configured?, Tripwire.SSO.configured?())
     |> subscribe_to_map(map.id)
     |> schedule_topbar_load()
@@ -222,7 +254,10 @@ defmodule TripwireWeb.DashboardLive do
         socket
       end
 
-    {:noreply, put_flash(socket, :info, "#{name} jumped into #{system.name}")}
+    {:noreply,
+     socket
+     |> refresh_occupants()
+     |> put_flash(:info, "#{name} jumped into #{system.name}")}
   end
 
   def handle_info(:load_topbar, socket) do
@@ -233,7 +268,7 @@ defmodule TripwireWeb.DashboardLive do
     end
 
     schedule_topbar_refresh()
-    {:noreply, socket}
+    {:noreply, refresh_occupants(socket)}
   end
 
   def handle_info(:refresh_topbar, socket) do
@@ -244,7 +279,7 @@ defmodule TripwireWeb.DashboardLive do
     end
 
     schedule_topbar_refresh()
-    {:noreply, socket}
+    {:noreply, refresh_occupants(socket)}
   end
 
   def handle_info({:topbar_loaded, data}, socket) do
@@ -257,9 +292,7 @@ defmodule TripwireWeb.DashboardLive do
        data.current_system_name || socket.assigns.current_system_name
      )
      |> assign(:character_online, data.character_online)
-     |> assign(:ship_name, topbar_ship_name(socket.assigns.character, data.ship_name))
      |> assign(:ship_type_id, data.ship_type_id)
-     |> assign(:tracked_characters, data.tracked_characters)
      |> assign(:topbar_now, data.now)}
   end
 
@@ -1213,10 +1246,7 @@ defmodule TripwireWeb.DashboardLive do
   end
 
   def handle_event("refresh-occupants", _params, socket) do
-    occupants =
-      if socket.assigns.map, do: Tripwire.Tracking.list_occupants(socket.assigns.map.id), else: []
-
-    {:noreply, assign(socket, :occupants, occupants)}
+    {:noreply, refresh_occupants(socket)}
   end
 
   def handle_event("create-flare", %{"flare" => params}, socket) do
@@ -2070,9 +2100,7 @@ defmodule TripwireWeb.DashboardLive do
     |> assign(:tq_players, nil)
     |> assign(:current_system_name, nil)
     |> assign(:character_online, nil)
-    |> assign(:ship_name, nil)
     |> assign(:ship_type_id, nil)
-    |> assign(:tracked_characters, [])
     |> assign(:topbar_now, DateTime.utc_now())
     |> assign(:grid_locked, true)
     |> assign(:system_search, "")
@@ -2132,6 +2160,7 @@ defmodule TripwireWeb.DashboardLive do
        socket
        |> assign(:character, character)
        |> assign(:characters, characters)
+       |> refresh_occupants()
        |> put_flash(:info, visibility_flash(updated))}
     else
       _ -> {:noreply, put_flash(socket, :error, "Character not found")}
@@ -2177,7 +2206,7 @@ defmodule TripwireWeb.DashboardLive do
         _ -> {false, nil}
       end
 
-    {current_system_name, character_online, ship_name, ship_type_id} =
+    {current_system_name, character_online, ship_type_id} =
       fetch_character_presence(character)
 
     %{
@@ -2185,15 +2214,17 @@ defmodule TripwireWeb.DashboardLive do
       tq_players: tq_players,
       current_system_name: current_system_name,
       character_online: character_online,
-      ship_name: ship_name,
       ship_type_id: ship_type_id,
-      tracked_characters: Tracking.list_tracked_characters(),
       now: DateTime.utc_now()
     }
   end
 
-  defp fetch_character_presence(nil), do: {nil, nil, nil, nil}
-  defp fetch_character_presence(%{refresh_token: nil}), do: {nil, nil, nil, nil}
+  defp fetch_character_presence(nil), do: {nil, nil, nil}
+
+  defp fetch_character_presence(%{eve_id: @demo_character_eve_id}),
+    do: {"J150321", true, @demo_ship_type_id}
+
+  defp fetch_character_presence(%{refresh_token: nil}), do: {nil, nil, nil}
 
   defp fetch_character_presence(character) do
     with {:ok, token} <- ESI.valid_access_token(character),
@@ -2204,11 +2235,10 @@ defmodule TripwireWeb.DashboardLive do
           _ -> nil
         end
 
-      {ship_name, ship_type_id} =
+      ship_type_id =
         case ESI.get_character_ship(character.eve_id, token) do
-          {:ok, %{"ship_name" => name, "ship_type_id" => type_id}} -> {name, type_id}
-          {:ok, %{"ship_name" => name}} -> {name, nil}
-          _ -> {nil, nil}
+          {:ok, %{"ship_type_id" => type_id}} -> type_id
+          _ -> nil
         end
 
       system_name =
@@ -2223,16 +2253,13 @@ defmodule TripwireWeb.DashboardLive do
             nil
         end
 
-      {system_name, online, ship_name, ship_type_id}
+      {system_name, online, ship_type_id}
     else
-      _ -> {nil, nil, nil, nil}
+      _ -> {nil, nil, nil}
     end
   rescue
-    _ -> {nil, nil, nil, nil}
+    _ -> {nil, nil, nil}
   end
-
-  defp topbar_ship_name(%{ship_on_chain: false}, _ship), do: nil
-  defp topbar_ship_name(_character, ship), do: ship
 
   defp push_undo(socket, op), do: update(socket, :undo, &[op | &1])
 
