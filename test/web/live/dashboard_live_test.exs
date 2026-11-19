@@ -160,7 +160,14 @@ defmodule TripwireWeb.DashboardLiveTest do
     |> element("#chain-zoom-reset")
     |> render_click()
 
-    assert_push_event(view, "reset-pan", %{x: 0, y: 20.0})
+    home =
+      map.id
+      |> Mapping.list_systems()
+      |> Enum.find(&(&1.solar_system_id == map.home_solar_system_id))
+
+    assert_push_event(view, "reset-pan", %{x: x, y: 20.0})
+    assert_in_delta x, home.x + elem(Mapping.node_size(), 0) / 2 - 625.0, 0.001
+    assert render(view) =~ "1250.0 875.0"
 
     reloaded = Mapping.get_system!(system.id)
     assert reloaded.y == 60.0
@@ -221,6 +228,17 @@ defmodule TripwireWeb.DashboardLiveTest do
 
     {:ok, system} = Mapping.add_system_to_map(map, %{solar_system_id: 1, name: system_name})
     {mask, map, system}
+  end
+
+  defp column_keys(html) do
+    ~r/data-column="([a-z]+)"/
+    |> Regex.scan(html, capture: :all_but_first)
+    |> List.flatten()
+  end
+
+  defp at(html, text) do
+    {position, _length} = :binary.match(html, text)
+    position
   end
 
   test "unknown placeholder nodes render empty fields and stay out of the system list", %{
@@ -632,6 +650,8 @@ defmodule TripwireWeb.DashboardLiveTest do
   test "reset zoom notifies the map to reset its pan", %{conn: conn, character: character} do
     {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
 
+    {:ok, map} = Mapping.update_map(map, %{home_solar_system_id: 1, home_name: "J150321"})
+
     {:ok, other} =
       Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322", x: 880.0, y: 612.0})
 
@@ -641,6 +661,27 @@ defmodule TripwireWeb.DashboardLiveTest do
 
     assert html =~ ~s|id="chain-map"|
     assert html =~ "J150321"
+
+    view
+    |> element("#chain-zoom-reset")
+    |> render_click()
+
+    home =
+      map.id
+      |> Mapping.list_systems()
+      |> Enum.find(&(&1.solar_system_id == map.home_solar_system_id))
+
+    assert_push_event(view, "reset-pan", %{x: x, y: 20.0})
+    assert_in_delta x, home.x + elem(Mapping.node_size(), 0) / 2 - 625.0, 0.001
+  end
+
+  test "reset zoom without a home falls back to the top-left pan", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
     view
     |> element("#chain-zoom-reset")
@@ -1199,9 +1240,10 @@ defmodule TripwireWeb.DashboardLiveTest do
     child = Mapping.get_system!(child.id)
 
     path = view |> element("#connection-#{link.id}") |> render()
+    {node_w, node_h} = Mapping.node_size()
 
-    assert path =~ "M #{home.x + 60} #{home.y + 44}"
-    assert path =~ "L #{child.x + 60} #{child.y + 44}"
+    assert path =~ "M #{home.x + node_w / 2} #{home.y + node_h / 2}"
+    assert path =~ "L #{child.x + node_w / 2} #{child.y + node_h / 2}"
   end
 
   test "map-layout rearranges the tree", %{conn: conn} do
@@ -1209,13 +1251,19 @@ defmodule TripwireWeb.DashboardLiveTest do
 
     view |> element("#settings-button") |> render_click()
 
-    html =
-      view
-      |> element(~s|#settings-widget form[phx-change="map-layout"]|)
-      |> render_change(%{layout: "bottom"})
+    view
+    |> element(~s|#settings-widget form[phx-change="map-layout"]|)
+    |> render_change(%{layout: "bottom"})
 
-    assert html =~ "translate(693.3333333333331, 590.0)"
-    refute html =~ "translate(693.3333333333331, 60.0)"
+    map = Repo.one(Mapping.Map)
+
+    home =
+      Enum.find(Mapping.list_systems(map.id), &(&1.solar_system_id == map.home_solar_system_id))
+
+    node = view |> element("#node-#{home.id}") |> render()
+
+    assert node =~ ", 590.0)"
+    refute node =~ ", 60.0)"
   end
 
   test "demo user is admin and sees the Admin settings tab", %{conn: conn} do
@@ -1456,6 +1504,104 @@ defmodule TripwireWeb.DashboardLiveTest do
     assert table =~ "EOL"
     assert table =~ "Critical"
     assert table =~ ~r/2h 0[0-5]m/
+  end
+
+  test "clicking a signature column header sorts and toggles direction", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J000000")
+
+    {:ok, _} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "AAA-001", type_name: "Zeta Site"},
+        character
+      )
+
+    {:ok, _} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "BBB-002", type_name: "Alpha Site"},
+        character
+      )
+
+    {:ok, other} =
+      Mapping.add_system_to_map(Mapping.get_map!(system.map_id), %{
+        solar_system_id: 2,
+        name: "J000001"
+      })
+
+    {:ok, _, _} = Mapping.upsert_connection(system.map_id, system.id, other.id, %{})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#system-container button[title='Select system J000000']")
+    |> render_click()
+
+    view
+    |> element("#signatures th button[phx-value-column='name']")
+    |> render_click()
+
+    table = view |> element("#signatures table") |> render()
+    assert at(table, "BBB-002") < at(table, "AAA-001")
+
+    assert view |> element("#signatures th[data-column='name']") |> render() =~
+             ~s(aria-sort="ascending")
+
+    view
+    |> element("#signatures th button[phx-value-column='name']")
+    |> render_click()
+
+    table = view |> element("#signatures table") |> render()
+    assert at(table, "AAA-001") < at(table, "BBB-002")
+
+    assert view |> element("#signatures th[data-column='name']") |> render() =~
+             ~s(aria-sort="descending")
+
+    view
+    |> element("#system-container button[title='Select system J000001']")
+    |> render_click()
+
+    refute view |> element("#signature-columns") |> render() =~ ~s(aria-sort="ascending")
+    refute view |> element("#signature-columns") |> render() =~ ~s(aria-sort="descending")
+  end
+
+  test "signature column headers and body cells can be reordered", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J000000")
+    {:ok, _} = Mapping.create_signature(system, %{sig_id: "AAA-001"}, character)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#system-container button[title='Select system J000000']")
+    |> render_click()
+
+    assert column_keys(view |> element("#signature-columns") |> render()) ==
+             ~w(status id age type name life mass)
+
+    view
+    |> element("#signature-columns")
+    |> render_hook("reorder-columns", %{"order" => ~w(name id type mass age life status)})
+
+    header_html = view |> element("#signature-columns") |> render()
+    assert column_keys(header_html) == ~w(name id type mass age life status)
+
+    table = view |> element("#signatures table") |> render()
+
+    assert column_keys(table) ==
+             ~w(name id type mass age life status name id type mass age life status)
+
+    view
+    |> element("#signature-columns")
+    |> render_hook("reorder-columns", %{"order" => ~w(name bogus name)})
+
+    assert column_keys(view |> element("#signature-columns") |> render()) ==
+             ~w(name status id age type life mass)
   end
 
   test "delete then undo restores the signature", %{conn: conn, character: character} do
