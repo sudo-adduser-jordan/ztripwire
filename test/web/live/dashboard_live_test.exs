@@ -68,6 +68,37 @@ defmodule TripwireWeb.DashboardLiveTest do
     assert render(view) =~ "→"
   end
 
+  test "widgets settings tab hides unchecked widgets and keeps the settings panel", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+    render_click(view, "settings-tab", %{"tab" => "widgets"})
+
+    assert has_element?(view, "#toggle-widget-system")
+    assert has_element?(view, "#toggle-widget-notes")
+    assert has_element?(view, "#toggle-widget-signatures")
+    assert has_element?(view, "#toggle-widget-map")
+    refute has_element?(view, "#toggle-widget-settings")
+
+    view |> element("#toggle-widget-notes") |> render_click()
+    refute has_element?(view, "#notes")
+    assert has_element?(view, "#system-container")
+    assert has_element?(view, "#settings-widget")
+
+    view |> element("#toggle-widget-notes") |> render_click()
+    assert has_element?(view, "#notes")
+
+    view |> element("#toggle-widget-map") |> render_click()
+    refute has_element?(view, "#chain-map")
+    refute has_element?(view, "#map")
+
+    view |> element("#toggle-widget-system") |> render_click()
+    refute has_element?(view, "#system-container")
+
+    view |> element("#toggle-widget-signatures") |> render_click()
+    refute has_element?(view, "#signatures")
+  end
+
   test "demo wormhole signatures are labelled with their connection destination", %{conn: conn} do
     {:ok, _view, html} = live(conn, ~p"/dashboard")
 
@@ -1358,6 +1389,73 @@ defmodule TripwireWeb.DashboardLiveTest do
     table = view |> element("#signatures table") |> render()
     assert table =~ "Mass"
     assert table =~ "Destab"
+  end
+
+  test "signature table shows the age and life state of a signature", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, scanned} =
+      Mapping.create_signature(
+        system,
+        %{
+          sig_id: "ABC-123",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (N770)"
+        },
+        character
+      )
+
+    {:ok, _eol} =
+      Mapping.create_signature(
+        system,
+        %{
+          sig_id: "ABC-124",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (N771)",
+          life_length: 2 * 3600
+        },
+        character
+      )
+
+    {:ok, _critical} =
+      Mapping.create_signature(
+        system,
+        %{
+          sig_id: "ABC-125",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (N772)",
+          life_length: 600
+        },
+        character
+      )
+
+    Repo.update!(
+      Ecto.Changeset.change(scanned,
+        inserted_at:
+          DateTime.utc_now() |> DateTime.add(-7500, :second) |> DateTime.truncate(:second)
+      )
+    )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#system-container button[title='Select system J150321']")
+    |> render_click()
+
+    table = view |> element("#signatures table") |> render()
+
+    assert table =~ "Age"
+    assert table =~ "Life"
+    assert table =~ "Stable"
+    assert table =~ "EOL"
+    assert table =~ "Critical"
+    assert table =~ ~r/2h 0[0-5]m/
   end
 
   test "delete then undo restores the signature", %{conn: conn, character: character} do
