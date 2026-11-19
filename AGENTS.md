@@ -74,6 +74,12 @@ fix:
 - Compiled paths: `lib`, `web`, plus `test` under `MIX_ENV=test` (`mix.exs` `elixirc_paths`).
 - Mix aliases: `setup` (deps.get, ecto.setup, assets.setup, assets.build), `ecto.setup`, `ecto.reset`, `test` (create, migrate, test), `assets.setup/build/deploy`, `precommit` (compile warnings-as-errors, deps.unlock, format, test).
 
+## EVE SSO
+
+- `ueberauth` 0.11 generates the OAuth `state`, keeps it in the signed `ueberauth.state_param` cookie, and exposes it as `conn.private[:ueberauth_state_param]` only during the request phase; `ueberauth_eve_online` 1.0.4 re-checks the callback state against that private value and falls back to the raw signed cookie, which never matches. `AuthController` therefore reseeds the private param from the verified cookie (`Tripwire.SSO.state_param/1`) in a `:restore_state_param` plug before `plug Ueberauth`, keeping both CSRF checks working.
+- Failures whose message key is `csrf_attack` or `invalid_state` flash "login session expired, sign in again" (the wide event still logs the raw keys and messages); a stale cookie only needs a browser retry. Other failures are trimmed to their first line and `@detail_limit` characters before they reach the flash or the log, because EVE answers a bad code with a full HTML error page that overflows the session cookie.
+- The registered redirect URI is `http://localhost:4000/auth/evesso/callback`, so browse `localhost`, not `127.0.0.1`. Dev and prod share port 4000 with different `secret_key_base` values, so a cookie left by `task start` makes the first `task dev` login attempt fail once.
+
 ## Layout
 
 - `lib/tripwire/` contexts and support modules: `accounts`, `esi` (+ `esi/token_cache`), `mapping`, `masks`, `signatures` (scan-paste parser), `systems` (class/color/static tables), `tracking` (ESI location pollers and chain upkeep), `wormholes` (hole type database), `eve_images`, `zkill`, `sso`, `notifier`, `markdown`, `log`, plus `sync_server` (background jobs), `vault`, `repo`, `mailer`, `ecto_types`.
@@ -83,6 +89,7 @@ fix:
 - `priv/repo/` migrations and seeds; `priv/data/wormholes.json` hole type database; `assets/` Node front end (`package.json` deploy runs `mix assets.deploy`); `test/` mirrors `lib` and `web`.
 - Runtime log dirs (gitignored): `logs/test/`, `logs/errors/`.
 - The topbar character dropdown (`web/live_components/navigation_live.ex`) lays every character row out as ship toggle, large portrait toggle, name link, remove button: the ship and portrait icons hide/show that character's ship and character on chain through `web/components/character_visibility_component.ex` (`character_ship_toggle/1`, `character_portrait_toggle/1`), and the name switches characters via `/auth/switch/:eve_id`. Settings → Account cards reuse the same toggles.
+- The landing page (`web/pages/home.html.heex`) always shows the Demo button linking to `/Jita`; in demo mode it takes autofocus, otherwise the EVE SSO link does. The dev-only Metrics link to `/dev/dashboard` lives in Settings → Admin (`web/live_components/settings/settings_admin_live.ex`), rendered only when `dev_routes` is enabled, so non-admin dev users must type the URL.
 
 ## Map and signature sync
 
