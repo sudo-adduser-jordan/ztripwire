@@ -338,6 +338,158 @@ defmodule TripwireWeb.DashboardLiveTest do
     refute html =~ "J150322"
   end
 
+  test "removing missing signatures hides chains detached from home", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+    {:ok, map} = Mapping.update_map(map, %{home_solar_system_id: 1, home_name: "J150321"})
+    {:ok, branch} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+    {:ok, leaf} = Mapping.add_system_to_map(map, %{solar_system_id: 3, name: "J150323"})
+
+    {:ok, home_link, _} =
+      Mapping.upsert_connection(map.id, home.id, branch.id, %{hole_type: "N770"})
+
+    {:ok, branch_link, _} =
+      Mapping.upsert_connection(map.id, branch.id, leaf.id, %{hole_type: "B274"})
+
+    {:ok, _} =
+      Mapping.create_signature(
+        home,
+        %{
+          sig_id: "AAA-123",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (N770)"
+        },
+        character
+      )
+
+    {:ok, _} =
+      Mapping.create_signature(
+        branch,
+        %{
+          sig_id: "BBB-456",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (N770)"
+        },
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#system-container button[title='Select system J150321']")
+    |> render_click()
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "NEW-002\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    assert render(view) =~ "stale-toast"
+
+    view |> element("#stale-toast button[phx-click='delete-stale']") |> render_click()
+
+    assert Mapping.connection_between(map.id, home.id, branch.id) == nil
+    assert Mapping.connection_between(map.id, branch.id, leaf.id) != nil
+    refute is_nil(Mapping.get_system!(branch.id).hidden_at)
+    assert is_nil(Mapping.get_system!(home.id).hidden_at)
+    assert Mapping.list_signatures(home.id) |> Enum.map(& &1.sig_id) == ["NEW-002"]
+    assert Mapping.list_signatures(branch.id) == []
+
+    html = render(view)
+    assert html =~ "J150321"
+    refute html =~ "J150322"
+    refute html =~ "J150323"
+
+    refute has_element?(view, "#connection-#{home_link.id}")
+    refute has_element?(view, "#connection-#{branch_link.id}")
+  end
+
+  test "loop connections keep their glow without drawing the closing edge", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+    {:ok, a} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+    {:ok, b} = Mapping.add_system_to_map(map, %{solar_system_id: 3, name: "J150323"})
+
+    {:ok, first, _} = Mapping.upsert_connection(map.id, home.id, a.id)
+    {:ok, second, _} = Mapping.upsert_connection(map.id, a.id, b.id)
+    {:ok, closing, _} = Mapping.upsert_connection(map.id, b.id, home.id)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    connections = Mapping.list_connections_with_endpoints(map.id)
+    assert [cycle_id] = Mapping.cycle_connection_ids(connections) |> MapSet.to_list()
+    assert cycle_id == closing.id
+    assert cycle_id > first.id and cycle_id > second.id
+
+    refute has_element?(view, "#connection-#{cycle_id}")
+    assert has_element?(view, "#connection-#{first.id}")
+    assert has_element?(view, "#connection-#{second.id}")
+
+    assert view |> element("#node-#{home.id}") |> render() =~ "6 4"
+    assert view |> element("#node-#{b.id}") |> render() =~ "6 4"
+    refute view |> element("#node-#{a.id}") |> render() =~ "6 4"
+  end
+
+  test "pasting a linking scan keeps the tree positions and only hints the loop", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+    {:ok, map} = Mapping.update_map(map, %{home_solar_system_id: 1, home_name: "J150321"})
+
+    {:ok, a} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+    {:ok, b} = Mapping.add_system_to_map(map, %{solar_system_id: 3, name: "J150323"})
+    {:ok, jita} = Mapping.add_system_to_map(map, %{solar_system_id: 4, name: "J150324"})
+
+    {:ok, _, _} = Mapping.upsert_connection(map.id, home.id, a.id, %{hole_type: "N770"})
+    {:ok, _, _} = Mapping.upsert_connection(map.id, a.id, b.id, %{hole_type: "B274"})
+    {:ok, _, _} = Mapping.upsert_connection(map.id, b.id, jita.id, %{hole_type: "A641"})
+
+    {:ok, _} =
+      Mapping.create_signature(
+        jita,
+        %{
+          sig_id: "TUV-679",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (M555)"
+        },
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    before = Map.new([home.id, a.id, b.id, jita.id], &{&1, Mapping.get_system!(&1)})
+
+    view
+    |> element("#system-container button[title='Select system J150321']")
+    |> render_click()
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "TUV-679\tCosmic Signature\tUnstable Wormhole (M555)\t100.00%\t1.21 AU"
+    })
+
+    for id <- [home.id, a.id, b.id, jita.id] do
+      system = Mapping.get_system!(id)
+      assert {system.x, system.y} == {before[id].x, before[id].y}
+    end
+
+    link = Mapping.connection_between(map.id, home.id, jita.id)
+    assert %Mapping.MapConnection{} = link
+    refute has_element?(view, "#connection-#{link.id}")
+
+    assert view |> element("#node-#{home.id}") |> render() =~ "6 4"
+    assert view |> element("#node-#{jita.id}") |> render() =~ "6 4"
+    refute view |> element("#node-#{a.id}") |> render() =~ "6 4"
+  end
+
   test "pasting wormhole signatures auto-links systems sharing the scan", %{
     conn: conn,
     character: character
@@ -974,6 +1126,31 @@ defmodule TripwireWeb.DashboardLiveTest do
     assert xs == Enum.uniq(xs)
   end
 
+  test "layout reloads connections so edges follow the new node positions", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+    {:ok, child} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+    {:ok, link, _} = Mapping.upsert_connection(map.id, home.id, child.id)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+
+    view
+    |> element(~s|#settings-widget form[phx-change="map-layout"]|)
+    |> render_change(%{layout: "bottom"})
+
+    home = Mapping.get_system!(home.id)
+    child = Mapping.get_system!(child.id)
+
+    path = view |> element("#connection-#{link.id}") |> render()
+
+    assert path =~ "M #{home.x + 60} #{home.y + 44}"
+    assert path =~ "L #{child.x + 60} #{child.y + 44}"
+  end
+
   test "map-layout rearranges the tree", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/dashboard")
 
@@ -1072,6 +1249,31 @@ defmodule TripwireWeb.DashboardLiveTest do
     assert toggle_html =~ "Sign in with EVE SSO to enable auto-tracking"
 
     assert Tripwire.Tracking.tracking?(character) == false
+  end
+
+  test "auto-tracker button sits between the signature count and system badge", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#system-container button[title='Select system J150321']")
+    |> render_click()
+
+    html = render(view)
+    assert html =~ ~r|signatures.*toggle-tracker.*J150321|s
+
+    toggle =
+      view
+      |> element("#signatures button[phx-click='toggle-tracker']")
+      |> render()
+
+    assert toggle =~ ~r|>\s*A\s*<|
+    assert toggle =~ "border-current"
+    refute toggle =~ "bg-primary"
   end
 
   test "auto-tracker toggle is enabled for a character with SSO credentials", %{

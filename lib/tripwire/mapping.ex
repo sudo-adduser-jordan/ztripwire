@@ -295,79 +295,6 @@ defmodule Tripwire.Mapping do
     end
   end
 
-  @doc """
-  Returns the ids of systems that sit on a loop (cycle), including
-  self-loops, as a `MapSet`. `connections` are `{conn, from, to}`
-  endpoint tuples.
-  """
-  def loop_system_ids(connections) do
-    {degree, neighbors, self_loops} =
-      Enum.reduce(connections, {%{}, %{}, Elixir.MapSet.new()}, fn
-        {_conn, from, to}, {deg, nbrs, loops} when from.id == to.id ->
-          {deg, nbrs, Elixir.MapSet.put(loops, from.id)}
-
-        {_conn, from, to}, {deg, nbrs, loops} ->
-          deg =
-            deg
-            |> Elixir.Map.update(from.id, 1, &(&1 + 1))
-            |> Elixir.Map.update(to.id, 1, &(&1 + 1))
-
-          nbrs =
-            nbrs
-            |> Elixir.Map.update(from.id, [to.id], &[to.id | &1])
-            |> Elixir.Map.update(to.id, [from.id], &[from.id | &1])
-
-          {deg, nbrs, loops}
-      end)
-
-    queue =
-      degree
-      |> Enum.filter(fn {_id, d} -> d <= 1 end)
-      |> Enum.map(&elem(&1, 0))
-      |> :queue.from_list()
-
-    pruned = prune_leaves(queue, degree, neighbors, Elixir.MapSet.new())
-
-    cycle_ids =
-      degree
-      |> Elixir.Map.keys()
-      |> Enum.reject(&Elixir.MapSet.member?(pruned, &1))
-
-    Enum.reduce(cycle_ids, self_loops, &Elixir.MapSet.put(&2, &1))
-  end
-
-  defp prune_leaves(queue, degree, neighbors, pruned) do
-    case :queue.out(queue) do
-      {:empty, _} ->
-        pruned
-
-      {{:value, id}, rest} ->
-        if Elixir.MapSet.member?(pruned, id) do
-          prune_leaves(rest, degree, neighbors, pruned)
-        else
-          pruned = Elixir.MapSet.put(pruned, id)
-
-          {queue, degree} =
-            Enum.reduce(Elixir.Map.get(neighbors, id, []), {rest, degree}, fn nbr, {q, deg} ->
-              if Elixir.MapSet.member?(pruned, nbr) do
-                {q, deg}
-              else
-                new_deg = Elixir.Map.get(deg, nbr, 1) - 1
-                deg = Elixir.Map.put(deg, nbr, new_deg)
-
-                if new_deg <= 1 do
-                  {:queue.in(nbr, q), deg}
-                else
-                  {q, deg}
-                end
-              end
-            end)
-
-          prune_leaves(queue, degree, neighbors, pruned)
-        end
-    end
-  end
-
   defp undirected_adj(ids, connections) do
     base =
       Enum.reduce(connections, %{}, fn {_conn, from, to}, acc ->
@@ -699,9 +626,10 @@ defmodule Tripwire.Mapping do
   wormhole code is no longer among the system's scanned signatures are
   dropped, newly scanned holes are linked to other map systems sharing the
   signature (`sig_id` match first, then a hole code present on exactly one
-  other system), and systems left with no connection are hidden from the
-  map. Hidden systems stay in the database and reappear when a connection
-  is re-created. Returns `{dropped_connections, linked_connections,
+  other system), and systems that end up with no connection or that no longer
+  reach the home system are hidden from the map. Hidden systems stay in the
+  database and reappear when a connection is re-created or the map enables
+  `show_all`. Returns `{dropped_connections, linked_connections,
   hidden_systems}` counts.
   """
   def sync_map_after_signature_change(%MapSystem{} = system, deleted_signatures)
@@ -714,7 +642,8 @@ defmodule Tripwire.Mapping do
       (dropped |> Enum.flat_map(fn {conn, _, _} -> [conn.from_system_id, conn.to_system_id] end)) ++
         (linked |> Enum.flat_map(fn conn -> [conn.from_system_id, conn.to_system_id] end))
 
-    hidden = hide_orphan_systems(system.map_id, Enum.uniq(candidates))
+    orphans = hide_orphan_systems(system.map_id, Enum.uniq(candidates))
+    hidden = orphans + hide_detached_systems(system.map_id)
 
     {length(dropped), length(linked), hidden}
   end
@@ -781,21 +710,27 @@ defmodule Tripwire.Mapping do
   @doc """
   Hides systems from the chain map that are no longer connected: only the
   `candidate_ids` are considered, and any of them left with no connection
-  gets `hidden_at` set. Hidden systems stay in the database and reappear
-  when a connection is re-created. Returns the number of newly hidden
-  systems.
+  gets `hidden_at` set. The map's home system is never hidden. Hidden systems
+  stay in the database and reappear when a connection is re-created. Returns
+  the number of newly hidden systems.
   """
   def hide_orphan_systems(map_id, candidate_ids) do
-    {count, _} =
-      Repo.update_all(
-        from(s in MapSystem,
-          where:
-            s.map_id == ^map_id and is_nil(s.hidden_at) and
-              s.id in ^candidate_ids and
-              s.id not in ^connected_system_ids(map_id)
-        ),
-        set: [hidden_at: DateTime.utc_now() |> DateTime.truncate(:second)]
+    query =
+      from(s in MapSystem,
+        where:
+          s.map_id == ^map_id and is_nil(s.hidden_at) and
+            s.id in ^candidate_ids and
+            s.id not in ^connected_system_ids(map_id)
       )
+
+    query =
+      case home_system_id(get_map!(map_id)) do
+        nil -> query
+        home_id -> from(s in query, where: s.id != ^home_id)
+      end
+
+    {count, _} =
+      Repo.update_all(query, set: [hidden_at: DateTime.utc_now() |> DateTime.truncate(:second)])
 
     count
   end
@@ -808,6 +743,121 @@ defmodule Tripwire.Mapping do
       Repo.all(from(c in MapConnection, where: c.map_id == ^map_id, select: c.to_system_id))
 
     Elixir.MapSet.new(from_ids ++ to_ids) |> Elixir.MapSet.to_list()
+  end
+
+  @doc """
+  Hides every system that cannot be reached from the map's home system by
+  following connections. Maps without a home system are left untouched.
+  Hidden systems come back through `upsert_connection/4` or the map's
+  `show_all` setting. Returns the number of newly hidden systems.
+  """
+  def hide_detached_systems(map_id) do
+    map = get_map!(map_id)
+
+    case home_system_id(map) do
+      nil ->
+        0
+
+      home_id ->
+        reachable = reachable_system_ids(map.id, home_id)
+
+        {count, _} =
+          Repo.update_all(
+            from(s in MapSystem,
+              where:
+                s.map_id == ^map.id and is_nil(s.hidden_at) and
+                  s.id not in ^Elixir.MapSet.to_list(reachable)
+            ),
+            set: [hidden_at: DateTime.utc_now() |> DateTime.truncate(:second)]
+          )
+
+        count
+    end
+  end
+
+  defp home_system_id(%Map{home_solar_system_id: nil}), do: nil
+
+  defp home_system_id(%Map{home_solar_system_id: solar} = map) do
+    case Repo.one(
+           from(s in MapSystem, where: s.map_id == ^map.id and s.solar_system_id == ^solar)
+         ) do
+      %MapSystem{id: id} -> id
+      nil -> nil
+    end
+  end
+
+  defp reachable_system_ids(map_id, home_id) do
+    adj =
+      Repo.all(
+        from(c in MapConnection,
+          where: c.map_id == ^map_id,
+          select: {c.from_system_id, c.to_system_id}
+        )
+      )
+      |> Enum.reduce(%{}, fn {from_id, to_id}, acc ->
+        acc
+        |> Elixir.Map.update(from_id, [to_id], &[to_id | &1])
+        |> Elixir.Map.update(to_id, [from_id], &[from_id | &1])
+      end)
+
+    bfs_reachable(:queue.from_list([home_id]), adj, Elixir.MapSet.new([home_id]))
+  end
+
+  defp bfs_reachable(queue, adj, seen) do
+    case :queue.out(queue) do
+      {:empty, _} ->
+        seen
+
+      {{:value, id}, rest} ->
+        {queue, seen} =
+          Enum.reduce(Elixir.Map.get(adj, id, []), {rest, seen}, fn neighbor, {q, s} ->
+            if Elixir.MapSet.member?(s, neighbor) do
+              {q, s}
+            else
+              {:queue.in(neighbor, q), Elixir.MapSet.put(s, neighbor)}
+            end
+          end)
+
+        bfs_reachable(queue, adj, seen)
+    end
+  end
+
+  @doc """
+  Returns the ids of connections that close a loop. Connections are processed
+  in creation order, so the newest link in a cycle is the one marked as
+  redundant: a chain that already exists stays drawn and a freshly mapped
+  hole is the line left out. `connections` are `{conn, from, to}` endpoint
+  tuples.
+  """
+  def cycle_connection_ids(connections, _root_id \\ nil) do
+    connections
+    |> Enum.sort_by(fn {conn, _from, _to} -> conn.id end)
+    |> Enum.reduce({%{}, Elixir.MapSet.new()}, fn {conn, from, to}, {parents, cycle} ->
+      parents =
+        parents
+        |> Elixir.Map.put_new(from.id, from.id)
+        |> Elixir.Map.put_new(to.id, to.id)
+
+      if from.id == to.id or root_of(parents, from.id) == root_of(parents, to.id) do
+        {parents, Elixir.MapSet.put(cycle, conn.id)}
+      else
+        {union(parents, from.id, to.id), cycle}
+      end
+    end)
+    |> elem(1)
+  end
+
+  defp root_of(parents, id) do
+    case Elixir.Map.get(parents, id, id) do
+      ^id -> id
+      parent -> root_of(parents, parent)
+    end
+  end
+
+  defp union(parents, a, b) do
+    root_a = root_of(parents, a)
+    root_b = root_of(parents, b)
+    Elixir.Map.put(parents, root_b, root_a)
   end
 
   defp deleted_codes(signatures) do
@@ -873,6 +923,7 @@ defmodule Tripwire.Mapping do
         |> Enum.uniq()
 
       hide_orphan_systems(system.map_id, candidates)
+      hide_detached_systems(system.map_id)
       broadcast_map_update(system.map_id)
     end)
 
@@ -1013,17 +1064,52 @@ defmodule Tripwire.Mapping do
   end
 
   def delete_signature(%Signature{} = signature, character \\ nil) do
-    case Repo.delete(signature) do
-      {:ok, _} = ok ->
-        if is_struct(character, Character) do
-          Accounts.bump_stats(character.id, signature_deleted_stats(signature.site_type))
-        end
+    signature
+    |> paired_signatures()
+    |> Enum.each(&delete_signature_row(&1, character))
 
-        ok
+    delete_signature_row(signature, character)
+  end
 
-      error ->
-        error
+  defp delete_signature_row(signature, character) do
+    result = Repo.delete(signature)
+
+    if match?({:ok, _}, result) and is_struct(character, Character) do
+      Accounts.bump_stats(character.id, signature_deleted_stats(signature.site_type))
     end
+
+    result
+  end
+
+  defp paired_signatures(%Signature{site_type: "wormhole"} = signature) do
+    with code when not is_nil(code) <- SigParser.wormhole_code(signature.type_name),
+         %MapSystem{} = system <- get_system(signature.map_system_id),
+         %MapConnection{} = connection <- connection_for_code(system, code) do
+      peer_id =
+        if connection.from_system_id == system.id,
+          do: connection.to_system_id,
+          else: connection.from_system_id
+
+      peer_id
+      |> list_signatures()
+      |> Enum.filter(
+        &(&1.site_type == "wormhole" and SigParser.wormhole_code(&1.type_name) == code)
+      )
+    else
+      _ -> []
+    end
+  end
+
+  defp paired_signatures(_signature), do: []
+
+  defp connection_for_code(system, code) do
+    Repo.one(
+      from(c in MapConnection,
+        where:
+          c.map_id == ^system.map_id and c.hole_type == ^code and
+            (c.from_system_id == ^system.id or c.to_system_id == ^system.id)
+      )
+    )
   end
 
   defp signature_added_stats("wormhole"), do: [signatures_added: 1, wormholes_added: 1]
@@ -1895,7 +1981,32 @@ defmodule Tripwire.Mapping do
     ensure_demo_signatures(systems)
     ensure_demo_notes(systems, mask_id)
 
-    {:ok, get_map!(map.id)}
+    map = ensure_demo_home(map, systems)
+
+    {:ok, map}
+  end
+
+  defp ensure_demo_home(%Map{home_solar_system_id: solar} = map, _systems) when is_integer(solar),
+    do: map
+
+  defp ensure_demo_home(map, systems) do
+    home =
+      Enum.find(systems, &(&1.alias == "Home")) ||
+        systems |> Enum.sort_by(& &1.id) |> List.first()
+
+    case home do
+      nil ->
+        map
+
+      system ->
+        {:ok, updated} =
+          update_map(map, %{
+            home_solar_system_id: system.solar_system_id,
+            home_name: system.name
+          })
+
+        updated
+    end
   end
 
   defp ensure_demo_signatures(systems) do
