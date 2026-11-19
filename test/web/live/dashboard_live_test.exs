@@ -1239,6 +1239,26 @@ defmodule TripwireWeb.DashboardLiveTest do
 
     assert html =~ "J150321"
     assert render(view) =~ "J150321"
+    assert view |> element("#system-search") |> render() =~ ~s|value=""|
+    assert view |> element("#system-search") |> render() =~ ~s|placeholder="Search systems"|
+  end
+
+  test "selecting a search suggestion resets the search box", %{conn: conn, character: character} do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element(~s|nav form[phx-submit="system-search-submit"]|)
+    |> render_change(%{search: "j15"})
+
+    view
+    |> element(~s|nav button[title="Select J150321"]|)
+    |> render_click()
+
+    assert view |> element("#topbar-system") |> render() =~ "J150321"
+    assert view |> element("#system-search") |> render() =~ ~s|value=""|
+    assert view |> element("#system-search") |> render() =~ ~s|placeholder="Search systems"|
   end
 
   test "typing in system search sends nothing until submit", %{conn: conn} do
@@ -1883,6 +1903,29 @@ defmodule TripwireWeb.DashboardLiveTest do
 
     assert has_element?(view, "#settings-widget")
     assert render(view) =~ "Masks"
+  end
+
+  test "topbar mask dropdown shows the selected mask name", %{conn: conn, character: character} do
+    {:ok, character} =
+      Accounts.update_character(character, %{
+        corporation_id: 98_000_001,
+        corporation_name: "Test Corp"
+      })
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    personal = Enum.find(Masks.list_masks_for_character(character.id), &(&1.kind == "personal"))
+
+    corporation =
+      Enum.find(Masks.list_masks_for_character(character.id), &(&1.kind == "corporation"))
+
+    assert view |> element("#topbar-mask") |> render() =~ personal.name
+
+    view
+    |> element(~s|button[phx-click="switch-mask"][phx-value-id="#{corporation.id}"]|)
+    |> render_click()
+
+    assert view |> element("#topbar-mask") |> render() =~ "Test Corp"
   end
 
   test "statistics tab shows personal stat sections", %{conn: conn, character: character} do
