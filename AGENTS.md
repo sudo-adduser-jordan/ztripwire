@@ -82,6 +82,7 @@ fix:
 - `config/`: `config.exs` base plus `dev.exs`, `test.exs`, `prod.exs`, `runtime.exs` (prod requires `DATABASE_PATH`; EVE SSO is optional).
 - `priv/repo/` migrations and seeds; `priv/data/wormholes.json` hole type database; `assets/` Node front end (`package.json` deploy runs `mix assets.deploy`); `test/` mirrors `lib` and `web`.
 - Runtime log dirs (gitignored): `logs/test/`, `logs/errors/`.
+- The topbar character dropdown (`web/live_components/navigation_live.ex`) lays every character row out as ship toggle, large portrait toggle, name link, remove button: the ship and portrait icons hide/show that character's ship and character on chain through `web/components/character_visibility_component.ex` (`character_ship_toggle/1`, `character_portrait_toggle/1`), and the name switches characters via `/auth/switch/:eve_id`. Settings → Account cards reuse the same toggles.
 
 ## Map and signature sync
 
@@ -133,7 +134,7 @@ fix:
 
 Server lifecycle blocks run under `sh -c` because Task's built-in shell does not implement `$!` or `kill`.
 
-Dev starts the Erlang `:os_mon` application (`mix.exs` `extra_applications` for `MIX_ENV=dev` only), so the LiveDashboard mounted at `/dev/dashboard` serves the OS Data page at `/dev/dashboard/os_mon`.
+Dev starts the Erlang `:os_mon` application (`mix.exs` `extra_applications` for `MIX_ENV=dev` only), so the LiveDashboard mounted at `/dev/dashboard` serves the OS Data page at `/dev/dashboard/os_mon`. The same dashboard's Ecto Stats page is backed by the dev-only `ecto_sqlite3_extras` dependency and an explicit `ecto_repos: [Tripwire.Repo]` route option, and reports total/table/index size, sequence numbers, PRAGMA and compile options, and integrity checks for `priv/db/tripwire-dev.db`.
 
 ## Conventions
 
