@@ -8,10 +8,10 @@ defmodule TripwireWeb.DashboardLive do
   alias Tripwire.Signatures, as: SigParser
   alias Tripwire.Tracking
 
-  @demo_character_eve_id 9_000_002
-  @demo_character_name "Demo User"
-  @demo_ship_name "Cenotaph"
-  @demo_ship_type_id 85_086
+  @demo_character_eve_id Tripwire.Demo.character_eve_id()
+  @demo_character_name Tripwire.Demo.character_name()
+  @demo_ship_name Tripwire.Demo.ship_name()
+  @demo_ship_type_id Tripwire.Demo.ship_type_id()
   @topbar_refresh_ms 60_000
   @chart_refresh_ms 60_000
   @chart_ranges ~w(24h 48h week)
@@ -25,19 +25,36 @@ defmodule TripwireWeb.DashboardLive do
 
   @impl true
   def mount(_params, session, socket) do
-    {:ok, socket} =
-      case session["current_user"] do
-        %{"id" => eve_id} ->
-          case Accounts.get_character_by_eve_id(eve_id) do
-            nil -> {:ok, mount_demo(socket)}
-            character -> {:ok, provision(socket, character)}
-          end
+    case session_character(session) do
+      {:ok, character} ->
+        {:ok, socket |> provision(character) |> assign_characters(session)}
 
-        _ ->
-          {:ok, mount_demo(socket)}
-      end
+      :expired ->
+        {:ok,
+         socket
+         |> put_flash(:error, "Session expired, log in again")
+         |> redirect(to: "/")}
 
-    {:ok, assign(socket, :characters, session_characters(session, socket.assigns.character))}
+      :anonymous ->
+        {:ok, socket |> mount_demo() |> assign_characters(session)}
+    end
+  end
+
+  defp session_character(session) do
+    case TripwireWeb.SessionUser.get(session) do
+      %{id: eve_id} ->
+        case Accounts.get_character_by_eve_id(eve_id) do
+          nil -> :expired
+          character -> {:ok, character}
+        end
+
+      nil ->
+        :anonymous
+    end
+  end
+
+  defp assign_characters(socket, session) do
+    assign(socket, :characters, session_characters(session, socket.assigns.character))
   end
 
   defp ensure_demo_presence(character, map, systems) do
@@ -58,13 +75,14 @@ defmodule TripwireWeb.DashboardLive do
   end
 
   defp assign_demo_presence(socket) do
-    {system_name, online, ship_type_id} =
-      fetch_character_presence(socket.assigns.character)
+    presence = fetch_character_presence(socket.assigns.character)
+    presences = Map.new(socket.assigns.characters, &{&1.eve_id, presence})
 
     socket
-    |> assign(:current_system_name, system_name)
-    |> assign(:character_online, online)
-    |> assign(:ship_type_id, ship_type_id)
+    |> assign(:current_system_name, presence.system_name)
+    |> assign(:character_online, presence.online)
+    |> assign(:ship_type_id, presence.ship_type_id)
+    |> assign(:presences, presences)
   end
 
   defp mount_demo(socket) do
@@ -107,6 +125,8 @@ defmodule TripwireWeb.DashboardLive do
     |> assign(:undo, [])
     |> assign(:redo, [])
     |> assign(:demo?, true)
+    |> assign(:claim_admin?, false)
+    |> assign(:claim_admin_modal?, false)
     |> assign(:branding, nil)
     |> assign(:sig_modal_open, false)
     |> assign(:sig_edit_id, nil)
@@ -269,7 +289,8 @@ defmodule TripwireWeb.DashboardLive do
     if topbar_esi_enabled?() do
       pid = self()
       character = socket.assigns.character
-      Task.start(fn -> send(pid, {:topbar_loaded, fetch_topbar_data(character)}) end)
+      characters = socket.assigns.characters
+      Task.start(fn -> send(pid, {:topbar_loaded, fetch_topbar_data(character, characters)}) end)
     end
 
     schedule_topbar_refresh()
@@ -280,7 +301,8 @@ defmodule TripwireWeb.DashboardLive do
     if topbar_esi_enabled?() do
       pid = self()
       character = socket.assigns.character
-      Task.start(fn -> send(pid, {:topbar_loaded, fetch_topbar_data(character)}) end)
+      characters = socket.assigns.characters
+      Task.start(fn -> send(pid, {:topbar_loaded, fetch_topbar_data(character, characters)}) end)
     end
 
     schedule_topbar_refresh()
@@ -298,6 +320,7 @@ defmodule TripwireWeb.DashboardLive do
      )
      |> assign(:character_online, data.character_online)
      |> assign(:ship_type_id, data.ship_type_id)
+     |> assign(:presences, data.presences)
      |> assign(:topbar_now, data.now)}
   end
 
@@ -469,6 +492,36 @@ defmodule TripwireWeb.DashboardLive do
   end
 
   def handle_event("open-settings", _params, socket), do: {:noreply, socket}
+
+  def handle_event("claim-admin", _params, socket) do
+    with true <- socket.assigns[:claim_admin?],
+         {:ok, character} <- Accounts.claim_admin(socket.assigns.character) do
+      Tripwire.Log.emit(:info, %{
+        event: "admin_claimed",
+        eve_id: character.eve_id,
+        name: character.name
+      })
+
+      {:noreply,
+       socket
+       |> assign(:character, character)
+       |> assign(:characters, replace_character(socket.assigns.characters, character))
+       |> assign(:claim_admin?, false)
+       |> assign(:claim_admin_modal?, false)
+       |> assign(:branding, Accounts.branding())
+       |> put_flash(:info, "You are now an admin")}
+    else
+      {:error, :admin_exists} ->
+        {:noreply, put_flash(socket, :error, "An admin already exists")}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("defer-claim-admin", _params, socket) do
+    {:noreply, assign(socket, :claim_admin_modal?, false)}
+  end
 
   def handle_event("add-character", _params, socket) do
     {:noreply, put_flash(socket, :error, "EVE SSO is not configured, demo mode is active")}
@@ -1361,7 +1414,7 @@ defmodule TripwireWeb.DashboardLive do
   defp admin?(_), do: false
 
   defp session_characters(session, current) do
-    ids = session["character_ids"] || []
+    ids = TripwireWeb.SessionUser.ids(session)
 
     known =
       ids
@@ -1371,8 +1424,28 @@ defmodule TripwireWeb.DashboardLive do
     [current | known] |> Enum.reject(&is_nil/1) |> Enum.uniq_by(& &1.id)
   end
 
+  defp replace_character(characters, character) do
+    Enum.map(characters, fn
+      %{id: id} = other -> if id == character.id, do: character, else: other
+    end)
+  end
+
   defp demo?(%{assigns: %{demo?: true}}), do: true
   defp demo?(_), do: false
+
+  defp assign_claim_admin(socket, %{is_admin: false}) do
+    claim? = not Accounts.admin_exists?()
+
+    socket
+    |> assign(:claim_admin?, claim?)
+    |> assign(:claim_admin_modal?, claim?)
+  end
+
+  defp assign_claim_admin(socket, _character) do
+    socket
+    |> assign(:claim_admin?, false)
+    |> assign(:claim_admin_modal?, false)
+  end
 
   defp masks_for_admin(socket) do
     if demo?(socket) do
@@ -1534,6 +1607,7 @@ defmodule TripwireWeb.DashboardLive do
     |> assign(:undo, [])
     |> assign(:redo, [])
     |> assign(:demo?, false)
+    |> assign_claim_admin(character)
     |> assign(:branding, Accounts.branding())
     |> assign(:sig_modal_open, false)
     |> assign(:sig_edit_id, nil)
@@ -2121,6 +2195,7 @@ defmodule TripwireWeb.DashboardLive do
     |> assign(:current_system_name, nil)
     |> assign(:character_online, nil)
     |> assign(:ship_type_id, nil)
+    |> assign(:presences, %{})
     |> assign(:topbar_now, DateTime.utc_now())
     |> assign(:grid_locked, true)
     |> assign(:system_search, "")
@@ -2223,66 +2298,118 @@ defmodule TripwireWeb.DashboardLive do
     Application.get_env(:tripwire, :topbar_esi, true)
   end
 
-  defp fetch_topbar_data(character) do
+  defp fetch_topbar_data(character, characters) do
     {tq_online, tq_players} =
       case ESI.get_status() do
         {:ok, %{"players" => players}} -> {true, players}
         _ -> {false, nil}
       end
 
-    {current_system_name, character_online, ship_type_id} =
-      fetch_character_presence(character)
+    presences = fetch_presences(characters)
+    presence = Map.get(presences, character.eve_id, empty_presence())
 
     %{
       tq_online: tq_online,
       tq_players: tq_players,
-      current_system_name: current_system_name,
-      character_online: character_online,
-      ship_type_id: ship_type_id,
+      current_system_name: presence.system_name,
+      character_online: presence.online,
+      ship_type_id: presence.ship_type_id,
+      presences: presences,
       now: DateTime.utc_now()
     }
   end
 
-  defp fetch_character_presence(nil), do: {nil, nil, nil}
+  defp fetch_presences(characters) do
+    characters
+    |> Task.async_stream(
+      fn character -> {character.eve_id, fetch_character_presence(character)} end,
+      max_concurrency: 4,
+      timeout: 20_000,
+      on_timeout: :kill_task
+    )
+    |> Enum.reduce(%{}, fn
+      {:ok, {eve_id, presence}}, acc -> Map.put(acc, eve_id, presence)
+      _other, acc -> acc
+    end)
+  end
 
-  defp fetch_character_presence(%{eve_id: @demo_character_eve_id}),
-    do: {"J150321", true, @demo_ship_type_id}
+  defp empty_presence,
+    do: %{system_name: nil, online: nil, ship_name: nil, ship_type_id: nil, ship_type_name: nil}
 
-  defp fetch_character_presence(%{refresh_token: nil}), do: {nil, nil, nil}
+  defp fetch_character_presence(nil), do: empty_presence()
+
+  defp fetch_character_presence(%{eve_id: @demo_character_eve_id}) do
+    %{
+      system_name: "J150321",
+      online: true,
+      ship_name: @demo_ship_name,
+      ship_type_id: @demo_ship_type_id,
+      ship_type_name: @demo_ship_name
+    }
+  end
+
+  defp fetch_character_presence(%{refresh_token: nil}), do: empty_presence()
 
   defp fetch_character_presence(character) do
-    with {:ok, token} <- ESI.valid_access_token(character),
-         {:ok, location} <- ESI.get_character_location(character.eve_id, token) do
-      online =
-        case ESI.get_character_online(character.eve_id, token) do
-          {:ok, %{"online" => online}} -> online
-          _ -> nil
-        end
+    case ESI.valid_access_token(character) do
+      {:ok, token} ->
+        {ship_name, ship_type_id, ship_type_name} = fetch_character_ship(character.eve_id, token)
 
-      ship_type_id =
-        case ESI.get_character_ship(character.eve_id, token) do
-          {:ok, %{"ship_type_id" => type_id}} -> type_id
-          _ -> nil
-        end
+        %{
+          system_name: fetch_character_system(character.eve_id, token),
+          online: fetch_character_online(character.eve_id, token),
+          ship_name: ship_name,
+          ship_type_id: ship_type_id,
+          ship_type_name: ship_type_name
+        }
 
-      system_name =
-        case location do
-          %{"solar_system_id" => id} ->
-            case ESI.get_system(id) do
-              {:ok, %{"name" => name}} -> name
-              _ -> nil
-            end
-
-          _ ->
-            nil
-        end
-
-      {system_name, online, ship_type_id}
-    else
-      _ -> {nil, nil, nil}
+      {:error, _reason} ->
+        empty_presence()
     end
   rescue
-    _ -> {nil, nil, nil}
+    exception ->
+      Tripwire.Log.emit(:warning, %{
+        event: "character_presence_failed",
+        eve_id: character.eve_id,
+        error: Exception.message(exception)
+      })
+
+      empty_presence()
+  end
+
+  defp fetch_character_online(eve_id, token) do
+    case ESI.get_character_online(eve_id, token) do
+      {:ok, %{"online" => online}} -> online
+      _ -> nil
+    end
+  end
+
+  defp fetch_character_ship(eve_id, token) do
+    case ESI.get_character_ship(eve_id, token) do
+      {:ok, %{"ship_type_id" => type_id} = ship} ->
+        {ship["ship_name"], type_id, fetch_type_name(type_id)}
+
+      _ ->
+        {nil, nil, nil}
+    end
+  end
+
+  defp fetch_type_name(type_id) when is_integer(type_id) do
+    case ESI.get_type(type_id) do
+      {:ok, %{"name" => name}} -> name
+      _ -> nil
+    end
+  end
+
+  defp fetch_type_name(_type_id), do: nil
+
+  defp fetch_character_system(eve_id, token) do
+    with {:ok, %{"solar_system_id" => system_id}} <- ESI.get_character_location(eve_id, token),
+         {:ok, %{"name" => name}} <- ESI.get_system(system_id) do
+      name
+    else
+      _ -> nil
+    end
   end
 
   defp push_undo(socket, op), do: update(socket, :undo, &[op | &1])

@@ -6,19 +6,13 @@ defmodule TripwireWeb.CharacterVisibilityComponents do
   alias Tripwire.EveImages
 
   attr :character, :map, required: true
-  attr :current_character, :any, default: nil
-  attr :current_ship_type_id, :any, default: nil
+  attr :ship_type_id, :any, default: nil
   attr :size, :string, default: "sm", values: ["sm", "lg"]
 
   def character_ship_toggle(assigns) do
     assigns =
       assign(assigns,
-        ship_img:
-          ship_render(
-            assigns.character,
-            assigns[:current_character],
-            assigns[:current_ship_type_id]
-          ),
+        ship_img: ship_render(assigns[:ship_type_id]),
         hidden?: !assigns.character.ship_on_chain,
         button_class: ship_button_class(assigns.size),
         image_class: ship_image_class(assigns.size)
@@ -38,12 +32,11 @@ defmodule TripwireWeb.CharacterVisibilityComponents do
         alt=""
         loading="lazy"
         class={[@image_class, @hidden? && "opacity-40"]}
-        onerror="this.onerror=null;this.style.display='none'"
+        onerror={ship_fallback(@ship_type_id)}
       />
       <.icon
-        :if={!@ship_img}
         name="hero-cube"
-        class={[@image_class, @hidden? && "opacity-40"]}
+        class={[@image_class, @hidden? && "opacity-40", @ship_img && "hidden"]}
       />
     </button>
     """
@@ -51,13 +44,14 @@ defmodule TripwireWeb.CharacterVisibilityComponents do
 
   attr :character, :map, required: true
   attr :current_character, :any, default: nil
+  attr :online, :any, default: nil
   attr :size, :string, default: "sm", values: ["sm", "lg"]
 
   def character_portrait_toggle(assigns) do
     assigns =
       assign(assigns,
         hidden?: !assigns.character.character_on_chain,
-        dot: dot(assigns.character, assigns[:current_character]),
+        dot: dot(assigns[:online], assigns.character, assigns[:current_character]),
         avatar_class: avatar_class(assigns.size)
       )
 
@@ -67,7 +61,7 @@ defmodule TripwireWeb.CharacterVisibilityComponents do
       phx-click="toggle-character-visibility"
       phx-value-id={@character.id}
       title={character_title(@character)}
-      class="shrink-0 hover:cursor-pointer"
+      class="pointer-events-auto shrink-0 hover:cursor-pointer"
     >
       <div class={["avatar", @dot]}>
         <div class={@avatar_class}>
@@ -84,11 +78,16 @@ defmodule TripwireWeb.CharacterVisibilityComponents do
     """
   end
 
-  defp ship_render(%{eve_id: eve_id}, %{eve_id: current_eve_id}, ship_type_id)
-       when eve_id == current_eve_id and is_integer(ship_type_id) and ship_type_id > 0,
-       do: EveImages.type_render(ship_type_id, 64)
+  defp ship_render(ship_type_id) when is_integer(ship_type_id) and ship_type_id > 0,
+    do: EveImages.type_render(ship_type_id, 64)
 
-  defp ship_render(_, _, _), do: nil
+  defp ship_render(_), do: nil
+
+  defp ship_fallback(ship_type_id) do
+    "this.onerror=function(){this.style.display='none';" <>
+      "this.nextElementSibling && this.nextElementSibling.classList.remove('hidden')};" <>
+      "this.src='#{EveImages.type_icon(ship_type_id, 64)}'"
+  end
 
   defp portrait(%{eve_id: eve_id}) when is_integer(eve_id) and eve_id > 0,
     do: EveImages.character_portrait(eve_id, 64)
@@ -100,15 +99,19 @@ defmodule TripwireWeb.CharacterVisibilityComponents do
 
   defp ship_button_class("lg"),
     do:
-      "flex size-12 shrink-0 items-center justify-center rounded-xl p-0 hover:cursor-pointer hover:bg-base-300"
+      "pointer-events-auto flex size-12 shrink-0 items-center justify-center rounded-xl p-0 hover:cursor-pointer hover:bg-base-300"
 
-  defp ship_button_class(_), do: "btn btn-ghost btn-xs shrink-0 p-1"
+  defp ship_button_class(_),
+    do:
+      "pointer-events-auto flex size-8 shrink-0 items-center justify-center rounded-lg p-0 hover:cursor-pointer hover:bg-base-300"
 
-  defp ship_image_class("lg"), do: "size-10 object-contain"
-  defp ship_image_class(_), do: "size-4"
+  defp ship_image_class("lg"), do: "size-12 object-contain"
+  defp ship_image_class(_), do: "size-8 object-contain"
 
-  defp dot(%{id: id}, %{id: other_id}) when id == other_id, do: "avatar-online"
-  defp dot(_, _), do: "avatar-offline"
+  defp dot(true, _character, _current), do: "avatar-online"
+  defp dot(false, _character, _current), do: "avatar-offline"
+  defp dot(_online, %{id: id}, %{id: other_id}) when id == other_id, do: "avatar-online"
+  defp dot(_online, _character, _current), do: "avatar-offline"
 
   defp ship_title(%{ship_on_chain: false, name: name}), do: "Show #{name}'s ship on chain"
   defp ship_title(%{name: name}), do: "Hide #{name}'s ship on chain"
