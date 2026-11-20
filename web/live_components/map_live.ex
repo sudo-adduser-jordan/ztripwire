@@ -7,9 +7,13 @@ defmodule TripwireWeb.LiveComponents.MapLive do
   alias Tripwire.Wormholes
 
   @occupant_tip_w 280
+  @occupant_tip_max_w 560
+  @occupant_char_w 7.0
+  @occupant_tip_chrome 88
   @occupant_row_h 28
   @occupant_row_gap 4
   @occupant_tip_pad 8
+  @occupant_badge_inset 6
   @map_width 1000.0
 
   def update(assigns, socket) do
@@ -199,7 +203,7 @@ defmodule TripwireWeb.LiveComponents.MapLive do
             >
               <.icon
                 name={if @map_locked, do: "hero-lock-closed", else: "hero-lock-open"}
-                class={if @map_locked, do: "size-4 text-amber-400", else: "size-4"}
+                class={if @map_locked, do: "size-4 text-active-accent", else: "size-4"}
               />
             </button>
             <details id="show-chainLegend" class="dropdown">
@@ -215,7 +219,7 @@ defmodule TripwireWeb.LiveComponents.MapLive do
                 <p><span class="badge badge-warning badge-xs">—</span> Mass Critical</p>
                 <p class="mt-1 font-semibold">Statics</p>
                 <p class="max-w-56 opacity-60">
-                  Badges show the system's static wormholes, e.g. H900 to C5.
+                  Badges show each static's destination class, e.g. C5; hover for the hole type.
                 </p>
                 <p class="mt-1 font-semibold">System class</p>
                 <p :for={cls <- Tripwire.Systems.classes()} class="flex items-center gap-1">
@@ -285,6 +289,8 @@ defmodule TripwireWeb.LiveComponents.MapLive do
             phx-hook="MapDrag"
             data-selected={@selected_system_id}
             data-locked={to_string(@map_locked)}
+            data-node-w={@node_w}
+            data-node-h={@node_h}
           >
             <g id="map-guides">
               <line
@@ -342,7 +348,8 @@ defmodule TripwireWeb.LiveComponents.MapLive do
                   height="16"
                   viewBox="0 0 24 24"
                   fill="none"
-                  stroke={node_color(system)}
+                  style={"--class-ink: #{node_color(system)}"}
+                  class="class-ink-stroke"
                   stroke-width="1.5"
                   stroke-linecap="round"
                   stroke-linejoin="round"
@@ -355,18 +362,19 @@ defmodule TripwireWeb.LiveComponents.MapLive do
                   width={@node_w}
                   height={@node_h}
                   rx="8"
-                  stroke={node_stroke(system, @selected_system_id)}
                   stroke-dasharray={if MapSet.member?(@loop_hint_ids, system.id), do: "6 4"}
-                  style={
-                    if Map.get(assigns, :show_line_glow, true) and
-                         MapSet.member?(@loop_hint_ids, system.id),
-                       do: "filter: drop-shadow(0 0 6px #{node_color(system)})"
-                  }
-                  class={
-                    if system.id == @selected_system_id,
+                  style={"--class-ink: #{node_color(system)}"}
+                  class={[
+                    if(system.id == @selected_system_id,
                       do: "fill-primary/30 stroke-primary",
-                      else: "fill-base-200/75"
-                  }
+                      else: "fill-base-200/75 class-ink-stroke"
+                    ),
+                    if(
+                      Map.get(assigns, :show_line_glow, true) and
+                        MapSet.member?(@loop_hint_ids, system.id),
+                      do: "class-ink-glow"
+                    )
+                  ]}
                   stroke-width="2"
                 />
                 <g
@@ -378,14 +386,16 @@ defmodule TripwireWeb.LiveComponents.MapLive do
                     <rect x="-14" y="-14" width="28" height="28" rx="8" />
                   </clipPath>
                   <image
-                    href={EveImages.character_portrait(hd(tip.members).eve_id, 64)}
+                    href={occupant_badge(tip.members)}
                     x="-14"
                     y="-14"
                     width="28"
                     height="28"
                     preserveAspectRatio="xMidYMid slice"
                     clip-path={"url(#occupant-clip-#{system.id})"}
-                    onerror="this.onerror=null;this.setAttribute('href','/images/alliance-default.png')"
+                    onerror={
+                      "this.onerror=null;this.setAttribute('href','#{EveImages.unknown_character_portrait(64)}')"
+                    }
                   />
                   <rect
                     x="-14"
@@ -426,13 +436,15 @@ defmodule TripwireWeb.LiveComponents.MapLive do
                         <img
                           src={EveImages.character_portrait(occupant.eve_id, 64)}
                           alt=""
-                          class="size-7 shrink-0 rounded-full border border-primary"
-                          onerror="this.onerror=null;this.src='/images/alliance-default.png'"
+                          class="size-7 shrink-0 rounded border border-primary"
+                          onerror={
+                            "this.onerror=null;this.src='#{EveImages.unknown_character_portrait(64)}'"
+                          }
                         />
                         <span class="min-w-0 truncate text-xs leading-tight">
                           <span class="font-semibold">{occupant.character_name}</span><span :if={
-                            occupant.ship_name
-                          }>{" - " <> occupant.ship_name}</span>
+                            ship_label(occupant)
+                          }>{" - " <> ship_label(occupant)}</span>
                         </span>
                       </div>
                     </div>
@@ -455,8 +467,8 @@ defmodule TripwireWeb.LiveComponents.MapLive do
                   x={@node_w / 2}
                   y="20"
                   text-anchor="middle"
-                  fill={node_color(system)}
-                  class="text-sm font-semibold tracking-wider"
+                  style={"--class-ink: #{node_color(system)}"}
+                  class="class-ink-fill text-sm font-semibold tracking-wider"
                 >
                   {node_class(system)}
                 </text>
@@ -500,24 +512,23 @@ defmodule TripwireWeb.LiveComponents.MapLive do
                   </circle>
                 </g>
                 <g
-                  :for={{label, tip, x, color, text_color} <- node_badges(system)}
+                  :for={{label, tip, x, y, color, text_color} <- node_badges(system)}
                   :if={Map.get(assigns, :show_node_badges, true)}
-                  transform={"translate(#{x}, #{@node_h - 8})"}
+                  transform={"translate(#{x}, #{y})"}
+                  style={"--badge-bg: #{color}; --badge-ink: #{text_color}"}
                 >
                   <rect
                     width={badge_width(label)}
                     height="16"
                     rx="4"
-                    style={"fill: #{color}"}
                     stroke-width="0.5"
-                    class="stroke-base-content/30"
+                    class="badge-swatch stroke-base-content/30"
                   />
                   <text
                     x={badge_width(label) / 2}
                     y="12"
                     text-anchor="middle"
-                    style={"fill: #{text_color}"}
-                    class="text-[10px] font-semibold"
+                    class="badge-swatch-ink text-[10px] font-semibold"
                   >
                     {label}<title>{tip}</title>
                   </text>
@@ -593,9 +604,6 @@ defmodule TripwireWeb.LiveComponents.MapLive do
 
   defp node_color(system), do: Tripwire.Systems.color(system)
 
-  defp node_stroke(system, selected_id) when system.id == selected_id, do: nil
-  defp node_stroke(system, _selected_id), do: node_color(system)
-
   defp visible_connections(assigns) do
     connections = Map.get(assigns, :connections, [])
     ids = Elixir.MapSet.new(Map.get(assigns, :systems, []), & &1.id)
@@ -613,10 +621,15 @@ defmodule TripwireWeb.LiveComponents.MapLive do
   end
 
   defp node_badges(system) do
-    Tripwire.Systems.system_statics(system)
+    {node_w, node_h} = Mapping.node_size()
+
+    system
+    |> Tripwire.Systems.system_statics()
     |> Enum.map(&static_badge/1)
-    |> Enum.map_reduce(4, fn {label, tip, width, color, text_color}, x ->
-      {{label, tip, x, color, text_color}, x + width + 4}
+    |> Enum.map_reduce({4, 0}, fn {label, tip, width, color, text_color}, {x, row} ->
+      {x, row} = if x > 4 and x + width > node_w - 4, do: {4, row + 1}, else: {x, row}
+      y = node_h - 8 + row * 20
+      {{label, tip, x, y, color, text_color}, {x + width + 4, row}}
     end)
     |> elem(0)
   end
@@ -626,11 +639,13 @@ defmodule TripwireWeb.LiveComponents.MapLive do
 
     case Wormholes.leads_to(code) do
       [class] ->
-        {code, "Static #{code} to #{class}", badge_width(code),
+        {class, "Static #{code} to #{class}", badge_width(class),
          Tripwire.Systems.badge_color(class), Tripwire.Systems.badge_text_color(class)}
 
       [_ | _] = classes ->
-        {code, "Static #{code} to #{Enum.join(classes, "/")}", badge_width(code),
+        label = Enum.join(classes, "/")
+
+        {label, "Static #{code} to #{label}", badge_width(label),
          Tripwire.Systems.badge_color(nil), "#ffffff"}
 
       [] ->
@@ -747,6 +762,9 @@ defmodule TripwireWeb.LiveComponents.MapLive do
     |> Enum.sort_by(& &1.character_name)
   end
 
+  defp occupant_badge([occupant]), do: EveImages.character_portrait(occupant.eve_id, 64)
+  defp occupant_badge(_members), do: EveImages.unknown_character_portrait(64)
+
   defp occupied_count(occupants, system_id) do
     length(system_occupants(occupants, system_id))
   end
@@ -760,14 +778,15 @@ defmodule TripwireWeb.LiveComponents.MapLive do
         node_w = Map.get(assigns, :node_w)
         node_h = Map.get(assigns, :node_h)
         rows = length(members)
+        width = tip_width(members)
 
         height =
           rows * @occupant_row_h + (rows - 1) * @occupant_row_gap + 2 * @occupant_tip_pad
 
         x =
-          if system.x + node_w / 2 <= @map_width / 2,
+          if system.x + width <= @map_width,
             do: 14 - node_w,
-            else: 14 - @occupant_tip_w
+            else: 14 - width
 
         y =
           if flips_above?(system, height, Map.get(assigns, :map_bottom, 0.0)),
@@ -778,10 +797,26 @@ defmodule TripwireWeb.LiveComponents.MapLive do
           members: members,
           x: x,
           y: y,
-          width: @occupant_tip_w,
+          width: width,
           height: height,
-          badge_x: node_w - 14
+          badge_x: node_w - 14 - @occupant_badge_inset
         }
+    end
+  end
+
+  defp tip_width(members) do
+    longest = members |> Enum.map(&String.length(tip_row_label(&1))) |> Enum.max()
+
+    (longest * @occupant_char_w + @occupant_tip_chrome)
+    |> max(@occupant_tip_w)
+    |> min(@occupant_tip_max_w)
+    |> ceil()
+  end
+
+  defp tip_row_label(occupant) do
+    case ship_label(occupant) do
+      nil -> occupant.character_name
+      ship -> "#{occupant.character_name} - #{ship}"
     end
   end
 
@@ -790,6 +825,26 @@ defmodule TripwireWeb.LiveComponents.MapLive do
   end
 
   defp ship_fallback(_type_id), do: nil
+
+  defp ship_label(occupant) do
+    present_name(occupant[:ship_type_name]) || custom_ship_name(occupant[:ship_name])
+  end
+
+  defp custom_ship_name(name) do
+    case present_name(name) do
+      "/" -> nil
+      name -> name
+    end
+  end
+
+  defp present_name(name) when is_binary(name) do
+    case String.trim(name) do
+      "" -> nil
+      name -> name
+    end
+  end
+
+  defp present_name(_name), do: nil
 
   defp node_activity(stats, system_id) do
     case Map.get(stats, system_id) do

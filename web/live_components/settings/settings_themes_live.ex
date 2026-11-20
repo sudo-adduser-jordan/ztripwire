@@ -20,7 +20,7 @@ defmodule TripwireWeb.LiveComponents.Settings.ThemesLive do
       id: "core",
       label: "Core",
       icon: "hero-cube",
-      themes: ["tripwire", "native", "native-dark", "light", "dark", "eve", "carbon"]
+      themes: ["phoenix", "eve", "carbon"]
     },
     %{
       id: "faction",
@@ -38,7 +38,7 @@ defmodule TripwireWeb.LiveComponents.Settings.ThemesLive do
       id: "mapper",
       label: "Mapper",
       icon: "hero-map",
-      themes: ["wanderer"]
+      themes: ["tripwire", "wanderer"]
     }
   ]
 
@@ -85,7 +85,6 @@ defmodule TripwireWeb.LiveComponents.Settings.ThemesLive do
                   class="theme-button border-base-content/20 hover:border-base-content/40 min-w-0 overflow-hidden rounded-lg border outline-offset-2"
                   phx-click={JS.dispatch("phx:set-theme")}
                   data-phx-theme={theme}
-                  tabindex="0"
                 >
                   <div
                     data-theme={theme}

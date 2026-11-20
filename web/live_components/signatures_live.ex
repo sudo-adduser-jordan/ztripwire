@@ -259,7 +259,7 @@ defmodule TripwireWeb.LiveComponents.SignaturesLive do
               <button
                 class={[
                   "btn btn-ghost btn-xs",
-                  if(@tracking?, do: "btn-primary text-base-content"),
+                  if(@tracking?, do: "btn-primary"),
                   if(not @tracking_available?, do: "btn-disabled")
                 ]}
                 disabled={!@tracking_available?}
@@ -301,7 +301,7 @@ defmodule TripwireWeb.LiveComponents.SignaturesLive do
               id="signature-columns"
               phx-hook="ColumnReorder"
               phx-target={@myself}
-              class="sticky top-0 z-10 bg-base-100"
+              class="sticky top-0 z-10 bg-base-200/80 backdrop-blur"
             >
               <tr>
                 <th
@@ -437,7 +437,7 @@ defmodule TripwireWeb.LiveComponents.SignaturesLive do
       href={sig_link(@sig)}
       target="_blank"
       rel="noopener noreferrer"
-      class="link link-hover text-yellow-400"
+      class="link link-hover text-site-link"
     >
       {@sig.type_name}
     </a>

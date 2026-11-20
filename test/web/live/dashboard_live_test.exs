@@ -11,7 +11,14 @@ defmodule TripwireWeb.DashboardLiveTest do
 
   setup do
     {:ok, character} = Accounts.upsert_character(%{eve_id: 42_000, name: "Kariyo Astrien"})
+    on_exit(fn -> stop_trackers() end)
     %{character: character}
+  end
+
+  defp stop_trackers do
+    Tripwire.TrackingRegistry
+    |> Registry.select([{{:"$1", :"$2", :_}, [], [:"$2"]}])
+    |> Enum.each(&DynamicSupervisor.terminate_child(Tripwire.Tracking.PollerSupervisor, &1))
   end
 
   defp login(conn, character) do
@@ -88,6 +95,175 @@ defmodule TripwireWeb.DashboardLiveTest do
     assert map_html =~ "https://images.evetech.net/types/85086/render?size=64"
     refute map_html =~ "<title>Demo User"
     assert has_element?(view, "#chain-map foreignobject", "Demo User - Cenotaph")
+  end
+
+  test "several characters in one system share the default badge and list both in the tooltip", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, other} = Accounts.upsert_character(%{eve_id: 42_500, name: "Second Pilot"})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    {:ok, _} =
+      Tripwire.Tracking.DemoPresence.ensure_started(character, map, system,
+        ship_name: "Rifter",
+        ship_type_id: 587
+      )
+
+    {:ok, _} = Tripwire.Tracking.DemoPresence.ensure_started(other, map, system)
+
+    render_click(view, "refresh-occupants", %{})
+
+    map_html = view |> element("#chain-map") |> render()
+
+    assert map_html =~ ~s|href="https://images.evetech.net/characters/1/portrait?size=64"|
+    refute map_html =~ ~s|href="https://images.evetech.net/characters/42000/portrait|
+    assert has_element?(view, "#chain-map foreignobject", "Kariyo Astrien - Rifter")
+    assert has_element?(view, "#chain-map foreignobject", "Second Pilot")
+    assert map_html =~ ~r|>\s*2\s*</text>|
+  end
+
+  test "the tooltip prefers the ship type name and hides raw ship names", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    {:ok, _} =
+      Tripwire.Tracking.DemoPresence.ensure_started(character, map, system,
+        ship_name: "u'ⁿ'",
+        ship_type_id: 587
+      )
+
+    send(
+      view.pid,
+      {:topbar_loaded,
+       %{
+         tq_online: true,
+         tq_players: 1000,
+         current_system_name: "J150321",
+         character_online: true,
+         ship_type_id: 587,
+         presences: %{
+           character.eve_id => %{
+             system_name: "J150321",
+             online: true,
+             ship_name: "u'ⁿ'",
+             ship_type_id: 587,
+             ship_type_name: "Rifter"
+           }
+         },
+         now: DateTime.utc_now()
+       }}
+    )
+
+    html = view |> element("#chain-map") |> render()
+
+    assert has_element?(view, "#chain-map foreignobject", "Kariyo Astrien - Rifter")
+    refute html =~ "u'ⁿ'"
+  end
+
+  test "the tooltip widens to fit a long ship name", %{conn: conn, character: character} do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    {:ok, _} =
+      Tripwire.Tracking.DemoPresence.ensure_started(character, map, system,
+        ship_name: "A Very Long Ship Name",
+        ship_type_id: 587
+      )
+
+    render_click(view, "refresh-occupants", %{})
+
+    map_html = view |> element("#chain-map") |> render()
+    [_, width] = Regex.run(~r/<foreignobject[^>]*width="([\d.]+)"/, map_html)
+    {width, _rest} = Float.parse(width)
+
+    assert width > 280.0
+  end
+
+  test "the tooltip hides a slash ship name", %{conn: conn, character: character} do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    {:ok, _} =
+      Tripwire.Tracking.DemoPresence.ensure_started(character, map, system,
+        ship_name: "/",
+        ship_type_id: 587
+      )
+
+    render_click(view, "refresh-occupants", %{})
+
+    html = view |> element("#chain-map") |> render()
+
+    assert html =~ "Kariyo Astrien"
+    refute html =~ "Kariyo Astrien - /"
+  end
+
+  test "every session character with a token gets its own tracker", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, character} =
+      Accounts.upsert_character(%{eve_id: character.eve_id, refresh_token: "one"})
+
+    {:ok, other} =
+      Accounts.upsert_character(%{eve_id: 42_600, name: "Alt Pilot", refresh_token: "two"})
+
+    conn =
+      Plug.Test.init_test_session(conn, %{
+        "current_user" => %{"id" => character.eve_id, "name" => character.name},
+        "character_ids" => [character.eve_id, other.eve_id]
+      })
+
+    {:ok, _view, _html} = live(conn, ~p"/dashboard")
+
+    assert Tripwire.Tracking.tracking?(character)
+    assert Tripwire.Tracking.tracking?(other)
+  end
+
+  test "a corporation mask lists only corporation members on the map", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, character} =
+      Accounts.update_character(character, %{
+        corporation_id: 98_000_001,
+        corporation_name: "Test Corp"
+      })
+
+    {:ok, corp_mask} = Masks.ensure_corporation_mask(character)
+    {:ok, corp_map} = Mapping.create_map(%{name: "Corp Chain", mask_id: corp_mask.id})
+
+    {:ok, corp_system} =
+      Mapping.add_system_to_map(corp_map, %{solar_system_id: 1, name: "J150321"})
+
+    {:ok, outsider} =
+      Accounts.upsert_character(%{
+        eve_id: 42_700,
+        name: "Other Corp Pilot",
+        corporation_id: 98_000_002,
+        corporation_name: "Other Corp"
+      })
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    {:ok, _} = Tripwire.Tracking.DemoPresence.ensure_started(character, corp_map, corp_system)
+    {:ok, _} = Tripwire.Tracking.DemoPresence.ensure_started(outsider, corp_map, corp_system)
+
+    view
+    |> element(~s|button[phx-click="switch-mask"][phx-value-id="#{corp_mask.id}"]|)
+    |> render_click()
+
+    map_html = view |> element("#chain-map") |> render()
+    assert map_html =~ "Kariyo Astrien"
+    refute map_html =~ "Other Corp Pilot"
   end
 
   test "the occupant tooltip opens below a lone root node instead of flipping off the map", %{
@@ -244,6 +420,34 @@ defmodule TripwireWeb.DashboardLiveTest do
 
     view |> element("#toggle-widget-signatures") |> render_click()
     refute has_element?(view, "#signatures")
+  end
+
+  test "theme settings list phoenix, eve and carbon in core and tripwire under mapper", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    for mode <- ~w(system light dark) do
+      assert has_element?(view, "button[data-phx-mode='#{mode}']")
+    end
+
+    view |> element("#settings-button") |> render_click()
+    render_click(view, "settings-tab", %{"tab" => "themes"})
+
+    core = view |> element("#theme-container-core") |> render()
+    mapper = view |> element("#theme-container-mapper") |> render()
+
+    for theme <- ~w(phoenix eve carbon) do
+      assert core =~ ~s|id="theme-button-#{theme}"|
+    end
+
+    assert mapper =~ ~s|id="theme-button-tripwire"|
+    assert mapper =~ ~s|id="theme-button-wanderer"|
+
+    for theme <- ~w(light dark native native-dark) do
+      refute core =~ ~s|id="theme-button-#{theme}"|
+      refute mapper =~ ~s|id="theme-button-#{theme}"|
+    end
   end
 
   test "settings are shared across characters", %{conn: conn, character: character} do
@@ -515,13 +719,16 @@ defmodule TripwireWeb.DashboardLiveTest do
     |> element("#chain-zoom-reset")
     |> render_click()
 
-    home =
-      map.id
-      |> Mapping.list_systems()
-      |> Enum.find(&(&1.solar_system_id == map.home_solar_system_id))
+    systems = map.id |> Mapping.list_systems() |> Enum.sort_by(& &1.id)
+    home = Enum.find(systems, &(&1.solar_system_id == map.home_solar_system_id))
+    {node_w, _node_h} = Mapping.node_size()
+    {pan_x, pan_y} = Mapping.home_center(systems, map)
 
-    assert_push_event(view, "reset-pan", %{x: x, y: 20.0})
-    assert_in_delta x, home.x + elem(Mapping.node_size(), 0) / 2 - 625.0, 0.001
+    assert_push_event(view, "reset-pan", %{x: x, y: y})
+    assert_in_delta x, pan_x, 0.001
+    assert_in_delta y, pan_y, 0.001
+    assert home.x - x < 1250.0
+    assert home.x + node_w - x > 0.0
     assert render(view) =~ "1250.0 875.0"
 
     reloaded = Mapping.get_system!(system.id)
@@ -1054,20 +1261,19 @@ defmodule TripwireWeb.DashboardLiveTest do
     |> element("#chain-zoom-reset")
     |> render_click()
 
-    home =
-      map.id
-      |> Mapping.list_systems()
-      |> Enum.find(&(&1.solar_system_id == map.home_solar_system_id))
+    systems = Mapping.list_systems(map.id)
+    {pan_x, pan_y} = Mapping.home_center(systems, map)
 
-    assert_push_event(view, "reset-pan", %{x: x, y: 20.0})
-    assert_in_delta x, home.x + elem(Mapping.node_size(), 0) / 2 - 625.0, 0.001
+    assert_push_event(view, "reset-pan", %{x: x, y: y})
+    assert_in_delta x, pan_x, 0.001
+    assert_in_delta y, pan_y, 0.001
   end
 
-  test "reset zoom without a home falls back to the top-left pan", %{
+  test "reset zoom without a home pins the chain to the top and centers it", %{
     conn: conn,
     character: character
   } do
-    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+    {_mask, map, _system} = setup_with_system(%{character: character}, "J150321")
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
@@ -1075,7 +1281,11 @@ defmodule TripwireWeb.DashboardLiveTest do
     |> element("#chain-zoom-reset")
     |> render_click()
 
-    assert_push_event(view, "reset-pan", %{x: 0, y: 20.0})
+    [system] = map.id |> Mapping.list_systems()
+
+    assert_push_event(view, "reset-pan", %{x: x, y: y})
+    assert_in_delta x, system.x + 70.0 - 625.0, 0.001
+    assert_in_delta y, system.y - 40.0, 0.001
   end
 
   test "header lock button toggles server-side and yellows when locked", %{
@@ -1092,7 +1302,7 @@ defmodule TripwireWeb.DashboardLiveTest do
     view |> element("#toggle-lock") |> render_click()
     html = render(view)
     assert html =~ "hero-lock-closed"
-    assert html =~ "text-amber-400"
+    assert html =~ "text-active-accent"
     assert html =~ ~s|data-locked="true"|
 
     view |> element("#toggle-lock") |> render_click()
@@ -1211,7 +1421,7 @@ defmodule TripwireWeb.DashboardLiveTest do
     assert html =~ "Statics"
   end
 
-  test "chain nodes show real wormhole class, effect and static codes", %{
+  test "chain nodes show real wormhole class, effect and static destinations", %{
     conn: conn,
     character: character
   } do
@@ -1221,9 +1431,34 @@ defmodule TripwireWeb.DashboardLiveTest do
     {:ok, view, html} = live(login(conn, character), ~p"/dashboard")
 
     assert html =~ "System effect: Magnetar"
-    assert html =~ "Static C247 to C3"
-    assert html =~ "Static H900 to C5"
-    assert view |> element("#chain-map") |> render() =~ "C4"
+
+    map_html = view |> element("#chain-map") |> render()
+    assert map_html =~ ~r/>\s*C3\s*<title>Static C247 to C3/
+    assert map_html =~ ~r/>\s*C5\s*<title>Static H900 to C5/
+    refute map_html =~ ~r/>\s*C247\s*</
+    refute map_html =~ ~r/>\s*H900\s*</
+    assert map_html =~ "C4"
+  end
+
+  test "static badges wrap under the node when a system has many statics", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, _system} = setup_with_system(%{character: character}, "Jita")
+
+    {:ok, _} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 31_000_001, name: "Sentinel MZ"})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    map_html = view |> element("#chain-map") |> render()
+
+    for class <- ~w(C1 C2 C3 C4 C5 C6) do
+      assert map_html =~ ~r/>\s*#{class}\s*<title>Static /
+    end
+
+    assert map_html =~ "translate(4, 80.0)"
+    assert map_html =~ "translate(4, 100.0)"
+    assert map_html =~ "translate(34, 100.0)"
   end
 
   test "system editor saves the wormhole effect and badges it", %{
@@ -1318,7 +1553,7 @@ defmodule TripwireWeb.DashboardLiveTest do
 
     html = render(view)
     assert html =~ "hero-star-solid"
-    assert html =~ "text-amber-400"
+    assert html =~ "text-active-accent"
     assert Mapping.get_system!(system.id).favorite
 
     assert render(view) =~ "favorites-list"
@@ -2101,7 +2336,7 @@ defmodule TripwireWeb.DashboardLiveTest do
     refute toggle =~ "bg-primary"
   end
 
-  test "auto-tracker toggle is enabled for a character with SSO credentials", %{
+  test "auto-tracker toggle is enabled and on for a character with SSO credentials", %{
     conn: conn,
     character: character
   } do
@@ -2120,7 +2355,8 @@ defmodule TripwireWeb.DashboardLiveTest do
         |> render()
 
       refute toggle_html =~ "disabled"
-      assert toggle_html =~ "Auto-track this character"
+      assert toggle_html =~ "Stop auto-tracking this character"
+      assert Tripwire.Tracking.tracking?(character)
     after
       System.delete_env("EVESSO_CLIENT_ID")
       System.delete_env("EVESSO_SECRET_KEY")
