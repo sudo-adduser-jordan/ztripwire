@@ -457,6 +457,17 @@ defmodule TripwireWeb.DashboardLiveTest do
     refute html =~ "Unstable Wormhole (N062)"
   end
 
+  test "the demo map renders every seeded node with show all off", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    map = Repo.one(Mapping.Map)
+    systems = Mapping.list_systems(map.id)
+
+    assert length(systems) == 27
+    assert length(Mapping.list_chain_systems(map, false)) == 27
+    assert Enum.all?(systems, &has_element?(view, "#node-#{&1.id}"))
+  end
+
   test "demo user is tracked at home in a Cenotaph", %{conn: conn} do
     {:ok, view, html} = live(conn, ~p"/dashboard")
 
@@ -1674,7 +1685,7 @@ defmodule TripwireWeb.DashboardLiveTest do
     assert map_system_id == system.id
   end
 
-  test "chain settings show all reveals detached chains at level 0", %{
+  test "known space reveals detached chains at level 0", %{
     conn: conn,
     character: character
   } do
@@ -1696,13 +1707,13 @@ defmodule TripwireWeb.DashboardLiveTest do
     refute html =~ "J150323"
     refute html =~ "J150324"
 
-    view |> element("#chain-edit") |> render_click()
+    view |> element("#map-edit") |> render_click()
 
-    assert render(view) =~ "Show all chains"
+    assert render(view) =~ "Known space"
 
     view
-    |> element("#chain-modal form[phx-submit='save-chain-settings']")
-    |> render_submit(%{"chain" => %{"home" => "J150321", "show_all" => "true"}})
+    |> element("#map-modal form[phx-submit='save-map-settings']")
+    |> render_submit(%{"map" => %{"home" => "J150321", "show_all" => "true"}})
 
     html = render(view)
     assert html =~ "J150323"
@@ -1716,6 +1727,187 @@ defmodule TripwireWeb.DashboardLiveTest do
 
     xs = Enum.map([home, detached, lone], &Mapping.get_system!(&1.id).x)
     assert xs == Enum.uniq(xs)
+  end
+
+  test "the edit map modal renames the map and its tab", %{conn: conn, character: character} do
+    {_mask, map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#map-edit") |> render_click()
+
+    view
+    |> element("#map-modal form[phx-submit='save-map-settings']")
+    |> render_submit(%{"map" => %{"name" => "Rolling Hole", "home" => "J150321"}})
+
+    assert Mapping.get_map!(map.id).name == "Rolling Hole"
+
+    html = render(view)
+    assert html =~ "Map saved"
+    refute has_element?(view, "#map-modal")
+    assert has_element?(view, "#chainTabs button[title='Rolling Hole']")
+
+    view |> element("#map-edit") |> render_click()
+
+    assert has_element?(
+             view,
+             "#map-modal input[name='map[name]'][value='Rolling Hole']"
+           )
+  end
+
+  test "the edit map modal rejects a blank map name", %{conn: conn, character: character} do
+    {_mask, map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#map-edit") |> render_click()
+
+    view
+    |> element("#map-modal form[phx-submit='save-map-settings']")
+    |> render_submit(%{"map" => %{"name" => "   ", "home" => "J150321"}})
+
+    assert render(view) =~ "name can&#39;t be blank"
+    assert has_element?(view, "#map-modal")
+    assert Mapping.get_map!(map.id).name == "Home"
+  end
+
+  test "the edit map modal deletes the selected map and opens the next one", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, first, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, second} = Mapping.create_map(%{name: "Chain 2", mask_id: mask.id})
+    {:ok, other} = Mapping.add_system_to_map(second, %{solar_system_id: 2, name: "J150322"})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#map-edit") |> render_click()
+    assert has_element?(view, "#map-modal #delete-map")
+
+    view |> element("#map-modal #delete-map") |> render_click()
+
+    assert [remaining] = Mapping.list_maps_for_mask(mask.id)
+    assert remaining.id == second.id
+    assert Mapping.get_system(system.id) == nil
+    assert Mapping.get_system(other.id)
+
+    html = render(view)
+    assert html =~ "Deleted #{first.name}"
+    refute has_element?(view, "#map-modal")
+    refute has_element?(view, "#chainTabs button[title='#{first.name}']")
+    assert has_element?(view, "#chainTabs button[title='Chain 2']")
+    assert html =~ "J150322"
+  end
+
+  test "deleting a map that is not selected keeps the current map open", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, spare} = Mapping.create_map(%{name: "Chain 2", mask_id: mask.id})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#map-edit") |> render_click()
+    view |> element("#chainTabs button[title='Chain 2']") |> render_click()
+    view |> element("#map-edit") |> render_click()
+    view |> element("#map-modal #delete-map") |> render_click()
+
+    assert [remaining] = Mapping.list_maps_for_mask(mask.id)
+    assert remaining.id == map.id
+    refute Enum.any?(Mapping.list_maps_for_mask(mask.id), &(&1.id == spare.id))
+
+    html = render(view)
+    assert html =~ "Deleted Chain 2"
+    assert html =~ "J150321"
+    assert Mapping.get_system(system.id)
+  end
+
+  test "deleting the only map restores the default Jita map", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#map-edit") |> render_click()
+    view |> element("#map-modal #delete-map") |> render_click()
+
+    assert [restored] = Mapping.list_maps_for_mask(mask.id)
+    assert restored.id != map.id
+    assert restored.name == "Home"
+    assert Enum.any?(Mapping.list_systems(restored.id), &(&1.name == "Jita"))
+
+    html = render(view)
+    assert html =~ "Deleted Home"
+    assert html =~ "Jita"
+    assert has_element?(view, "#chainTabs button[title='Home']")
+  end
+
+  test "deleting the only demo map reseeds it", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    {:ok, demo_mask} = Masks.ensure_demo_mask()
+    [demo_map] = Mapping.list_maps_for_mask(demo_mask.id)
+
+    view |> element("#map-edit") |> render_click()
+    view |> element("#map-modal #delete-map") |> render_click()
+
+    assert [restored] = Mapping.list_maps_for_mask(demo_mask.id)
+    assert restored.id != demo_map.id
+
+    systems = Mapping.list_systems(restored.id)
+    assert Enum.any?(systems, &(&1.alias == "Home"))
+    assert length(systems) > 1
+
+    assert render(view) =~ "Deleted #{demo_map.name}"
+  end
+
+  test "a locked map refuses to delete itself", %{conn: conn, character: character} do
+    {mask, map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#map-edit") |> render_click()
+    view |> element("#toggle-lock") |> render_click()
+    view |> element("#map-modal #delete-map") |> render_click()
+
+    assert [remaining] = Mapping.list_maps_for_mask(mask.id)
+    assert remaining.id == map.id
+    assert render(view) =~ "Map is locked"
+  end
+
+  test "only the home map renders until known space is enabled", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, map} =
+      Mapping.update_map(map, %{
+        home_solar_system_id: home.solar_system_id,
+        home_name: home.name
+      })
+
+    {:ok, child} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+    {:ok, orphan} = Mapping.add_system_to_map(map, %{solar_system_id: 3, name: "J150323"})
+    {:ok, _, _} = Mapping.upsert_connection(map.id, home.id, child.id)
+
+    {:ok, view, html} = live(login(conn, character), ~p"/dashboard")
+
+    assert html =~ "J150321"
+    assert html =~ "J150322"
+    assert has_element?(view, "#node-#{home.id}")
+    assert has_element?(view, "#node-#{child.id}")
+    refute has_element?(view, "#node-#{orphan.id}")
+
+    {:ok, _} = Settings.update(%{show_all: true})
+
+    {:ok, all_view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    assert has_element?(all_view, "#node-#{home.id}")
+    assert has_element?(all_view, "#node-#{orphan.id}")
   end
 
   test "layout reloads connections so edges follow the new node positions", %{

@@ -368,8 +368,8 @@ defmodule TripwireWeb.DashboardLive do
   def handle_info(:show_favorites, socket),
     do: handle_event("show-favorites", %{}, socket)
 
-  def handle_info(:open_chain_modal, socket),
-    do: handle_event("open-chain-modal", %{}, socket)
+  def handle_info(:open_map_modal, socket),
+    do: handle_event("open-map-modal", %{}, socket)
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
@@ -492,7 +492,7 @@ defmodule TripwireWeb.DashboardLive do
     {:noreply, update(socket, :map_locked, &(!&1))}
   end
 
-  def handle_event("open-chain-modal", _params, socket) do
+  def handle_event("open-map-modal", _params, socket) do
     if socket.assigns[:map_locked] do
       {:noreply, put_flash(socket, :error, "Map is locked")}
     else
@@ -507,9 +507,10 @@ defmodule TripwireWeb.DashboardLive do
 
       {:noreply,
        socket
-       |> assign(:chain_modal_open, true)
-       |> assign(:chain_errors, [])
-       |> assign(:chain_form, %{
+       |> assign(:map_modal_open, true)
+       |> assign(:map_errors, [])
+       |> assign(:map_form, %{
+         "name" => (map && map.name) || "",
          "home" => home || "",
          "include_thera" => socket.assigns.include_thera,
          "show_all" => socket.assigns.show_all
@@ -517,15 +518,15 @@ defmodule TripwireWeb.DashboardLive do
     end
   end
 
-  def handle_event("close-chain-modal", _params, socket) do
-    {:noreply, assign(socket, :chain_modal_open, false)}
+  def handle_event("close-map-modal", _params, socket) do
+    {:noreply, assign(socket, :map_modal_open, false)}
   end
 
-  def handle_event("save-chain-settings", %{"chain" => params}, socket) do
+  def handle_event("save-map-settings", %{"map" => params}, socket) do
     if socket.assigns[:map_locked] do
       {:noreply, put_flash(socket, :error, "Map is locked")}
     else
-      {:noreply, save_chain_settings(socket, params)}
+      {:noreply, save_map_settings(socket, params)}
     end
   end
 
@@ -1324,26 +1325,10 @@ defmodule TripwireWeb.DashboardLive do
 
       case Mapping.create_map(%{name: name, mask_id: mask.id}) do
         {:ok, map} ->
-          Phoenix.PubSub.unsubscribe(
-            Tripwire.PubSub,
-            Tripwire.Tracking.map_topic(socket.assigns.map.id)
-          )
-
-          Phoenix.PubSub.subscribe(Tripwire.PubSub, Tripwire.Tracking.map_topic(map.id))
-
           {:noreply,
            socket
-           |> assign(:map, map)
            |> assign(:maps, Mapping.list_maps_for_mask(mask.id))
-           |> assign(:systems, [])
-           |> assign(:connections, [])
-           |> assign(:selected_system_id, nil)
-           |> assign(:selected_system_name, nil)
-           |> assign(:system_suggestions, [])
-           |> assign(:signatures, [])
-           |> assign(:comments, [])
-           |> assign(:flares, [])
-           |> assign(:system_stat, nil)
+           |> assign_active_map(map)
            |> put_flash(:info, "Created #{name}")}
 
         {:error, changeset} ->
@@ -1360,26 +1345,7 @@ defmodule TripwireWeb.DashboardLive do
 
       case Mapping.get_map!(map_id) do
         %{mask_id: mask_id} = map when mask_id == socket.assigns.mask.id ->
-          Phoenix.PubSub.unsubscribe(
-            Tripwire.PubSub,
-            Tripwire.Tracking.map_topic(socket.assigns.map.id)
-          )
-
-          Phoenix.PubSub.subscribe(Tripwire.PubSub, Tripwire.Tracking.map_topic(map.id))
-
-          {:noreply,
-           socket
-           |> assign(:map, map)
-           |> assign(:systems, chain_systems(socket, map))
-           |> assign(:connections, Mapping.list_connections_with_endpoints(map.id))
-           |> assign(:selected_system_id, nil)
-           |> assign(:selected_system_name, nil)
-           |> assign(:system_suggestions, [])
-           |> assign(:signatures, [])
-           |> assign(:comments, [])
-           |> assign(:flares, [])
-           |> assign(:system_stat, nil)
-           |> patch_to_preferred(chain_systems(socket, map))}
+          {:noreply, assign_active_map(socket, map)}
 
         _ ->
           {:noreply, put_flash(socket, :error, "Map not found")}
@@ -1387,6 +1353,42 @@ defmodule TripwireWeb.DashboardLive do
     end
   rescue
     _ -> {:noreply, put_flash(socket, :error, "Map not found")}
+  end
+
+  def handle_event("delete-map", %{"id" => id}, socket) do
+    if socket.assigns[:map_locked] do
+      {:noreply, put_flash(socket, :error, "Map is locked")}
+    else
+      mask = socket.assigns.mask
+      maps = Mapping.list_maps_for_mask(mask.id)
+      target = Enum.find(maps, &(to_string(&1.id) == to_string(id)))
+
+      if target do
+        current? = socket.assigns.map && socket.assigns.map.id == target.id
+        primary? = List.first(maps) == target
+
+        {:ok, _deleted} = Mapping.delete_map_full(target)
+
+        socket = assign(socket, :map_modal_open, false)
+
+        socket =
+          if current? do
+            assign_active_map(socket, replacement_map(socket, mask))
+          else
+            socket
+          end
+
+        socket =
+          socket
+          |> assign(:maps, Mapping.list_maps_for_mask(mask.id))
+          |> after_map_replaced()
+          |> restart_pollers_for(primary?)
+
+        {:noreply, put_flash(socket, :info, "Deleted #{target.name}")}
+      else
+        {:noreply, put_flash(socket, :error, "Map not found")}
+      end
+    end
   end
 
   def handle_event("add-viewing", _params, socket) do
@@ -1845,6 +1847,63 @@ defmodule TripwireWeb.DashboardLive do
     end
   end
 
+  defp assign_active_map(socket, map) do
+    if socket.assigns[:map], do: unsubscribe_from_map(socket.assigns.map.id)
+    _ = subscribe_to_map(socket, map.id)
+    systems = chain_systems(socket, map)
+
+    socket
+    |> assign(:map, map)
+    |> assign(:systems, systems)
+    |> assign(:connections, Mapping.list_connections_with_endpoints(map.id))
+    |> assign(:selected_system_id, nil)
+    |> assign(:selected_system_name, nil)
+    |> assign(:system_suggestions, [])
+    |> assign(:signatures, [])
+    |> assign(:comments, [])
+    |> assign(:flares, [])
+    |> assign(:system_stat, nil)
+    |> patch_to_preferred(systems)
+  end
+
+  defp replacement_map(socket, mask) do
+    case Mapping.list_maps_for_mask(mask.id) do
+      [map | _] -> map
+      [] -> default_map(socket, mask)
+    end
+  end
+
+  defp default_map(%{assigns: %{demo?: true}}, mask) do
+    {:ok, map} = Mapping.ensure_demo_map(mask.id)
+    map
+  end
+
+  defp default_map(_socket, mask) do
+    map = personal_map(mask)
+    _ = ensure_jita_system(map, [])
+    map
+  end
+
+  defp after_map_replaced(%{assigns: %{demo?: true}} = socket) do
+    ensure_demo_presence(socket.assigns.character, socket.assigns.map, socket.assigns.systems)
+    refresh_occupants(socket)
+  end
+
+  defp after_map_replaced(socket), do: socket
+
+  defp restart_pollers_for(%{assigns: %{mask: mask, demo?: demo?}} = socket, primary?) do
+    if primary? and not demo? and mask.kind == "personal" do
+      Enum.each(socket.assigns[:characters] || [], fn character ->
+        if Tracking.tracking?(character) do
+          _ = Tracking.stop_poller(character)
+          _ = Tracking.ensure_poller(character)
+        end
+      end)
+    end
+
+    socket
+  end
+
   defp switch_character(socket, character) do
     mask = ensure_character_masks(character)
     map = personal_map(mask)
@@ -2103,8 +2162,9 @@ defmodule TripwireWeb.DashboardLive do
     end)
   end
 
-  defp save_chain_settings(socket, params) do
+  defp save_map_settings(socket, params) do
     map = socket.assigns.map
+    name = params["name"] |> to_string() |> String.trim()
     home_input = params["home"] |> to_string() |> String.trim()
     include_thera = params["include_thera"] in ["true", "on", "1"]
     show_all = params["show_all"] in ["true", "on", "1"]
@@ -2112,6 +2172,7 @@ defmodule TripwireWeb.DashboardLive do
     with {:ok, home_solar, home_name} <- resolve_home_input(socket, home_input),
          {:ok, updated} <-
            Mapping.update_map(map, %{
+             name: name,
              home_solar_system_id: home_solar,
              home_name: home_name
            }),
@@ -2139,21 +2200,24 @@ defmodule TripwireWeb.DashboardLive do
       socket =
         socket
         |> apply_tree_layout_with_home(socket.assigns.map_layout || "top", updated)
-        |> assign(:chain_modal_open, false)
-        |> assign(:chain_errors, [])
+        |> assign(:map_modal_open, false)
+        |> assign(:map_errors, [])
         |> assign(:maps, Mapping.list_maps_for_mask(socket.assigns.mask.id))
 
       {x, y} = Mapping.home_center(socket.assigns.systems, socket.assigns.map)
 
       socket
       |> push_event("reset-pan", %{x: x, y: y})
-      |> put_flash(:info, "Chain settings saved")
+      |> put_flash(:info, "Map saved")
     else
       {:error, message} when is_binary(message) ->
-        assign(socket, :chain_errors, [message])
+        assign(socket, :map_errors, [message])
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        assign(socket, :map_errors, changeset_errors(changeset))
 
       {:error, _} ->
-        assign(socket, :chain_errors, ["Could not save chain settings"])
+        assign(socket, :map_errors, ["Could not save map settings"])
     end
   end
 
@@ -2209,6 +2273,17 @@ defmodule TripwireWeb.DashboardLive do
   end
 
   defp ensure_home_node(socket, map, solar, name) do
+    case Enum.find(Mapping.list_systems(map.id), &(&1.solar_system_id == solar)) do
+      %{id: id} ->
+        _ = Mapping.unhide_systems([id])
+        socket
+
+      nil ->
+        create_home_node(socket, map, solar, name)
+    end
+  end
+
+  defp create_home_node(socket, map, solar, name) do
     resolved_name = name || "System #{solar}"
 
     attrs =
@@ -2225,8 +2300,12 @@ defmodule TripwireWeb.DashboardLive do
       end
 
     case Mapping.ensure_chain_system(map, attrs) do
-      {:ok, _system, _} -> socket
-      _ -> socket
+      {:ok, system, _} ->
+        _ = Mapping.unhide_systems([system.id])
+        socket
+
+      _ ->
+        socket
     end
   end
 
@@ -2466,6 +2545,10 @@ defmodule TripwireWeb.DashboardLive do
     socket
   end
 
+  defp unsubscribe_from_map(map_id) do
+    Phoenix.PubSub.unsubscribe(Tripwire.PubSub, Tripwire.Tracking.map_topic(map_id))
+  end
+
   defp assign_topbar_defaults(socket) do
     socket
     |> assign(:tq_online, false)
@@ -2519,9 +2602,14 @@ defmodule TripwireWeb.DashboardLive do
     |> assign(:chart_hidden, MapSet.new())
     |> assign(:chart_data, %{labels: [], jumps: [], ship_kills: [], pod_kills: [], npc_kills: []})
     |> assign(:map_locked, false)
-    |> assign(:chain_modal_open, false)
-    |> assign(:chain_form, %{"home" => "", "include_thera" => false, "show_all" => false})
-    |> assign(:chain_errors, [])
+    |> assign(:map_modal_open, false)
+    |> assign(:map_form, %{
+      "name" => "",
+      "home" => "",
+      "include_thera" => false,
+      "show_all" => false
+    })
+    |> assign(:map_errors, [])
   end
 
   defp toggle_visibility(socket, id, attrs_fn) do
