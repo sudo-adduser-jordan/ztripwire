@@ -84,6 +84,30 @@ defmodule TripwireWeb.DashboardLiveTest do
     assert render(view) =~ "→"
   end
 
+  test "row guides label rows by depth and span the chain edges", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+    view |> element("#toggle-row-guides") |> render_click()
+    view |> element("#toggle-row-counts") |> render_click()
+
+    map_html = view |> element("#map") |> render()
+
+    levels =
+      ~r/data-guide-y="[-\d.]+"[^>]*>\s*(\d+)\s*<\/span>/
+      |> Regex.scan(map_html, capture: :all_but_first)
+      |> List.flatten()
+      |> Enum.map(&String.to_integer/1)
+
+    assert length(levels) > 1
+    assert levels == Enum.to_list(0..(length(levels) - 1))
+
+    guides_html = view |> element("#map-row-guides") |> render()
+    assert guides_html =~ ~s(preserveAspectRatio="none")
+    assert guides_html =~ ~s(x1="1%")
+    assert guides_html =~ ~s(x2="99%")
+  end
+
   test "the demo map shows the tracked character badge and its tooltip", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/dashboard")
 
@@ -1855,6 +1879,39 @@ defmodule TripwireWeb.DashboardLiveTest do
     end
 
     assert Mapping.get_system!(system.id).name == "J150321"
+  end
+
+  test "the notes add button slides the composer open and a submit closes it", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#system-container button[title='Select system J150321']")
+    |> render_click()
+
+    assert has_element?(view, "#note-composer[data-open='false']")
+    refute render(view) =~ "grid-rows-[1fr]"
+
+    view |> element("#note-compose-toggle") |> render_click()
+
+    assert has_element?(view, "#note-composer[data-open='true']")
+    assert has_element?(view, "#note-compose-toggle[aria-expanded='true']")
+    assert render(view) =~ "grid-rows-[1fr]"
+
+    view
+    |> element(~s|#note-composer form[phx-submit="comment-submit"]|)
+    |> render_submit(%{comment: "slid in"})
+
+    assert has_element?(view, "#note-composer[data-open='false']")
+    assert has_element?(view, "#note-compose-toggle[aria-expanded='false']")
+
+    html = render(view)
+    assert html =~ "slid in"
+    assert html =~ "1 notes"
   end
 
   test "adding a note leaves signatures untouched", %{conn: conn, character: character} do
