@@ -33,9 +33,8 @@ defmodule Tripwire.Mapping do
   @welcome_shortcuts """
   # Shortcuts
 
-  - <kbd>Ctrl</kbd> + <kbd>V</kbd> anywhere — paste probe scans
-  - <kbd>Escape</kbd> — close settings
-  - <kbd>Enter</kbd> in Search — jump to a system
+  - <kbd>Escape</kbd> — toggle settings
+  - <kbd>Ctrl</kbd> + <kbd>V</kbd> — paste scans
   """
 
   @welcome_markdown """
@@ -591,6 +590,27 @@ defmodule Tripwire.Mapping do
   defp jita?(%MapSystem{} = system) do
     system.solar_system_id == @jita_solar_system_id or
       String.downcase(system.name || "") == "jita"
+  end
+
+  def add_jita_system(%Map{} = map) do
+    add_system_to_map(map, %{
+      solar_system_id: @jita_solar_system_id,
+      name: "Jita",
+      security: 0.9,
+      x: 880.0,
+      y: 380.0
+    })
+  end
+
+  def seed_jita_systems do
+    from(m in Map, order_by: [asc: m.id])
+    |> Repo.all()
+    |> Enum.uniq_by(& &1.mask_id)
+    |> Enum.each(fn map ->
+      if list_systems(map.id) == [] do
+        {:ok, _} = add_jita_system(map)
+      end
+    end)
   end
 
   def add_unknown_system(%Map{} = map, attrs \\ %{}) do
@@ -1367,6 +1387,20 @@ defmodule Tripwire.Mapping do
     |> Enum.reject(&(&1 in existing))
     |> Enum.each(fn body ->
       {:ok, _} = create_comment(system, %{body: body, mask_id: mask_id})
+    end)
+
+    :ok
+  end
+
+  def refresh_welcome_shortcuts do
+    from(c in Tripwire.Mapping.Comment, where: like(c.body, "# Shortcuts%"))
+    |> Repo.all()
+    |> Enum.reject(&(&1.body == @welcome_shortcuts))
+    |> Enum.each(fn comment ->
+      {:ok, _} =
+        comment
+        |> Tripwire.Mapping.Comment.changeset(%{body: @welcome_shortcuts})
+        |> Repo.update()
     end)
 
     :ok
