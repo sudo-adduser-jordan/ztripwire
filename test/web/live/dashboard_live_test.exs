@@ -463,7 +463,7 @@ defmodule TripwireWeb.DashboardLiveTest do
     {:ok, view, _html} = live(conn, ~p"/dashboard")
 
     for mode <- ~w(system light dark) do
-      assert has_element?(view, "button[data-phx-mode='#{mode}']")
+      refute has_element?(view, "button[data-phx-mode='#{mode}']")
     end
 
     view |> element("#settings-button") |> render_click()
@@ -1332,6 +1332,7 @@ defmodule TripwireWeb.DashboardLiveTest do
     |> element("#chain-zoom-reset")
     |> render_click()
 
+    render(view)
     assert Settings.get().map_scale == 100
 
     assert_push_event(view, "reset-pan", %{zoom: zoom})
