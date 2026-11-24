@@ -26,12 +26,14 @@ defmodule TripwireWeb.LiveComponents.Settings.ThemesLive do
       id: "faction",
       label: "Faction",
       icon: "hero-flag",
+      logos: true,
       themes: ["amarr", "caldari", "gallente", "minmatar"]
     },
     %{
       id: "pirate",
       label: "Pirate",
       icon: "hero-fire",
+      logos: true,
       themes: ["angel", "blood", "guristas", "sansha", "serpentis"]
     }
   ]
@@ -41,10 +43,9 @@ defmodule TripwireWeb.LiveComponents.Settings.ThemesLive do
   def theme_sections, do: @theme_sections
 
   defp theme_icon(theme) do
-    case Map.get(@faction_theme_ids, theme) do
-      nil -> "/images/themes/" <> theme <> ".svg"
-      faction_id -> EveImages.faction_logo(faction_id, 64)
-    end
+    @faction_theme_ids
+    |> Map.fetch!(theme)
+    |> EveImages.faction_logo(64)
   end
 
   attr :settings_tab, :string, default: "account"
@@ -65,7 +66,7 @@ defmodule TripwireWeb.LiveComponents.Settings.ThemesLive do
       phx-hook="ThemeSelect"
       class="tab-content w-full max-w-full overflow-hidden p-3 sm:p-4"
     >
-      <div class="flex min-h-0 w-full max-w-full flex-col gap-4">
+      <div class="flex min-h-0 w-full max-w-full flex-col gap-3">
         <p class="text-sm font-semibold">Themes</p>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
           <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Solid background</p>
@@ -73,15 +74,25 @@ defmodule TripwireWeb.LiveComponents.Settings.ThemesLive do
             id="toggle-solid-background"
             data-solid-toggle
             type="checkbox"
-            class="checkbox checkbox-primary checkbox-sm"
+            class="toggle toggle-primary toggle-sm"
             phx-click={JS.dispatch("phx:set-solid")}
           />
+        </div>
+        <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
+          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Font</p>
+          <select id="font-select" data-font-select class="select select-sm w-full max-w-48">
+            <option value="eve">EVE Online</option>
+            <option value="sans">Sans</option>
+            <option value="mono">Mono</option>
+            <option value="serif">Serif</option>
+            <option value="theme">Theme default</option>
+          </select>
         </div>
         <%= for section <- theme_sections() do %>
           <div class="flex min-h-0 w-full max-w-full flex-col gap-2">
             <div class="flex items-center gap-1.5">
               <span class={[section.icon, "size-4 opacity-60"]} />
-              <p class="text-xs font-semibold uppercase tracking-wider opacity-70">{section.label}</p>
+              <p class="settings-section-label">{section.label}</p>
             </div>
             <div
               id={"theme-container-" <> section.id}
@@ -90,22 +101,24 @@ defmodule TripwireWeb.LiveComponents.Settings.ThemesLive do
               <%= for theme <- section.themes do %>
                 <button
                   id={"theme-button-" <> theme}
-                  class="theme-button border-base-300 hover:border-base-content/40 focus-visible:ring-success min-w-0 overflow-hidden rounded-lg border transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                  class="theme-button settings-card border-base-300 hover:border-base-content/40 focus-visible:ring-success min-w-0 overflow-hidden border transition-colors focus-visible:ring-2 focus-visible:outline-none"
                   phx-click={JS.dispatch("phx:set-theme")}
                   data-phx-theme={theme}
                 >
                   <div
                     data-theme={theme}
-                    class="bg-base-100 text-base-content flex w-full min-w-0 cursor-pointer items-center gap-2 p-2 font-sans"
+                    class="text-base-content flex w-full min-w-0 cursor-pointer items-center gap-2 font-sans"
                   >
-                    <img
-                      src={theme_icon(theme)}
-                      alt=""
-                      aria-hidden="true"
-                      class="size-6 shrink-0 rounded"
-                      loading="lazy"
-                      onerror="this.onerror=null;this.src='/images/alliance-default.png'"
-                    />
+                    <%= if Map.get(section, :logos, false) do %>
+                      <img
+                        src={theme_icon(theme)}
+                        alt=""
+                        aria-hidden="true"
+                        class="size-6 shrink-0 rounded"
+                        loading="lazy"
+                        onerror="this.onerror=null;this.src='/images/alliance-default.png'"
+                      />
+                    <% end %>
                     <div class="truncate text-xs font-semibold">{theme}</div>
                   </div>
                 </button>
