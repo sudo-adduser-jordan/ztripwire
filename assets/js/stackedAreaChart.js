@@ -80,10 +80,11 @@ const stackedChartOptions = {
     animationDurationUpdate: 100,
     grid: {
         top: '8%',
-        bottom: '20%',
-        left: '7%',
-        right: '7%',
-        containLabel: false,
+        bottom: 28,
+        left: '4%',
+        right: '4%',
+        outerBoundsMode: 'same',
+        outerBoundsContain: 'axisLabel',
     },
     tooltip: {
         trigger: 'axis',
