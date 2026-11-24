@@ -62,8 +62,6 @@ defmodule Tripwire.Masks do
 
   def get_mask(id), do: Repo.get(Mask, id)
 
-  def delete_mask(%Mask{} = mask), do: Repo.delete(mask)
-
   def delete_mask_full(%Mask{id: mask_id} = mask) do
     mask_id
     |> Mapping.list_maps_for_mask()
@@ -115,27 +113,40 @@ defmodule Tripwire.Masks do
   end
 
   def prune_orphan_masks do
-    corporation_ids =
-      Repo.all(from c in Character, where: not is_nil(c.corporation_id), select: c.corporation_id)
+    if unknown_corporations?() do
+      []
+    else
+      corporation_ids =
+        Repo.all(from c in Character, select: c.corporation_id)
 
-    alliance_ids =
-      Repo.all(from c in Character, where: not is_nil(c.alliance_id), select: c.alliance_id)
+      alliance_ids =
+        Repo.all(from c in Character, where: not is_nil(c.alliance_id), select: c.alliance_id)
 
-    orphaned =
-      Repo.all(
-        from(m in Mask,
-          where:
-            (m.kind == "corporation" and not is_nil(m.eve_owner_id) and
-               m.eve_owner_id not in ^corporation_ids) or
-              (m.kind == "alliance" and not is_nil(m.eve_owner_id) and
-                 m.eve_owner_id not in ^alliance_ids)
+      orphaned =
+        Repo.all(
+          from(m in Mask,
+            where:
+              (m.kind == "corporation" and not is_nil(m.eve_owner_id) and
+                 m.eve_owner_id not in ^corporation_ids) or
+                (m.kind == "alliance" and not is_nil(m.eve_owner_id) and
+                   m.eve_owner_id not in ^alliance_ids)
+          )
         )
-      )
 
-    Enum.map(orphaned, fn mask ->
-      {:ok, _} = delete_mask_full(mask)
-      mask
-    end)
+      Enum.map(orphaned, fn mask ->
+        {:ok, _} = delete_mask_full(mask)
+        mask
+      end)
+    end
+  end
+
+  defp unknown_corporations? do
+    Repo.exists?(
+      from c in Character,
+        where:
+          is_nil(c.corporation_id) and
+            (not is_nil(c.last_login_at) or not is_nil(c.refresh_token))
+    )
   end
 
   defp kind_rank("personal"), do: 0

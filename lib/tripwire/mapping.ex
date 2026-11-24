@@ -63,32 +63,6 @@ defmodule Tripwire.Mapping do
     )
   end
 
-  def recorded_wormhole_link?(mask_id, candidate_solar_id, chain_solar_ids) do
-    chain_set = Elixir.MapSet.new(chain_solar_ids)
-
-    if Elixir.MapSet.member?(chain_set, candidate_solar_id) do
-      false
-    else
-      map_ids = from(m in Map, where: m.mask_id == ^mask_id, select: m.id)
-
-      links =
-        Repo.all(
-          from(c in MapConnection,
-            where: c.map_id in subquery(map_ids),
-            preload: [:from_system, :to_system]
-          )
-        )
-
-      Enum.any?(links, fn conn ->
-        from_solar = conn.from_system && conn.from_system.solar_system_id
-        to_solar = conn.to_system && conn.to_system.solar_system_id
-
-        (from_solar == candidate_solar_id and Elixir.MapSet.member?(chain_set, to_solar)) or
-          (to_solar == candidate_solar_id and Elixir.MapSet.member?(chain_set, from_solar))
-      end)
-    end
-  end
-
   def wormhole_link_target(mask_id, candidate_solar_id, chain_systems) do
     by_solar = Elixir.Map.new(chain_systems, &{&1.solar_system_id, &1})
     chain_set = Elixir.MapSet.new(Elixir.Map.keys(by_solar))
@@ -1441,41 +1415,6 @@ defmodule Tripwire.Mapping do
     end
   end
 
-  def list_flares(system_id) do
-    Repo.all(
-      from(f in Tripwire.Mapping.Flare,
-        where: f.map_system_id == ^system_id,
-        order_by: [desc: f.id],
-        preload: [:created_by]
-      )
-    )
-  end
-
-  def create_flare(%MapSystem{} = system, attrs, character \\ nil, mask_id \\ nil) do
-    character_id = if is_struct(character, Character), do: character.id, else: nil
-    life_length = attrs[:life_length] || attrs["life_length"] || 3600
-
-    attrs =
-      attrs
-      |> Elixir.Map.put(:life_length, life_length)
-      |> Elixir.Map.put(
-        :expires_at,
-        DateTime.add(DateTime.utc_now(), life_length, :second) |> DateTime.truncate(:second)
-      )
-
-    %Tripwire.Mapping.Flare{}
-    |> Tripwire.Mapping.Flare.changeset(
-      merge_attrs(attrs, %{
-        map_system_id: system.id,
-        created_by_id: character_id,
-        mask_id: mask_id
-      })
-    )
-    |> Repo.insert()
-  end
-
-  def delete_flare(%Tripwire.Mapping.Flare{} = flare), do: Repo.delete(flare)
-
   def prune_expired_flares(now \\ DateTime.utc_now()) do
     {count, _} =
       Repo.delete_all(
@@ -1525,32 +1464,6 @@ defmodule Tripwire.Mapping do
           recorded_at: DateTime.utc_now() |> DateTime.truncate(:second)
         })
     end
-  end
-
-  def log_connection_jump(
-        %MapConnection{} = connection,
-        character_name,
-        to_system_id \\ nil,
-        ship_type \\ nil
-      ) do
-    %Tripwire.Mapping.ConnectionJump{}
-    |> Tripwire.Mapping.ConnectionJump.changeset(%{
-      map_connection_id: connection.id,
-      character_name: character_name,
-      to_system_id: to_system_id,
-      ship_type: ship_type
-    })
-    |> Repo.insert()
-  end
-
-  def list_connection_jumps(connection_id) do
-    Repo.all(
-      from(j in Tripwire.Mapping.ConnectionJump,
-        where: j.map_connection_id == ^connection_id,
-        order_by: [desc: j.id],
-        limit: 50
-      )
-    )
   end
 
   def map_statistics(map_id) do

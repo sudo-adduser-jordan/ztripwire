@@ -71,7 +71,7 @@ tasks:
     desc: Restart the production server in the background
     cmds:
       - task: stop
-      - mkdir -p logs tmp
+      - mkdir -p logs
       - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}database migrations{{.RESET}}"
       - MIX_ENV=prod DATABASE_PATH="${DATABASE_PATH:-./priv/db/tripwire-prod.db}" mix ecto.migrate
       - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}system data backfill{{.RESET}}"
@@ -82,13 +82,11 @@ tasks:
       - MIX_ENV=prod mix esbuild tripwire --minify
       - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}MIX_ENV=prod mix phx.digest{{.RESET}}"
       - MIX_ENV=prod mix phx.digest
-      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}mix phx.server{{.RESET}}"
+      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}mix phx.server on port ${PORT:-4000}{{.RESET}}"
       - |
         sh -c 'MIX_ENV=prod DATABASE_PATH="${DATABASE_PATH:-./priv/db/tripwire-prod.db}" \
-          setsid nohup mix phx.server > logs/prod.log 2>&1 & echo $! > tmp/tripwire-prod.pid'
-      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}waiting for port ${PORT:-4000}{{.RESET}}"
-      - |
-        sh -c 'pid="$(cat tmp/tripwire-prod.pid)"
+          setsid nohup mix phx.server > logs/prod.log 2>&1 &
+        pid=$!
         for _ in $(seq 1 1800); do
           if grep -q "\[info\] Running TripwireWeb.Endpoint with" logs/prod.log 2>/dev/null; then
             exit 0
@@ -109,15 +107,13 @@ tasks:
     cmds:
       - echo -e "{{.YELLOW}}[stop]{{.RESET}} {{.CYAN}}stopping tripwire{{.RESET}}"
       - |
-        sh -c 'if [ -f tmp/tripwire-prod.pid ]; then
-          pid="$(cat tmp/tripwire-prod.pid)"
+        sh -c 'for pid in $(pgrep -f "mi[x] phx\.server" 2>/dev/null); do
           kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-          rm -f tmp/tripwire-prod.pid
-          for _ in $(seq 1 100); do
-            kill -0 "$pid" 2>/dev/null || break
-            sleep 0.1
-          done
-        fi
+        done
+        for _ in $(seq 1 100); do
+          pgrep -f "mi[x] phx\.server" >/dev/null 2>&1 || break
+          sleep 0.1
+        done
         pkill -f "mi[x] phx\.server" 2>/dev/null || true
         for _ in $(seq 1 25); do
           curl -s -o /dev/null "http://localhost:${PORT:-4000}/" || break
@@ -134,3 +130,11 @@ tasks:
       - mix ecto.migrate
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}MIX_ENV=dev mix phx.server on http://localhost:${PORT:-4000}{{.RESET}}"
       - MIX_ENV=dev mix phx.server
+  diagram:
+    desc: Generate the database and architecture diagrams
+    cmds:
+      - echo -e "{{.BLUE}}[diagram]{{.RESET}} {{.CYAN}}mkdir -p docs tmp{{.RESET}}"
+      - mkdir -p docs tmp
+      - echo -e "{{.BLUE}}[diagram]{{.RESET}} {{.CYAN}}mix tripwire.diagrams{{.RESET}}"
+      - mix tripwire.diagrams
+      - echo -e "{{.GREEN}}[diagram]{{.RESET}} docs/db-schema.md docs/architecture.md"

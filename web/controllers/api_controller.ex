@@ -2,15 +2,12 @@ defmodule TripwireWeb.ApiController do
   use TripwireWeb, :controller
 
   alias Tripwire.Mapping
-  alias Tripwire.Repo
-  import Ecto.Query
 
   plug :require_api_token
 
   def signatures(conn, %{"mask_id" => mask_id}) do
     with {mask_id, ""} <- Integer.parse(mask_id),
-         [%{id: map_id} | _] = maps <- Mapping.list_maps_for_mask(mask_id) do
-      _ = maps
+         [%{id: map_id} | _] <- Mapping.list_maps_for_mask(mask_id) do
       systems = Mapping.list_systems(map_id)
 
       data =
@@ -95,8 +92,6 @@ defmodule TripwireWeb.ApiController do
   end
 
   defp wormhole_json(conn, from, to) do
-    jumps = Mapping.list_connection_jumps(conn.id)
-
     %{
       id: conn.id,
       from: from.name,
@@ -104,9 +99,7 @@ defmodule TripwireWeb.ApiController do
       type: conn.hole_type,
       mass: conn.mass_status,
       time: conn.time_status,
-      ship_size: conn.ship_size,
-      jumps:
-        Enum.map(jumps, &%{character: &1.character_name, ship: &1.ship_type, at: &1.inserted_at})
+      ship_size: conn.ship_size
     }
   end
 
@@ -118,7 +111,4 @@ defmodule TripwireWeb.ApiController do
       by: comment.character && comment.character.name
     }
   end
-
-  def _repo_unused, do: Repo
-  def _query_unused, do: from(x in "dummy", select: x)
 end

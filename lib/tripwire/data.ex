@@ -9,9 +9,6 @@ defmodule Tripwire.Data do
   def list_maps_for_mask(:db, mask_id), do: Mapping.list_maps_for_mask(mask_id)
   def list_maps_for_mask(%State{} = state, mask_id), do: Demo.list_maps_for_mask(state, mask_id)
 
-  def get_map(:db, id), do: Tripwire.Repo.get(Tripwire.Mapping.Map, id)
-  def get_map(%State{} = state, id), do: Demo.get_map(state, id)
-
   def get_map!(:db, id), do: Mapping.get_map!(id)
   def get_map!(%State{} = state, id), do: Demo.get_map!(state, id)
 
@@ -38,9 +35,6 @@ defmodule Tripwire.Data do
   def list_connections_with_endpoints(%State{} = state, map_id),
     do: Demo.list_connections_with_endpoints(state, map_id)
 
-  def get_connection(:db, id), do: Mapping.get_connection(id)
-  def get_connection(%State{} = state, id), do: Demo.get_connection(state, id)
-
   def list_signatures(:db, system_id), do: Mapping.list_signatures(system_id)
   def list_signatures(%State{} = state, system_id), do: Demo.list_signatures(state, system_id)
 
@@ -61,20 +55,8 @@ defmodule Tripwire.Data do
   def get_comment!(:db, id), do: Mapping.get_comment!(id)
   def get_comment!(%State{} = state, id), do: Demo.get_comment!(state, id)
 
-  def list_flares(:db, system_id), do: Mapping.list_flares(system_id)
-  def list_flares(%State{} = state, system_id), do: Demo.list_flares(state, system_id)
-
-  def get_flare(:db, id), do: Tripwire.Repo.get(Tripwire.Mapping.Flare, id)
-  def get_flare(%State{} = state, id), do: Demo.get_flare(state, id)
-
-  def get_system_stat(:db, system_id), do: Mapping.get_system_stat(system_id)
-  def get_system_stat(%State{} = state, system_id), do: Demo.get_system_stat(state, system_id)
-
   def list_system_stats(:db, map_id), do: Mapping.list_system_stats(map_id)
   def list_system_stats(%State{} = state, map_id), do: Demo.list_system_stats(state, map_id)
-
-  def character_statistics(:db, character), do: Mapping.character_statistics(character)
-  def character_statistics(%State{} = state, _character), do: Demo.character_statistics(state)
 
   def list_favorite_candidates(:db, mask_id, exclude_map_id),
     do: Mapping.list_favorite_candidates(mask_id, exclude_map_id)
@@ -88,10 +70,7 @@ defmodule Tripwire.Data do
   def wormhole_link_target(%State{} = state, mask_id, solar, chain),
     do: Demo.wormhole_link_target(state, mask_id, solar, chain)
 
-  def welcome_notes, do: Mapping.welcome_notes()
-
   def occupants(:db, map_id, mask), do: db_occupants(map_id, mask)
-
   def occupants(%State{} = state, _map_id, _mask), do: Demo.occupants(state)
 
   defp db_occupants(map_id, mask) do
@@ -110,9 +89,6 @@ defmodule Tripwire.Data do
       end
     end)
   end
-
-  def settings_assigns(:db), do: Settings.assigns()
-  def settings_assigns(%State{} = state), do: Demo.settings_assigns(state)
 
   def put_setting(:db, key, value), do: {Settings.update(%{key => value}), :db}
 
@@ -187,8 +163,6 @@ defmodule Tripwire.Data do
   def delete_map_full(:db, map), do: {Mapping.delete_map_full(map), :db}
   def delete_map_full(%State{} = state, map), do: Demo.delete_map_full(state, map)
 
-  def reset_map(%State{} = state), do: Demo.reset_map(state)
-
   def add_system_to_map(data, map, attrs, opts \\ [])
 
   def add_system_to_map(:db, map, attrs, opts),
@@ -228,19 +202,6 @@ defmodule Tripwire.Data do
 
   def upsert_connection(%State{} = state, map_id, a, b, attrs),
     do: Demo.upsert_connection(state, map_id, a, b, attrs)
-
-  def update_connection(:db, conn, attrs), do: {Mapping.update_connection(conn, attrs), :db}
-
-  def update_connection(%State{} = state, conn, attrs),
-    do: Demo.update_connection(state, conn, attrs)
-
-  def delete_connection(:db, conn), do: {Mapping.delete_connection(conn), :db}
-  def delete_connection(%State{} = state, conn), do: Demo.delete_connection(state, conn)
-
-  def sync_connection_life(:db, conn), do: {Mapping.sync_connection_life(conn), :db}
-
-  def sync_connection_life(%State{} = state, conn),
-    do: Demo.sync_connection_life(state, conn)
 
   def sync_signature_to_connections(:db, map, system, old_code, new_code),
     do: {Mapping.sync_signature_to_connections(map, system, old_code, new_code), :db}
@@ -295,25 +256,4 @@ defmodule Tripwire.Data do
 
   def delete_comment(%State{} = state, comment, character),
     do: Demo.delete_comment(state, comment, character)
-
-  def move_comment(:db, comment, to_system_id, character),
-    do: {Mapping.move_comment(comment, to_system_id, character), :db}
-
-  def move_comment(%State{} = state, comment, to_system_id, character),
-    do: Demo.move_comment(state, comment, to_system_id, character)
-
-  def create_flare(:db, system, attrs, character, mask_id),
-    do: {Mapping.create_flare(system, attrs, character, mask_id), :db}
-
-  def create_flare(%State{} = state, system, attrs, character, mask_id),
-    do: Demo.create_flare(state, system, attrs, character, mask_id)
-
-  def delete_flare(:db, flare), do: {Mapping.delete_flare(flare), :db}
-  def delete_flare(%State{} = state, flare), do: Demo.delete_flare(state, flare)
-
-  def log_connection_jump(:db, conn, name, to_system_id, ship),
-    do: {Mapping.log_connection_jump(conn, name, to_system_id, ship), :db}
-
-  def log_connection_jump(%State{} = state, conn, name, to_system_id, ship),
-    do: Demo.log_connection_jump(state, conn, name, to_system_id, ship)
 end
