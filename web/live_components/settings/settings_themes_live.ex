@@ -69,11 +69,11 @@ defmodule TripwireWeb.LiveComponents.Settings.ThemesLive do
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3">
         <p class="text-sm font-semibold">Themes</p>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Light mode</p>
+          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Dark mode</p>
           <input
-            id="toggle-light-mode"
+            id="toggle-dark-mode"
             data-mode-toggle
-            data-phx-mode="light"
+            data-phx-mode="dark"
             type="checkbox"
             title="Switch between light and dark mode"
             class="toggle toggle-primary toggle-sm"
@@ -131,7 +131,13 @@ defmodule TripwireWeb.LiveComponents.Settings.ThemesLive do
                         onerror="this.onerror=null;this.src='/images/alliance-default.png'"
                       />
                     <% end %>
-                    <div class="truncate text-xs font-semibold">{theme}</div>
+                    <div class="min-w-0 flex-1 truncate text-xs font-semibold">{theme}</div>
+                    <div class="ml-auto flex shrink-0 items-center gap-1" aria-hidden="true">
+                      <span data-theme-swatch class="bg-primary size-2.5" />
+                      <span data-theme-swatch class="bg-secondary size-2.5" />
+                      <span data-theme-swatch class="bg-accent size-2.5" />
+                      <span data-theme-swatch class="bg-neutral size-2.5" />
+                    </div>
                   </div>
                 </button>
               <% end %>
