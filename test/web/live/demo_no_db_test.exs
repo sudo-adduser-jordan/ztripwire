@@ -1,5 +1,5 @@
-defmodule TripwireWeb.DemoNoDbTest do
-  use TripwireWeb.ConnCase, async: false
+defmodule ZtripwireWeb.DemoNoDbTest do
+  use ZtripwireWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
 
@@ -9,7 +9,7 @@ defmodule TripwireWeb.DemoNoDbTest do
 
     :telemetry.attach(
       handler,
-      [:tripwire, :repo, :query],
+      [:ztripwire, :repo, :query],
       fn _event, _measurements, metadata, _config ->
         send(parent, {:repo_query, metadata[:source], metadata[:query]})
       end,
@@ -26,6 +26,9 @@ defmodule TripwireWeb.DemoNoDbTest do
     view |> element("#settings-button") |> render_click()
     view |> element("#toggle-row-guides") |> render_click()
     view |> element("#lock-button") |> render_click()
+
+    render_click(view, "toggle-collapse", %{"id" => "10"})
+    render_click(view, "expand-all", %{})
 
     render_click(view, "global-paste", %{
       "text" => "NEW-001\tCosmic Signature\tUnstable Wormhole (K162)\t100.00%\t1.00 AU"
