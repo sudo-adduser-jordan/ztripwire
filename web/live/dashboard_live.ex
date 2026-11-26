@@ -12,8 +12,9 @@ defmodule ZtripwireWeb.DashboardLive do
   alias Ztripwire.Signatures, as: SigParser
   alias Ztripwire.Systems
   alias Ztripwire.Tracking
+  alias Ztripwire.Wormholes
 
-  import ZtripwireWeb.FormHelpers, only: [present: 1, changeset_errors: 1, changeset_message: 1]
+  import ZtripwireWeb.FormHelpers, only: [changeset_errors: 1, changeset_message: 1]
 
   @demo_character_eve_id Ztripwire.Demo.character_eve_id()
   @demo_ship_name Ztripwire.Demo.ship_name()
@@ -241,39 +242,25 @@ defmodule ZtripwireWeb.DashboardLive do
     {:noreply, select_gate_system(socket, solar_system_id)}
   end
 
-  def handle_info({:open_system, system_id}, socket) do
+  def handle_info({:open_node_signature, system_id, signature_id}, socket) do
     if socket.assigns[:map_locked] do
       {:noreply,
        socket |> select_system_and_patch(system_id) |> put_flash(:error, "Map is locked")}
     else
-      {:noreply,
-       socket
-       |> select_system_and_patch(system_id)
-       |> open_system_modal(system_id)}
-    end
-  end
+      socket = select_system_and_patch(socket, system_id)
 
-  def handle_info({:open_unknown_system, system_id}, socket) do
-    if socket.assigns[:map_locked] do
-      {:noreply, put_flash(socket, :error, "Map is locked")}
-    else
-      {:noreply, open_system_modal(socket, system_id)}
+      socket =
+        case signature_id && Data.get_signature(data(socket), signature_id) do
+          nil -> open_signature_add(socket)
+          signature -> open_signature_edit(socket, signature)
+        end
+
+      {:noreply, socket}
     end
   end
 
   def handle_info(:toggle_favorite, socket) do
     {:noreply, toggle_favorite(socket)}
-  end
-
-  def handle_info({:signatures_updated, system_id}, socket) do
-    socket =
-      if socket.assigns.selected_system_id == system_id do
-        assign(socket, :signatures, Data.list_signatures(data(socket), system_id))
-      else
-        socket
-      end
-
-    {:noreply, socket}
   end
 
   def handle_info({:systems_updated, map_id}, %{assigns: %{map: map}} = socket)
@@ -293,44 +280,6 @@ defmodule ZtripwireWeb.DashboardLive do
       end
 
     {:noreply, socket}
-  end
-
-  def handle_info({:demo_delete_signature, id, _system_id}, socket) do
-    case Data.get_signature(data(socket), id) do
-      nil ->
-        {:noreply, socket}
-
-      signature ->
-        {{:ok, _}, data} =
-          Data.delete_signature(data(socket), signature, socket.assigns.character)
-
-        {:noreply, socket |> put_data(data) |> reload_signatures()}
-    end
-  end
-
-  def handle_info({:demo_restore_signature, system_id, signature}, socket) do
-    case Data.get_system(data(socket), system_id) do
-      nil ->
-        {:noreply, put_flash(socket, :error, "Select a system before undoing")}
-
-      system ->
-        attrs = %{
-          sig_id: signature.sig_id,
-          kind: signature.kind,
-          site_type: signature.site_type,
-          type_name: signature.type_name,
-          bookmark: signature.bookmark,
-          life_length: signature.life_length
-        }
-
-        case Data.create_signature(data(socket), system, attrs, socket.assigns.character) do
-          {{:ok, _}, data} ->
-            {:noreply, socket |> put_data(data) |> reload_signatures()}
-
-          {{:error, changeset}, data} ->
-            {:noreply, socket |> put_data(data) |> flash_changeset_errors(changeset)}
-        end
-    end
   end
 
   def handle_info(:demo_toggle_tracker, socket) do
@@ -677,7 +626,6 @@ defmodule ZtripwireWeb.DashboardLive do
       {:noreply,
        socket
        |> assign(:map_modal_open, true)
-       |> assign(:sys_modal_open, false)
        |> assign(:sig_modal_open, false)
        |> assign(:map_errors, [])
        |> assign(:map_form, %{
@@ -1138,8 +1086,8 @@ defmodule ZtripwireWeb.DashboardLive do
 
     with system when not is_nil(system) <- selected_system(socket),
          entries when entries != [] <- SigParser.parse_paste(text) do
-      before_ids =
-        Data.list_signatures(data(socket), system.id) |> Enum.map(& &1.sig_id) |> MapSet.new()
+      before = Data.list_signatures(data(socket), system.id)
+      before_ids = MapSet.new(before, & &1.sig_id)
 
       pasted_ids = entries |> Enum.map(& &1.sig_id) |> MapSet.new()
 
@@ -1152,6 +1100,13 @@ defmodule ZtripwireWeb.DashboardLive do
         Data.sync_map_after_signature_change(data(socket), system, [])
 
       socket = put_data(socket, data)
+
+      socket =
+        push_signature_history(
+          socket,
+          system.id,
+          {:batch, signature_diff_ops(before, Data.list_signatures(data(socket), system.id))}
+        )
 
       missing = before_ids |> MapSet.difference(pasted_ids) |> Enum.sort()
 
@@ -1216,6 +1171,10 @@ defmodule ZtripwireWeb.DashboardLive do
 
         {:noreply,
          socket
+         |> push_signature_history(
+           system.id,
+           {:batch, Enum.map(deleted, &{:delete, signature_history_attrs(&1)})}
+         )
          |> assign(:stale_ids, [])
          |> assign(:stale_system_id, nil)
          |> reload_map_from_sync(dropped, linked, hidden)
@@ -1234,14 +1193,7 @@ defmodule ZtripwireWeb.DashboardLive do
         {:noreply, put_flash(socket, :error, "Select a system first")}
 
       _system ->
-        {:noreply,
-         socket
-         |> assign(:sig_modal_open, true)
-         |> assign(:sys_modal_open, false)
-         |> assign(:map_modal_open, false)
-         |> assign(:sig_edit_id, nil)
-         |> assign(:sig_errors, [])
-         |> assign(:sig_form, SigParser.default_form())}
+        {:noreply, open_signature_add(socket)}
     end
   end
 
@@ -1251,14 +1203,7 @@ defmodule ZtripwireWeb.DashboardLive do
         {:noreply, put_flash(socket, :error, "Signature not found")}
 
       sig ->
-        {:noreply,
-         socket
-         |> assign(:sig_modal_open, true)
-         |> assign(:sys_modal_open, false)
-         |> assign(:map_modal_open, false)
-         |> assign(:sig_edit_id, sig.id)
-         |> assign(:sig_errors, [])
-         |> assign(:sig_form, SigParser.form_from(sig))}
+        {:noreply, open_signature_edit(socket, sig)}
     end
   end
 
@@ -1270,26 +1215,111 @@ defmodule ZtripwireWeb.DashboardLive do
      |> assign(:sig_errors, [])}
   end
 
+  def handle_event("delete-signature", %{"id" => id}, socket) do
+    case Data.get_signature(data(socket), id) do
+      nil ->
+        {:noreply, socket}
+
+      signature ->
+        case delete_signature_data(socket, signature) do
+          {:ok, socket} ->
+            {:noreply,
+             socket
+             |> push_signature_history(
+               signature.map_system_id,
+               {:delete, signature_history_attrs(signature)}
+             )
+             |> assign(:sig_modal_open, false)
+             |> assign(:sig_edit_id, nil)
+             |> assign(:sig_errors, [])}
+
+          {:error, socket} ->
+            {:noreply, socket}
+        end
+    end
+  end
+
+  def handle_event("undo", _params, socket) do
+    case socket.assigns.selected_system_id do
+      nil -> {:noreply, put_flash(socket, :error, "Select a system before undoing")}
+      system_id -> {:noreply, apply_signature_history_step(socket, system_id, :undo)}
+    end
+  end
+
+  def handle_event("redo", _params, socket) do
+    case socket.assigns.selected_system_id do
+      nil -> {:noreply, put_flash(socket, :error, "Select a system before redoing")}
+      system_id -> {:noreply, apply_signature_history_step(socket, system_id, :redo)}
+    end
+  end
+
+  def handle_event("sig-form-change", %{"sig" => params}, socket) do
+    previous = socket.assigns.sig_form
+    form = Map.merge(previous, params)
+    form = form |> autofill_wormhole(previous, params) |> refresh_quick_types(socket)
+
+    {:noreply, assign(socket, :sig_form, form)}
+  end
+
+  def handle_event("sig-type-pick", %{"code" => code}, socket) do
+    previous = socket.assigns.sig_form
+    form = Map.put(previous, "wormhole_code", String.upcase(code))
+
+    form =
+      form
+      |> autofill_wormhole(previous, %{"wormhole_code" => code})
+      |> refresh_quick_types(socket)
+
+    {:noreply, assign(socket, :sig_form, form)}
+  end
+
+  def handle_event("sig-other-type-pick", %{"code" => code}, socket) do
+    previous = socket.assigns.sig_form
+    form = Map.put(previous, "other_wormhole_code", String.upcase(code))
+
+    form =
+      form
+      |> autofill_wormhole(previous, %{"other_wormhole_code" => code})
+      |> refresh_quick_types(socket)
+
+    {:noreply, assign(socket, :sig_form, form)}
+  end
+
+  def handle_event("sig-leads-pick", %{"value" => value}, socket) do
+    form = socket.assigns.sig_form |> Map.put("leads_to", value) |> refresh_quick_types(socket)
+
+    {:noreply, assign(socket, :sig_form, form)}
+  end
+
+  def handle_event("sig-clear-leads", _params, socket) do
+    form = socket.assigns.sig_form |> Map.put("leads_to", "") |> refresh_quick_types(socket)
+
+    {:noreply, assign(socket, :sig_form, form)}
+  end
+
   def handle_event("save-signature", %{"sig" => params}, socket) do
     case selected_system(socket) do
       nil ->
         {:noreply, put_flash(socket, :error, "Select a system first")}
 
       system ->
-        attrs = SigParser.attrs_from_params(params)
+        attrs = signature_attrs(params)
 
         case socket.assigns.sig_edit_id do
           nil ->
             case Data.create_signature(data(socket), system, attrs, socket.assigns.character) do
-              {{:ok, _}, data} ->
+              {{:ok, sig}, data} ->
                 {:noreply,
                  socket
                  |> put_data(data)
+                 |> push_signature_history(system.id, {:add, signature_history_attrs(sig)})
                  |> assign(:sig_modal_open, false)
                  |> assign(:sig_edit_id, nil)
                  |> assign(:sig_errors, [])
-                 |> reload_signatures()
                  |> sync_map_hole_type(system, nil, sig_hole_code(attrs))
+                 |> apply_sig_links(sig, params)
+                 |> reload_signatures()
+                 |> reload_map()
                  |> put_flash(:info, "Signature added")}
 
               {{:error, changeset}, data} ->
@@ -1299,136 +1329,30 @@ defmodule ZtripwireWeb.DashboardLive do
 
           id ->
             sig = Data.get_signature!(data(socket), id)
+            old_attrs = signature_history_attrs(sig)
 
             case Data.update_signature(data(socket), sig, attrs, socket.assigns.character) do
-              {{:ok, _}, data} ->
+              {{:ok, sig}, data} ->
                 {:noreply,
                  socket
                  |> put_data(data)
+                 |> push_signature_history(
+                   system.id,
+                   {:update, old_attrs, signature_history_attrs(sig)}
+                 )
                  |> assign(:sig_modal_open, false)
                  |> assign(:sig_edit_id, nil)
                  |> assign(:sig_errors, [])
-                 |> reload_signatures()
                  |> sync_map_hole_type(system, sig_hole_code(sig), sig_hole_code(attrs))
+                 |> apply_sig_links(sig, params)
+                 |> reload_signatures()
+                 |> reload_map()
                  |> put_flash(:info, "Signature updated")}
 
               {{:error, changeset}, data} ->
                 {:noreply,
                  socket |> put_data(data) |> assign(:sig_errors, changeset_errors(changeset))}
             end
-        end
-    end
-  end
-
-  def handle_event("close-sys-modal", _params, socket) do
-    {:noreply,
-     socket
-     |> assign(:sys_modal_open, false)
-     |> assign(:sys_edit_id, nil)
-     |> assign(:sys_errors, [])
-     |> assign(:sys_suggestions, [])}
-  end
-
-  def handle_event("sys-form-change", %{"system" => params}, socket) do
-    form = socket.assigns.sys_form
-    name = params["name"] || ""
-    changed? = String.trim(name) != String.trim(form["name"] || "")
-
-    form =
-      form
-      |> Map.put("name", name)
-      |> Map.put("alias", params["alias"] || "")
-      |> Map.put("sys_class", params["sys_class"] || "")
-      |> Map.put("favorite", params["favorite"] == "true")
-
-    socket =
-      if changed? do
-        socket
-        |> assign(:sys_form, preview_sys_form(socket, form))
-        |> assign(:sys_suggestions, sys_name_suggestions(socket, name))
-      else
-        assign(socket, :sys_form, form)
-      end
-
-    {:noreply, socket}
-  end
-
-  def handle_event("sys-name-pick", %{"name" => name}, socket) do
-    form = socket.assigns.sys_form |> Map.put("name", name)
-
-    {:noreply,
-     socket
-     |> assign(:sys_form, preview_sys_form(socket, form))
-     |> assign(:sys_suggestions, [])}
-  end
-
-  def handle_event("sys-suggest-close", _params, socket) do
-    {:noreply, assign(socket, :sys_suggestions, [])}
-  end
-
-  def handle_event("update-system", %{"system" => params}, socket) do
-    case socket.assigns.sys_edit_id && Data.get_system(data(socket), socket.assigns.sys_edit_id) do
-      nil ->
-        {:noreply, put_flash(socket, :error, "No system selected")}
-
-      system ->
-        name = present(params["name"])
-
-        with {:ok, solar} <- submitted_solar(socket, system, name),
-             :ok <- unique_system(socket, system, solar) do
-          attrs =
-            %{
-              name: name,
-              alias: present(params["alias"]),
-              sys_class: present(params["sys_class"]),
-              favorite: params["favorite"] == "true"
-            }
-            |> reidentify(system, solar)
-
-          save_edited_system(socket, system, attrs)
-        else
-          {:error, message} -> {:noreply, assign(socket, :sys_errors, [message])}
-        end
-    end
-  end
-
-  def handle_event("delete-system", _params, socket) do
-    case socket.assigns.sys_edit_id && Data.get_system(data(socket), socket.assigns.sys_edit_id) do
-      nil ->
-        {:noreply, put_flash(socket, :error, "No system selected")}
-
-      system ->
-        selected? = socket.assigns.selected_system_id == system.id
-        {{:ok, _}, data} = Data.delete_system(data(socket), system)
-        socket = put_data(socket, data)
-        remaining = chain_systems(socket)
-
-        socket =
-          socket
-          |> assign(:systems, remaining)
-          |> assign(
-            :connections,
-            Data.list_connections_with_endpoints(data(socket), socket.assigns.map.id)
-          )
-          |> assign(:system_suggestions, [])
-          |> assign(:sys_modal_open, false)
-          |> assign(:sys_edit_id, nil)
-          |> assign(:sys_errors, [])
-          |> assign(:sys_suggestions, [])
-          |> put_flash(:info, "System removed")
-
-        if selected? do
-          socket =
-            socket
-            |> assign(:selected_system_id, nil)
-            |> assign(:selected_system_name, nil)
-            |> assign(:chart_system, nil)
-            |> assign(:signatures, [])
-            |> assign(:comments, [])
-
-          {:noreply, patch_to_preferred(socket, remaining)}
-        else
-          {:noreply, socket}
         end
     end
   end
@@ -1488,6 +1412,8 @@ defmodule ZtripwireWeb.DashboardLive do
          |> assign(:system_suggestions, [])
          |> assign(:signatures, [])
          |> assign(:comments, [])
+         |> assign(:undo, %{})
+         |> assign(:redo, %{})
          |> refresh_occupants()
          |> patch_to_preferred(chain_systems(socket, map))
          |> push_event("mask-switched", %{mask_id: mask.id})}
@@ -1614,77 +1540,6 @@ defmodule ZtripwireWeb.DashboardLive do
 
   def handle_event("refresh-occupants", _params, socket) do
     {:noreply, refresh_occupants(socket)}
-  end
-
-  defp save_edited_system(socket, system, attrs) do
-    was_unknown? = system.unknown
-
-    case Data.update_system(data(socket), system, attrs) do
-      {{:ok, updated}, data} ->
-        socket = put_data(socket, data)
-
-        socket =
-          socket
-          |> assign(:systems, chain_systems(socket))
-          |> assign(:sys_modal_open, false)
-          |> assign(:sys_edit_id, nil)
-          |> assign(:sys_errors, [])
-          |> assign(:sys_suggestions, [])
-          |> refresh_edited_system(updated)
-          |> maybe_select_converted(was_unknown?, updated)
-          |> put_flash(:info, "System updated")
-
-        {:noreply, socket}
-
-      {{:error, changeset}, data} ->
-        {:noreply, socket |> put_data(data) |> assign(:sys_errors, changeset_errors(changeset))}
-    end
-  end
-
-  defp submitted_solar(_socket, %{unknown: true}, nil),
-    do: {:error, "Pick a system from the list"}
-
-  defp submitted_solar(socket, %{unknown: true} = system, name) do
-    case resolve_sys_solar(socket.assigns.systems, name) do
-      solar when is_integer(solar) and solar > 0 and solar != system.solar_system_id ->
-        {:ok, solar}
-
-      _ ->
-        {:error, "Pick a system from the list"}
-    end
-  end
-
-  defp submitted_solar(socket, system, name) do
-    if name == system.name do
-      {:ok, nil}
-    else
-      {:ok, resolve_sys_solar(socket.assigns.systems, name)}
-    end
-  end
-
-  defp unique_system(_socket, _system, nil), do: :ok
-
-  defp unique_system(socket, system, solar) do
-    taken? =
-      Enum.any?(socket.assigns.systems, fn other ->
-        other.id != system.id and other.solar_system_id == solar
-      end)
-
-    if taken?, do: {:error, "That system is already on this map"}, else: :ok
-  end
-
-  defp reidentify(attrs, _system, nil), do: attrs
-
-  defp reidentify(attrs, system, solar) do
-    if solar == system.solar_system_id,
-      do: attrs,
-      else: Map.put(attrs, :solar_system_id, solar)
-  end
-
-  defp maybe_select_converted(socket, false, _system), do: socket
-
-  defp maybe_select_converted(socket, true, %{id: id, name: name}) do
-    socket |> select_system(id) |> push_patch(to: "/" <> name)
   end
 
   defp admin?(%{assigns: %{character: %{is_admin: true}}}), do: true
@@ -2108,6 +1963,8 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:system_suggestions, [])
     |> assign(:signatures, [])
     |> assign(:comments, [])
+    |> assign(:undo, %{})
+    |> assign(:redo, %{})
     |> patch_to_preferred(systems)
     |> refresh_occupants()
   end
@@ -2174,6 +2031,8 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:selected_system_id, nil)
     |> assign(:selected_system_name, nil)
     |> assign(:chart_system, nil)
+    |> assign(:undo, %{})
+    |> assign(:redo, %{})
     |> assign(:system_suggestions, [])
     |> assign(:signatures, [])
     |> assign(:comments, [])
@@ -2182,8 +2041,6 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:stale_ids, [])
     |> assign(:stale_system_id, nil)
     |> assign(:presences, %{})
-    |> assign(:sys_form, default_sys_form())
-    |> assign(:sys_suggestions, [])
     |> assign_claim_admin(character)
     |> assign(:claim_admin_modal?, claim_admin_modal?)
     |> ensure_character_pollers()
@@ -2278,8 +2135,6 @@ defmodule ZtripwireWeb.DashboardLive do
       |> assign(:chart_system, chart_system)
       |> assign(:signatures, Data.list_signatures(data(socket), system_id))
       |> assign(:comments, Data.list_comments(data(socket), system_id))
-      |> assign(:sys_form, sys_form_for(socket.assigns.systems, system_id))
-      |> assign(:sys_suggestions, [])
 
     schedule_system_detail(socket, chart_system)
   end
@@ -2293,8 +2148,6 @@ defmodule ZtripwireWeb.DashboardLive do
           |> assign(:chart_system, system)
           |> assign(:selected_system_id, nil)
           |> assign(:selected_system_name, name)
-          |> assign(:sys_form, default_sys_form())
-          |> assign(:sys_suggestions, [])
           |> schedule_system_detail(system)
 
         if Keyword.get(opts, :patch, true) do
@@ -2342,17 +2195,6 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp kspace_solar?(solar_system_id),
     do: is_integer(solar_system_id) and solar_system_id < 31_000_000
-
-  defp open_system_modal(socket, system_id) do
-    socket
-    |> assign(:sys_modal_open, true)
-    |> assign(:sig_modal_open, false)
-    |> assign(:map_modal_open, false)
-    |> assign(:sys_edit_id, system_id)
-    |> assign(:sys_errors, [])
-    |> assign(:sys_suggestions, [])
-    |> assign(:sys_form, sys_form_for(socket.assigns.systems, system_id))
-  end
 
   defp toggle_favorite(socket) do
     case selected_system(socket) do
@@ -2732,6 +2574,582 @@ defmodule ZtripwireWeb.DashboardLive do
   defp sig_hole_code(%{site_type: "wormhole", type_name: name}), do: SigParser.wormhole_code(name)
   defp sig_hole_code(_), do: nil
 
+  defp signature_attrs(params) do
+    params =
+      if params["site_type"] == "wormhole" do
+        Map.put(
+          params,
+          "type_name",
+          SigParser.join_wormhole(params["type_name"], params["wormhole_code"])
+        )
+      else
+        params
+      end
+
+    now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+    attrs = SigParser.attrs_from_params(params)
+
+    attrs
+    |> Map.put(:inserted_at, now)
+    |> Map.put(:expires_at, SigParser.expires_at_for(params["life_status"], attrs[:life_length]))
+  end
+
+  defp signature_history_attrs(sig) do
+    %{
+      sig_id: sig.sig_id,
+      kind: sig.kind,
+      type_name: sig.type_name,
+      type_id: sig.type_id,
+      site_type: sig.site_type,
+      bookmark: sig.bookmark,
+      life_length: sig.life_length,
+      inserted_at: sig.inserted_at,
+      expires_at: sig.expires_at
+    }
+  end
+
+  defp push_signature_history(socket, _system_id, {:batch, []}), do: socket
+
+  defp push_signature_history(socket, system_id, {:batch, [op]}),
+    do: push_signature_history(socket, system_id, op)
+
+  defp push_signature_history(socket, system_id, op) do
+    undo = Map.update(socket.assigns.undo, system_id, [op], &[op | &1])
+    redo = Map.delete(socket.assigns.redo, system_id)
+    assign(socket, undo: undo, redo: redo)
+  end
+
+  defp apply_signature_history_step(socket, system_id, direction) do
+    {from, to} = if direction == :undo, do: {:undo, :redo}, else: {:redo, :undo}
+
+    case Map.get(socket.assigns[from], system_id, []) do
+      [] ->
+        socket
+
+      [op | rest] ->
+        case apply_signature_history(socket, system_id, op, direction) do
+          {:ok, socket} ->
+            from_map = Map.put(socket.assigns[from], system_id, rest)
+            to_map = Map.update(socket.assigns[to], system_id, [op], &[op | &1])
+            assign(socket, [{from, from_map}, {to, to_map}])
+
+          {:error, socket} ->
+            socket
+        end
+    end
+  end
+
+  defp apply_signature_history(socket, system_id, {:batch, ops}, :undo) do
+    Enum.reduce_while(Enum.reverse(ops), {:ok, socket}, fn op, {:ok, acc} ->
+      case apply_signature_history(acc, system_id, op, :undo) do
+        {:ok, acc} -> {:cont, {:ok, acc}}
+        {:error, acc} -> {:halt, {:error, acc}}
+      end
+    end)
+  end
+
+  defp apply_signature_history(socket, system_id, {:batch, ops}, :redo) do
+    Enum.reduce_while(ops, {:ok, socket}, fn op, {:ok, acc} ->
+      case apply_signature_history(acc, system_id, op, :redo) do
+        {:ok, acc} -> {:cont, {:ok, acc}}
+        {:error, acc} -> {:halt, {:error, acc}}
+      end
+    end)
+  end
+
+  defp apply_signature_history(socket, system_id, {:add, attrs}, :undo),
+    do: delete_history_signature(socket, system_id, attrs.sig_id)
+
+  defp apply_signature_history(socket, system_id, {:add, attrs}, :redo),
+    do: create_history_signature(socket, system_id, attrs)
+
+  defp apply_signature_history(socket, system_id, {:delete, attrs}, :undo),
+    do: create_history_signature(socket, system_id, attrs)
+
+  defp apply_signature_history(socket, system_id, {:delete, attrs}, :redo),
+    do: delete_history_signature(socket, system_id, attrs.sig_id)
+
+  defp apply_signature_history(socket, system_id, {:update, old_attrs, new_attrs}, :undo),
+    do: update_history_signature(socket, system_id, old_attrs, new_attrs.sig_id)
+
+  defp apply_signature_history(socket, system_id, {:update, old_attrs, new_attrs}, :redo),
+    do: update_history_signature(socket, system_id, new_attrs, old_attrs.sig_id)
+
+  defp delete_history_signature(socket, system_id, sig_id) do
+    case find_signature_by_id(socket, system_id, sig_id) do
+      nil -> {:error, put_flash(socket, :error, "Signature not found")}
+      signature -> delete_signature_data(socket, signature)
+    end
+  end
+
+  defp create_history_signature(socket, system_id, attrs) do
+    case Data.get_system(data(socket), system_id) do
+      nil ->
+        {:error, put_flash(socket, :error, "Signature system not found")}
+
+      system ->
+        case Data.create_signature(data(socket), system, attrs, socket.assigns.character) do
+          {{:ok, _signature}, data} ->
+            {{dropped, linked, hidden}, data} =
+              Data.sync_map_after_signature_change(data, system, [])
+
+            socket = put_data(socket, data)
+            {:ok, socket |> reload_map_from_sync(dropped, linked, hidden) |> reload_signatures()}
+
+          {{:error, changeset}, data} ->
+            {:error, socket |> put_data(data) |> flash_changeset_errors(changeset)}
+        end
+    end
+  end
+
+  defp update_history_signature(socket, system_id, attrs, current_sig_id) do
+    with %{} = system <- Data.get_system(data(socket), system_id),
+         %{} = signature <- find_signature_by_id(socket, system_id, current_sig_id) do
+      case Data.update_signature(data(socket), signature, attrs, socket.assigns.character) do
+        {{:ok, updated}, data} ->
+          socket = put_data(socket, data)
+
+          socket =
+            sync_map_hole_type(socket, system, sig_hole_code(signature), sig_hole_code(updated))
+
+          {:ok, socket |> reload_signatures() |> reload_map()}
+
+        {{:error, changeset}, data} ->
+          {:error, socket |> put_data(data) |> flash_changeset_errors(changeset)}
+      end
+    else
+      _ -> {:error, put_flash(socket, :error, "Signature not found")}
+    end
+  end
+
+  defp find_signature_by_id(socket, system_id, sig_id) do
+    data(socket)
+    |> Data.list_signatures(system_id)
+    |> Enum.find(&(&1.sig_id == sig_id))
+  end
+
+  defp delete_signature_data(socket, signature) do
+    case Data.get_system(data(socket), signature.map_system_id) do
+      nil ->
+        {:error, put_flash(socket, :error, "Signature not found")}
+
+      system ->
+        case Data.delete_signature(data(socket), signature, socket.assigns.character) do
+          {{:ok, deleted}, data} ->
+            {{dropped, linked, hidden}, data} =
+              Data.sync_map_after_signature_change(data, system, [deleted])
+
+            socket = put_data(socket, data)
+            {:ok, socket |> reload_map_from_sync(dropped, linked, hidden) |> reload_signatures()}
+
+          {{:error, _changeset}, data} ->
+            {:error, put_data(socket, data)}
+        end
+    end
+  end
+
+  defp signature_diff_ops(before_sigs, after_sigs) do
+    before_by_id = Map.new(before_sigs, &{&1.sig_id, &1})
+    after_by_id = Map.new(after_sigs, &{&1.sig_id, &1})
+
+    added =
+      for {id, sig} <- after_by_id, not Map.has_key?(before_by_id, id) do
+        {:add, signature_history_attrs(sig)}
+      end
+
+    deleted =
+      for {id, sig} <- before_by_id, not Map.has_key?(after_by_id, id) do
+        {:delete, signature_history_attrs(sig)}
+      end
+
+    updated =
+      for {id, sig} <- after_by_id,
+          old = Map.get(before_by_id, id),
+          old != nil,
+          signature_history_attrs(old) != signature_history_attrs(sig) do
+        {:update, signature_history_attrs(old), signature_history_attrs(sig)}
+      end
+
+    added ++ deleted ++ updated
+  end
+
+  defp open_signature_add(socket) do
+    socket
+    |> assign(:sig_modal_open, true)
+    |> assign(:map_modal_open, false)
+    |> assign(:sig_edit_id, nil)
+    |> assign(:sig_errors, [])
+    |> assign(:sig_form, sig_form_for(socket, selected_system(socket), nil))
+  end
+
+  defp open_signature_edit(socket, signature) do
+    socket
+    |> assign(:sig_modal_open, true)
+    |> assign(:map_modal_open, false)
+    |> assign(:sig_edit_id, signature.id)
+    |> assign(:sig_errors, [])
+    |> assign(:sig_form, sig_form_for(socket, selected_system(socket), signature))
+  end
+
+  defp sig_form_for(socket, system, sig) do
+    base = if sig, do: SigParser.form_from(sig), else: SigParser.default_form()
+    {prefix, number} = SigParser.split_id(base["sig_id"])
+    life_length = parse_integer(base["life_length"]) || SigParser.default_life_length()
+    {days, hours, minutes} = SigParser.length_parts(life_length)
+    {connection, far} = sig_connection(socket, system)
+    {name, code} = if sig, do: SigParser.split_wormhole(sig.type_name), else: {"", ""}
+    paired = if sig, do: sig_pair(socket, far, sig), else: nil
+
+    {other_prefix, other_number} =
+      if paired, do: SigParser.split_id(paired.sig_id), else: {"", ""}
+
+    {other_name, other_code} =
+      if paired, do: SigParser.split_wormhole(paired.type_name), else: {"", ""}
+
+    base
+    |> Map.merge(%{
+      "site_type" => base["site_type"] || "unknown",
+      "type_name" => name,
+      "wormhole_code" => code,
+      "prefix" => prefix,
+      "number" => number,
+      "days" => Integer.to_string(days),
+      "hours" => Integer.to_string(hours),
+      "minutes" => Integer.to_string(minutes),
+      "life_status" =>
+        (connection && connection.time_status) ||
+          (sig && SigParser.signature_life_status(sig)) || "stable",
+      "mass_status" => (connection && connection.mass_status) || "stable",
+      "leads_to" => if(far, do: far.name || "", else: ""),
+      "other_prefix" => other_prefix,
+      "other_number" => other_number,
+      "other_type_name" => other_name,
+      "other_wormhole_code" => other_code
+    })
+    |> refresh_quick_types(socket)
+  end
+
+  defp autofill_wormhole(form, previous, params) do
+    form
+    |> autofill_code(previous, params, "wormhole_code", "other_wormhole_code")
+    |> autofill_code(previous, params, "other_wormhole_code", "wormhole_code")
+  end
+
+  defp autofill_code(form, previous, params, key, mirror_key) do
+    value = form[key] |> to_string() |> String.trim() |> String.upcase()
+    previous_value = previous[key] |> to_string() |> String.upcase()
+
+    cond do
+      not Map.has_key?(params, key) ->
+        form
+
+      value == "" or value == previous_value ->
+        Map.put(form, key, value)
+
+      Wormholes.get(value) == nil and value != "????" ->
+        Map.put(form, key, value)
+
+      true ->
+        form
+        |> Map.put(key, value)
+        |> Map.put(mirror_key, mirror_code(form[mirror_key], value))
+        |> put_length_from_code(value)
+    end
+  end
+
+  defp mirror_code(current, code) do
+    current = current |> to_string() |> String.trim() |> String.upcase()
+
+    cond do
+      code == "K162" and Wormholes.get(current) != nil -> "????"
+      code != "K162" and current in ["", "K162", "????"] -> "K162"
+      true -> current
+    end
+  end
+
+  defp put_length_from_code(form, code) do
+    case Wormholes.life_seconds(code) do
+      nil ->
+        form
+
+      seconds ->
+        {days, hours, minutes} = SigParser.length_parts(seconds)
+
+        Map.merge(form, %{
+          "days" => Integer.to_string(days),
+          "hours" => Integer.to_string(hours),
+          "minutes" => Integer.to_string(minutes)
+        })
+    end
+  end
+
+  defp refresh_quick_types(form, socket) do
+    system = selected_system(socket)
+    source = system && Systems.display_class(system)
+    target = sig_leads_class(form["leads_to"])
+    codes = Wormholes.eligible_types(source, target).from
+
+    Map.put(form, "quick_types", if(length(codes) in 1..3, do: codes, else: []))
+  end
+
+  defp sig_leads_class(value) do
+    case generic_target(value) do
+      nil -> nil
+      {_label, class} -> class
+    end
+  end
+
+  defp generic_target(value) do
+    case value |> to_string() |> String.trim() |> String.downcase() do
+      "class-1" -> {"Class-1", "C1"}
+      "class-2" -> {"Class-2", "C2"}
+      "class-3" -> {"Class-3", "C3"}
+      "class-4" -> {"Class-4", "C4"}
+      "class-5" -> {"Class-5", "C5"}
+      "class-6" -> {"Class-6", "C6"}
+      "class-13" -> {"Class-13", "C13"}
+      "thera" -> {"Thera", "Thera"}
+      "high-sec" -> {"High-Sec", "HS"}
+      "low-sec" -> {"Low-Sec", "LS"}
+      "null-sec" -> {"Null-Sec", "NS"}
+      "triglavian" -> {"Triglavian", "Trig"}
+      "drifter" -> {"Drifter", "Drifter"}
+      _ -> nil
+    end
+  end
+
+  defp leads_chips do
+    [
+      {"Class-1", "C1"},
+      {"Class-2", "C2"},
+      {"Class-3", "C3"},
+      {"Class-4", "C4"},
+      {"Class-5", "C5"},
+      {"Class-6", "C6"},
+      {"High-Sec", "HS"},
+      {"Low-Sec", "LS"},
+      {"Null-Sec", "NS"},
+      {"Triglavian", "Trig"},
+      {"Drifter", "Drifter"}
+    ]
+  end
+
+  defp leads_system_options(systems, selected_id) do
+    systems
+    |> Enum.reject(&(&1.id == selected_id))
+    |> Enum.map(& &1.name)
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.sort()
+  end
+
+  defp life_choices do
+    [
+      {"stable", "Stable", "More than 4 hours remaining"},
+      {"critical", "EOL", "End of life: less than 4 hours remaining"},
+      {"<1h", "<1h", "Less than 1 hour remaining"}
+    ]
+  end
+
+  defp mass_choices do
+    [
+      {"stable", "Stable", "More than 50% remaining"},
+      {"destab", "<50%", "Less than 50% remaining"},
+      {"critical", "<10%", "Less than 10% remaining"}
+    ]
+  end
+
+  defp sig_connection(_socket, nil), do: {nil, nil}
+
+  defp sig_connection(socket, %{id: system_id}) do
+    Enum.find_value(socket.assigns.connections, {nil, nil}, fn {connection, from, to} ->
+      cond do
+        connection.from_system_id == system_id -> {connection, to}
+        connection.to_system_id == system_id -> {connection, from}
+        true -> nil
+      end
+    end)
+  end
+
+  defp sig_pair(_socket, nil, _sig), do: nil
+
+  defp sig_pair(socket, far, sig) do
+    case sig_hole_code(sig) do
+      nil ->
+        nil
+
+      code ->
+        data(socket)
+        |> Data.list_signatures(far.id)
+        |> Enum.find(&(sig_hole_code(&1) == code))
+    end
+  end
+
+  defp apply_sig_links(socket, sig, params) do
+    with true <- sig.site_type == "wormhole",
+         %{} = system <- Data.get_system(data(socket), sig.map_system_id) do
+      {connection, far} = sig_connection(socket, system)
+
+      socket
+      |> apply_signature_connection(system, connection, far, params)
+      |> reload_map()
+      |> apply_other_side(sig, params)
+    else
+      _ -> socket
+    end
+  end
+
+  defp sig_target(_socket, value) when value in [nil, ""], do: nil
+
+  defp sig_target(socket, value) do
+    name = value |> to_string() |> String.trim()
+
+    cond do
+      name == "" ->
+        nil
+
+      system =
+          Enum.find(
+            socket.assigns.systems,
+            &(String.downcase(&1.name || "") == String.downcase(name))
+          ) ->
+        {:system, system}
+
+      target = generic_target(name) ->
+        {:class, elem(target, 0), elem(target, 1)}
+
+      system = Systems.Catalog.find(name) ->
+        {:catalog, system.solar_system_id, system.name}
+
+      true ->
+        :invalid
+    end
+  end
+
+  defp apply_signature_connection(socket, _system, nil, _far, _params), do: socket
+
+  defp apply_signature_connection(socket, system, connection, far, params) do
+    mass = params["mass_status"] || connection.mass_status || "stable"
+    life = params["life_status"] || connection.time_status || "stable"
+
+    case sig_target(socket, params["leads_to"]) do
+      nil ->
+        update_connection_status(socket, connection, %{mass_status: mass, time_status: life})
+
+      :invalid ->
+        socket
+
+      {:system, target} ->
+        attrs =
+          cond do
+            far && far.id == target.id ->
+              %{mass_status: mass, time_status: life}
+
+            connection.from_system_id == system.id ->
+              %{to_system_id: target.id, mass_status: mass, time_status: life}
+
+            true ->
+              %{from_system_id: target.id, mass_status: mass, time_status: life}
+          end
+
+        update_connection_status(socket, connection, attrs)
+
+      {:class, label, class} ->
+        socket = relabel_far_system(socket, far, label, class)
+        update_connection_status(socket, connection, %{mass_status: mass, time_status: life})
+
+      {:catalog, solar, name} ->
+        case Data.add_system_to_map(data(socket), socket.assigns.map, %{
+               solar_system_id: solar,
+               name: name
+             }) do
+          {{:ok, target}, data} ->
+            socket = put_data(socket, data)
+
+            attrs =
+              if connection.from_system_id == system.id,
+                do: %{to_system_id: target.id, mass_status: mass, time_status: life},
+                else: %{from_system_id: target.id, mass_status: mass, time_status: life}
+
+            update_connection_status(socket, connection, attrs)
+
+          _ ->
+            socket
+        end
+    end
+  end
+
+  defp update_connection_status(socket, connection, attrs) do
+    case Data.update_connection(data(socket), connection, attrs) do
+      {{:ok, _connection}, data} -> put_data(socket, data)
+      _ -> socket
+    end
+  end
+
+  defp relabel_far_system(socket, %{unknown: true} = far, label, class) do
+    case Data.update_system(data(socket), far, %{name: label, sys_class: class}) do
+      {{:ok, _system}, data} -> socket |> put_data(data) |> reload_map()
+      _ -> socket
+    end
+  end
+
+  defp relabel_far_system(socket, _far, _label, _class), do: socket
+
+  defp apply_other_side(socket, sig, params) do
+    other_id = SigParser.join_id(params["other_prefix"], params["other_number"])
+    system = Data.get_system(data(socket), sig.map_system_id)
+    {_connection, far} = sig_connection(socket, system)
+
+    if other_id == "" or far == nil do
+      socket
+    else
+      other_type_name =
+        SigParser.join_wormhole(params["other_type_name"], params["other_wormhole_code"])
+
+      case sig_pair(socket, far, sig) do
+        nil -> create_paired_signature(socket, far, other_id, params)
+        paired -> update_paired_signature(socket, paired, other_id, other_type_name)
+      end
+    end
+  end
+
+  defp create_paired_signature(socket, far, other_id, params) do
+    attrs =
+      signature_attrs(%{
+        "sig_id" => other_id,
+        "kind" => "signature",
+        "site_type" => "wormhole",
+        "type_name" => params["other_type_name"],
+        "wormhole_code" => params["other_wormhole_code"],
+        "life_length" => params["life_length"],
+        "life_status" => params["life_status"]
+      })
+
+    case Data.create_signature(data(socket), far, attrs, socket.assigns.character) do
+      {{:ok, _signature}, data} -> put_data(socket, data)
+      _ -> socket
+    end
+  end
+
+  defp update_paired_signature(socket, paired, other_id, other_type_name) do
+    attrs = %{
+      sig_id: other_id,
+      site_type: "wormhole",
+      type_name: other_type_name
+    }
+
+    case Data.update_signature(data(socket), paired, attrs, socket.assigns.character) do
+      {{:ok, _signature}, data} -> put_data(socket, data)
+      _ -> socket
+    end
+  end
+
+  defp parse_integer(value) do
+    case Integer.parse(to_string(value || "")) do
+      {number, _} -> number
+      _ -> nil
+    end
+  end
+
   defp suggest_systems(systems, query) when is_list(systems) do
     q = query |> to_string() |> String.trim() |> String.downcase()
 
@@ -2758,156 +3176,6 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp suggest_systems(_, _), do: []
-
-  defp sys_form_for(systems, id) do
-    case Enum.find(systems, &(&1.id == id)) do
-      nil ->
-        default_sys_form()
-
-      %{unknown: true} = system ->
-        %{
-          "name" => "",
-          "alias" => system.alias || "",
-          "sys_class" => "",
-          "statics" => "",
-          "favorite" => system.favorite == true,
-          "effect" => "",
-          "solar_system_id" => nil
-        }
-
-      system ->
-        %{
-          "name" => system.name || "",
-          "alias" => system.alias || "",
-          "sys_class" => system.sys_class || "",
-          "statics" => Enum.join(system.statics || [], ", "),
-          "favorite" => system.favorite == true,
-          "effect" => Systems.display_effect(system) || "",
-          "solar_system_id" => system.solar_system_id
-        }
-    end
-  end
-
-  defp default_sys_form do
-    %{
-      "name" => "",
-      "alias" => "",
-      "sys_class" => "",
-      "statics" => "",
-      "favorite" => false,
-      "effect" => "",
-      "solar_system_id" => nil
-    }
-  end
-
-  defp preview_sys_form(socket, form) do
-    case resolve_sys_solar(socket.assigns.systems, form["name"]) do
-      solar when is_integer(solar) and solar > 0 -> preview_system_data(form, solar)
-      _ -> preview_stored_data(socket, form)
-    end
-  end
-
-  defp preview_system_data(form, solar) do
-    attrs = Systems.sde_attrs(solar)
-
-    form
-    |> Map.put("solar_system_id", solar)
-    |> Map.put("sys_class", attrs[:sys_class] || "")
-    |> Map.put("effect", attrs[:effect] || "")
-    |> Map.put("statics", statics_label(attrs[:statics]))
-  end
-
-  defp preview_stored_data(socket, form) do
-    case Enum.find(socket.assigns.systems, &(&1.id == socket.assigns.sys_edit_id)) do
-      %{unknown: true} ->
-        form
-        |> Map.put("solar_system_id", nil)
-        |> Map.put("effect", "")
-        |> Map.put("statics", "")
-
-      %{solar_system_id: solar} = system ->
-        form
-        |> Map.put("solar_system_id", solar)
-        |> Map.put("effect", Systems.display_effect(system) || "")
-        |> Map.put("statics", statics_label(system.statics))
-
-      nil ->
-        form
-    end
-  end
-
-  defp statics_label(statics) when is_list(statics), do: Enum.join(statics, ", ")
-  defp statics_label(_), do: ""
-
-  defp resolve_sys_solar(systems, query) do
-    name = query |> to_string() |> String.trim()
-
-    if name == "" do
-      nil
-    else
-      case Systems.Catalog.find(name) do
-        %{solar_system_id: solar} ->
-          solar
-
-        nil ->
-          case Enum.find(systems, &(String.downcase(&1.name || "") == String.downcase(name))) do
-            %{solar_system_id: solar} -> solar
-            nil -> nil
-          end
-      end
-    end
-  end
-
-  defp sys_name_suggestions(socket, query) do
-    q = query |> to_string() |> String.trim()
-
-    if q == "" do
-      []
-    else
-      taken =
-        socket.assigns.systems
-        |> Enum.reject(&(&1.id == socket.assigns.sys_edit_id))
-        |> Enum.map(& &1.solar_system_id)
-        |> MapSet.new()
-
-      Systems.Catalog.search(q, 8)
-      |> Enum.reject(&MapSet.member?(taken, &1.solar_system_id))
-      |> Enum.map(&with_sde_data/1)
-    end
-  end
-
-  defp with_sde_data(row) do
-    attrs = Systems.sde_attrs(row.solar_system_id)
-
-    Map.merge(row, %{
-      sys_class: attrs[:sys_class] || Systems.display_class(row),
-      effect: attrs[:effect]
-    })
-  end
-
-  defp sys_modal_title(systems, id, solar) do
-    case Enum.find(systems, &(&1.id == id)) do
-      %{unknown: true} ->
-        "Unknown system"
-
-      %{name: name} when is_binary(name) ->
-        if is_integer(solar) and solar > 0, do: "#{name}, #{solar}", else: name
-
-      _ ->
-        ""
-    end
-  end
-
-  defp refresh_edited_system(socket, system) do
-    if socket.assigns.selected_system_id == system.id do
-      socket
-      |> assign(:selected_system_name, system.name)
-      |> assign(:chart_system, system)
-      |> push_patch(to: "/" <> system.name)
-    else
-      socket
-    end
-  end
 
   defp reload_signatures(socket) do
     case socket.assigns.selected_system_id do
@@ -3084,11 +3352,6 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:map_scale, 100)
     |> assign(:map_background, nil)
     |> assign(:sso_configured?, false)
-    |> assign(:sys_form, default_sys_form())
-    |> assign(:sys_suggestions, [])
-    |> assign(:sys_modal_open, false)
-    |> assign(:sys_edit_id, nil)
-    |> assign(:sys_errors, [])
     |> assign(:occupants, [])
     |> assign(:system_info, nil)
     |> assign(:chart_range, "24h")
@@ -3096,6 +3359,8 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:chart_data, %{labels: [], jumps: [], ship_kills: [], pod_kills: [], npc_kills: []})
     |> assign(:map_locked, false)
     |> assign(:collapsed_by_map, %{})
+    |> assign(:undo, %{})
+    |> assign(:redo, %{})
     |> assign(:map_modal_open, false)
     |> assign(:map_form, %{
       "name" => "",
@@ -3397,14 +3662,5 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp flash_changeset_errors(socket, changeset) do
     put_flash(socket, :error, changeset_message(changeset))
-  end
-
-  defp life_options do
-    [
-      {"24 hours", 86_400},
-      {"48 hours", 172_800},
-      {"72 hours", 259_200},
-      {"7 days", 604_800}
-    ]
   end
 end

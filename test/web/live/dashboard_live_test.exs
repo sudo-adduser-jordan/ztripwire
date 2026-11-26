@@ -51,7 +51,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
   test "demo mode shows the official SSO button when credentials exist", %{conn: conn} do
     System.put_env("EVESSO_CLIENT_ID", "test-id")
-    System.put_env("EVESSO_SECRET_KEY", "test-secret")
+    System.put_env("EVESSO_CLIENT_SECRET", "test-secret")
 
     try do
       {:ok, _view, html} = live(conn, ~p"/dashboard")
@@ -61,7 +61,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
       refute html =~ "EVESSO_CLIENT_ID"
     after
       System.delete_env("EVESSO_CLIENT_ID")
-      System.delete_env("EVESSO_SECRET_KEY")
+      System.delete_env("EVESSO_CLIENT_SECRET")
     end
   end
 
@@ -1116,7 +1116,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert [%Mapping.Signature{sig_id: "QWE-123"}] = Mapping.list_signatures(system.id)
   end
 
-  test "signature editor edits the type id and scan time", %{
+  test "signature editor saves the hidden type id and bookmark and re-stamps the scan time", %{
     conn: conn,
     character: character
   } do
@@ -1161,8 +1161,70 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     reloaded = Mapping.get_signature!(sig.id)
     assert reloaded.type_id == 30_744
     assert reloaded.bookmark == "Two"
-    assert NaiveDateTime.to_iso8601(reloaded.inserted_at) == "2026-01-01T08:00:00"
+    assert NaiveDateTime.diff(NaiveDateTime.utc_now(), reloaded.inserted_at, :second) < 10
     assert NaiveDateTime.diff(reloaded.expires_at, reloaded.inserted_at) == 259_200
+  end
+
+  test "signature editor links both sides through the leads select", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, far} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+
+    {:ok, _connection, true} =
+      Mapping.upsert_connection(map.id, system.id, far.id, %{hole_type: "K162"})
+
+    {:ok, sig} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "ABC-123", site_type: "wormhole", type_name: "Unstable Wormhole (K162)"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#system-container button[title='Select system J150321']")
+    |> render_click()
+
+    view
+    |> element("#signature-#{sig.id} button.btn-ghost[title='Edit signature']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{
+        "prefix" => "ABC",
+        "number" => "123",
+        "kind" => "signature",
+        "site_type" => "wormhole",
+        "wormhole_code" => "K162",
+        "type_name" => "Unstable Wormhole",
+        "days" => "1",
+        "hours" => "0",
+        "minutes" => "0",
+        "life_status" => "critical",
+        "mass_status" => "critical",
+        "leads_to" => "J150322",
+        "other_prefix" => "DEF",
+        "other_number" => "456",
+        "other_wormhole_code" => "K162",
+        "other_type_name" => "Unstable Wormhole"
+      }
+    })
+
+    updated = Mapping.get_signature!(sig.id)
+    assert updated.life_length == 86_400
+    assert NaiveDateTime.diff(updated.expires_at, updated.inserted_at) == 14_400
+    assert updated.type_name == "Unstable Wormhole (K162)"
+
+    connection = Mapping.connection_between(map.id, system.id, far.id)
+    assert connection.mass_status == "critical"
+    assert connection.time_status == "critical"
+
+    assert [%Mapping.Signature{sig_id: "DEF-456"}] = Mapping.list_signatures(far.id)
   end
 
   test "global paste imports signatures for a selected system", %{
@@ -1668,7 +1730,42 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     refute node_html =~ "K162"
   end
 
-  test "clicking a node's J-code opens the system editor and saves changes", %{
+  test "clicking a node's signature opens that signature in the editor", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, unknown} = Mapping.add_unknown_system(map)
+
+    {:ok, _connection, _new?} =
+      Mapping.upsert_connection(map.id, system.id, unknown.id, %{hole_type: "K162"})
+
+    {:ok, sig} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "ABC-123", site_type: "wormhole", type_name: "Unstable Wormhole (K162)"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    refute render(view) =~ "sig-modal"
+
+    view
+    |> element("#chain-map text[phx-click='open-node-signature']", "ABC-123")
+    |> render_click()
+
+    html = render(view)
+    assert html =~ "sig-modal"
+    assert html =~ "Edit Signature"
+    assert html =~ ~s|name="sig[prefix]" value="ABC"|
+    assert html =~ ~s|name="sig[number]" value="123"|
+    assert html =~ ~s|name="sig[leads_to]"|
+    assert view |> element("#sig-modal button[phx-click='delete-signature']") |> has_element?()
+    assert Mapping.get_signature!(sig.id).sig_id == "ABC-123"
+  end
+
+  test "clicking a node name selects and patches the system without opening the editor", %{
     conn: conn,
     character: character
   } do
@@ -1676,76 +1773,15 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
-    refute render(view) =~ "sys-modal"
+    refute view |> element("#chain-map") |> render() =~ "open-node-signature"
 
-    view
-    |> element("#chain-map text[phx-click='open-system']", "J150321")
-    |> render_click()
+    view |> element("#node-#{system.id}") |> render_click()
 
-    assert render(view) =~ "sys-modal"
-    assert render(view) =~ "Edit System"
-    refute render(view) =~ "system[statics]"
-    refute render(view) =~ "system[security]"
-
-    view
-    |> element("#sys-modal form[phx-submit='update-system']")
-    |> render_submit(%{
-      "system" => %{
-        "name" => "J150322",
-        "alias" => "Home",
-        "security" => "1.5",
-        "sys_class" => "C3",
-        "favorite" => "true"
-      }
-    })
-
-    refute render(view) =~ "sys-modal"
-
-    reloaded = Mapping.get_system!(system.id)
-    assert reloaded.name == "J150322"
-    assert reloaded.alias == "Home"
-    assert reloaded.security == nil
-    assert reloaded.sys_class == "C3"
-    assert reloaded.statics == []
-    assert reloaded.favorite
-    assert_patch(view, "/J150322")
-  end
-
-  test "edit modals are draggable, undimmed and replace each other", %{
-    conn: conn,
-    character: character
-  } do
-    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
-
-    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
-
-    view
-    |> element("#chain-map text[phx-click='open-system']", "J150321")
-    |> render_click()
-
-    system_modal = view |> element("#sys-modal") |> render()
-    assert system_modal =~ ~s|phx-hook="DraggableModal"|
-    refute system_modal =~ "modal-backdrop"
-
-    view
-    |> element("#signatures button[phx-click='open-add']")
-    |> render_click()
-
-    sig_modal = view |> element("#sig-modal") |> render()
-    assert sig_modal =~ ~s|phx-hook="DraggableModal"|
-    refute sig_modal =~ "modal-backdrop"
-    refute sig_modal =~ "grid-cols-2"
-    refute render(view) =~ "sys-modal"
-
-    view |> element("#map-edit") |> render_click()
-
-    map_modal = view |> element("#map-modal") |> render()
-    assert map_modal =~ ~s|phx-hook="DraggableModal"|
-    refute map_modal =~ "modal-backdrop"
+    assert_patch(view, "/J150321")
     refute render(view) =~ "sig-modal"
   end
 
-  test "clicking an unknown node opens the system editor for that placeholder", %{
+  test "nodes whose hole has no scanned signature have no signature line", %{
     conn: conn,
     character: character
   } do
@@ -1757,114 +1793,150 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
-    refute render(view) =~ "sys-modal"
-
-    view |> element("#node-#{unknown.id}") |> render_click()
-
-    html = render(view)
-    assert html =~ "sys-modal"
-    assert html =~ "Edit System"
-    assert html =~ "Unknown system"
-    assert html =~ ~s|>System</span>|
-    assert html =~ ~s|id="sys-name" name="system[name]" value=""|
+    map_html = view |> element("#chain-map") |> render()
+    refute map_html =~ "open-node-signature"
+    refute map_html =~ "ABC-123"
   end
 
-  test "the system field autocompletes from the catalog and converts the placeholder", %{
+  test "edit modals are draggable, undimmed and replace each other", %{
     conn: conn,
     character: character
   } do
-    {_mask, map, system} = setup_with_system(%{character: character}, "Jita")
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    sig_modal = view |> element("#sig-modal") |> render()
+    assert sig_modal =~ ~s|phx-hook="DraggableModal"|
+    refute sig_modal =~ "modal-backdrop"
+
+    view |> element("#map-edit") |> render_click()
+
+    map_modal = view |> element("#map-modal") |> render()
+    assert map_modal =~ ~s|phx-hook="DraggableModal"|
+    refute map_modal =~ "modal-backdrop"
+    refute render(view) =~ "sig-modal"
+  end
+
+  test "signature editor shows the upstream type select and wormhole fields", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, _sig} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "ABC-123", site_type: "wormhole", type_name: "Unstable Wormhole (K162)"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_change(%{"sig" => %{"site_type" => "wormhole"}})
+
+    html = view |> element("#sig-modal") |> render()
+
+    assert html =~ ~s|<select name="sig[site_type]"|
+    refute html =~ ~s|<select name="sig[kind]"|
+
+    labels = ~w(Unknown Combat Wormhole Ore Data Gas Relic)
+    positions = Enum.map(labels, fn label -> elem(:binary.match(html, label), 0) end)
+    assert positions == Enum.sort(positions)
+
+    assert html =~ ~s|name="sig[wormhole_code]"|
+    assert html =~ ~s|name="sig[leads_to]"|
+    assert html =~ ~s|name="sig[life_status]"|
+    assert html =~ ~s|name="sig[mass_status]"|
+    assert html =~ "EOL"
+    assert html =~ "1h"
+    assert html =~ "50%"
+    assert html =~ "10%"
+  end
+
+  test "choosing a wormhole type fills the length and mirrors K162", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    html =
+      view
+      |> element("#sig-modal form[phx-submit='save-signature']")
+      |> render_change(%{"sig" => %{"site_type" => "wormhole", "wormhole_code" => "Z647"}})
+
+    assert html =~ ~s|name="sig[other_wormhole_code]" value="K162"|
+    assert html =~ ~s|name="sig[days]" value="0"|
+    assert html =~ ~s|name="sig[hours]" value="16"|
+    assert html =~ ~s|name="sig[minutes]" value="0"|
+  end
+
+  test "a class in leads relabels the far placeholder", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
     {:ok, unknown} = Mapping.add_unknown_system(map)
 
     {:ok, _connection, _new?} =
       Mapping.upsert_connection(map.id, system.id, unknown.id, %{hole_type: "K162"})
 
-    seed_catalog([%{solar_system_id: 31_001_663, name: "J231710", security: -1.0}])
+    {:ok, sig} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "ABC-123", site_type: "wormhole", type_name: "Unstable Wormhole (K162)"},
+        character
+      )
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
-    view |> element("#node-#{unknown.id}") |> render_click()
-
-    html =
-      view
-      |> element("#sys-modal form[phx-submit='update-system']")
-      |> render_change(%{"system" => %{"name" => "J2317"}})
-
-    assert html =~ "J231710"
-    assert html =~ "phx-click=\"sys-name-pick\""
-    assert html =~ ~s|data-effect="Magnetar"|
 
     view
-    |> element("#sys-modal button[phx-click='sys-name-pick'][phx-value-name='J231710']")
+    |> element("#system-container button[title='Select system J150321']")
     |> render_click()
 
-    picked = render(view)
-    assert picked =~ ~s|id="sys-name" name="system[name]" value="J231710"|
-    assert picked =~ "Magnetar"
-    assert picked =~ "C247, H900"
+    view
+    |> element("#signature-#{sig.id} button.btn-ghost[title='Edit signature']")
+    |> render_click()
 
     view
-    |> element("#sys-modal form[phx-submit='update-system']")
-    |> render_submit(%{"system" => %{"name" => "J231710"}})
-
-    refute render(view) =~ "sys-modal"
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{
+        "prefix" => "ABC",
+        "number" => "123",
+        "site_type" => "wormhole",
+        "wormhole_code" => "K162",
+        "type_name" => "Unstable Wormhole",
+        "days" => "3",
+        "hours" => "0",
+        "minutes" => "0",
+        "life_status" => "stable",
+        "mass_status" => "stable",
+        "leads_to" => "Class-5"
+      }
+    })
 
     reloaded = Mapping.get_system!(unknown.id)
     refute reloaded.unknown
-    assert reloaded.name == "J231710"
-    assert reloaded.solar_system_id == 31_001_663
-    assert reloaded.sys_class == "C4"
-    assert reloaded.effect == "Magnetar"
-    assert reloaded.statics == ["C247", "H900"]
-    assert_patch(view, "/J231710")
-  end
-
-  test "the system editor rejects a system that is already on the map", %{
-    conn: conn,
-    character: character
-  } do
-    {_mask, map, system} = setup_with_system(%{character: character}, "Jita")
-
-    {:ok, _other} =
-      Mapping.add_system_to_map(map, %{solar_system_id: 31_001_663, name: "J231710"})
-
-    seed_catalog([%{solar_system_id: 31_001_663, name: "J231710", security: -1.0}])
-
-    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
-
-    view
-    |> element("#chain-map text[phx-click='open-system']", "Jita")
-    |> render_click()
-
-    html =
-      view
-      |> element("#sys-modal form[phx-submit='update-system']")
-      |> render_submit(%{"system" => %{"name" => "J231710"}})
-
-    assert html =~ "sys-modal"
-    assert html =~ "already on this map"
-    assert Mapping.get_system!(system.id).name == "Jita"
-  end
-
-  test "deleting from a placeholder editor removes that node, not the selection", %{
-    conn: conn,
-    character: character
-  } do
-    {_mask, map, system} = setup_with_system(%{character: character}, "Jita")
-    {:ok, unknown} = Mapping.add_unknown_system(map)
-
-    {:ok, _connection, _new?} =
-      Mapping.upsert_connection(map.id, system.id, unknown.id, %{hole_type: "K162"})
-
-    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
-    view |> element("#node-#{unknown.id}") |> render_click()
-
-    view
-    |> element("#sys-modal button[phx-click='delete-system']")
-    |> render_click()
-
-    refute render(view) =~ "sys-modal"
-    assert Mapping.get_system(unknown.id) == nil
-    assert Mapping.get_system!(system.id).name == "Jita"
+    assert reloaded.name == "Class-5"
+    assert reloaded.sys_class == "C5"
+    assert Mapping.connection_between(map.id, system.id, unknown.id)
   end
 
   test "j-space nodes show static badges on the bottom edge", %{
@@ -1923,71 +1995,6 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert map_html =~ "translate(20, 80.0)"
     assert map_html =~ "translate(20, 100.0)"
     assert map_html =~ "translate(50, 100.0)"
-  end
-
-  test "system editor shows the effect and statics read-only and never changes them", %{
-    conn: conn,
-    character: character
-  } do
-    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
-    {:ok, _} = Mapping.update_system(system, %{effect: "Pulsar", statics: ["C247", "H900"]})
-
-    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
-
-    view
-    |> element("#chain-map text[phx-click='open-system']", "J150321")
-    |> render_click()
-
-    html = render(view)
-    assert html =~ "sys-modal"
-    assert html =~ "Pulsar"
-    assert html =~ "C247, H900"
-    assert html =~ "Set by the system"
-    refute html =~ "system[effect]"
-    refute html =~ "system[statics]"
-
-    view
-    |> element("#sys-modal form[phx-submit='update-system']")
-    |> render_submit(%{
-      "system" => %{
-        "name" => "J150321",
-        "alias" => "",
-        "sys_class" => "C2",
-        "effect" => "Bogus",
-        "statics" => "XYZ"
-      }
-    })
-
-    refute render(view) =~ "sys-modal"
-
-    reloaded = Mapping.get_system!(system.id)
-    assert reloaded.effect == "Pulsar"
-    assert reloaded.statics == ["C247", "H900"]
-    assert reloaded.sys_class == "C2"
-    assert render(view) =~ "data-effect=\"Pulsar\""
-    assert render(view) =~ "System effect: Pulsar"
-  end
-
-  test "system editor rejects an unknown class and keeps the modal open", %{
-    conn: conn,
-    character: character
-  } do
-    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
-
-    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
-
-    view
-    |> element("#chain-map text[phx-click='open-system']", "J150321")
-    |> render_click()
-
-    html =
-      view
-      |> element("#sys-modal form[phx-submit='update-system']")
-      |> render_submit(%{"system" => %{"name" => "J150321", "sys_class" => "C9"}})
-
-    assert html =~ "sys-modal"
-    assert html =~ "sys_class"
-    assert Mapping.get_system!(system.id).sys_class == nil
   end
 
   test "clicking the star favorites the system and turns all stars yellow", %{
@@ -2474,7 +2481,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
   test "adding a note leaves signatures untouched", %{conn: conn, character: character} do
     {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
 
-    {:ok, _sig} = Mapping.create_signature(system, %{sig_id: "ABC-123"}, character)
+    {:ok, sig} = Mapping.create_signature(system, %{sig_id: "ABC-123"}, character)
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
@@ -2950,7 +2957,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     character: character
   } do
     System.put_env("EVESSO_CLIENT_ID", "test-id")
-    System.put_env("EVESSO_SECRET_KEY", "test-secret")
+    System.put_env("EVESSO_CLIENT_SECRET", "test-secret")
 
     {:ok, character} =
       Accounts.upsert_character(%{eve_id: character.eve_id, refresh_token: "tok"})
@@ -2968,7 +2975,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
       assert Ztripwire.Tracking.tracking?(character)
     after
       System.delete_env("EVESSO_CLIENT_ID")
-      System.delete_env("EVESSO_SECRET_KEY")
+      System.delete_env("EVESSO_CLIENT_SECRET")
     end
   end
 
@@ -3197,6 +3204,127 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     assert render(view) =~ "XYZ-010"
     assert [_restored] = Mapping.list_signatures(system.id)
+
+    view |> element("button[phx-click='redo']") |> render_click()
+
+    refute render(view) =~ "XYZ-010"
+    assert Mapping.list_signatures(system.id) == []
+  end
+
+  test "add then undo removes the signature and redo restores it", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#system-container button[title='Select system J150321']")
+    |> render_click()
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{"sig_id" => "UND-001", "kind" => "signature", "site_type" => "unknown"}
+    })
+
+    assert render(view) =~ "UND-001"
+
+    view |> element("button[phx-click='undo']") |> render_click()
+
+    refute render(view) =~ "UND-001"
+    assert Mapping.list_signatures(system.id) == []
+
+    view |> element("button[phx-click='redo']") |> render_click()
+
+    assert render(view) =~ "UND-001"
+    assert [%Mapping.Signature{sig_id: "UND-001"}] = Mapping.list_signatures(system.id)
+  end
+
+  test "edit then undo restores the old signature and redo reapplies the edit", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, sig} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "EDT-001", site_type: "wormhole", type_name: "Unstable Wormhole (K162)"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#system-container button[title='Select system J150321']")
+    |> render_click()
+
+    view
+    |> element("#signature-#{sig.id} button.btn-ghost[title='Edit signature']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{
+        "sig_id" => "EDT-001",
+        "kind" => "signature",
+        "site_type" => "wormhole",
+        "type_name" => "Unstable Wormhole",
+        "wormhole_code" => "O477"
+      }
+    })
+
+    assert [%Mapping.Signature{type_name: "Unstable Wormhole (O477)"}] =
+             Mapping.list_signatures(system.id)
+
+    view |> element("button[phx-click='undo']") |> render_click()
+
+    assert [%Mapping.Signature{type_name: "Unstable Wormhole (K162)"}] =
+             Mapping.list_signatures(system.id)
+
+    view |> element("button[phx-click='redo']") |> render_click()
+
+    assert [%Mapping.Signature{type_name: "Unstable Wormhole (O477)"}] =
+             Mapping.list_signatures(system.id)
+  end
+
+  test "undo restores signatures removed by the stale paste prompt", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, _} = Mapping.create_signature(system, %{sig_id: "OLD-001"}, character)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#system-container button[title='Select system J150321']")
+    |> render_click()
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "NEW-002\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    view |> element("#stale-toast button[phx-click='delete-stale']") |> render_click()
+
+    assert [%Mapping.Signature{sig_id: "NEW-002"}] = Mapping.list_signatures(system.id)
+
+    view |> element("button[phx-click='undo']") |> render_click()
+
+    assert Enum.sort(Enum.map(Mapping.list_signatures(system.id), & &1.sig_id)) ==
+             ["NEW-002", "OLD-001"]
+
+    view |> element("button[phx-click='redo']") |> render_click()
+
+    assert [%Mapping.Signature{sig_id: "NEW-002"}] = Mapping.list_signatures(system.id)
   end
 
   test "topbar character dropdown adds and switches characters", %{
@@ -3204,7 +3332,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     character: character
   } do
     System.put_env("EVESSO_CLIENT_ID", "test-id")
-    System.put_env("EVESSO_SECRET_KEY", "test-secret")
+    System.put_env("EVESSO_CLIENT_SECRET", "test-secret")
 
     try do
       {:ok, other} = Accounts.upsert_character(%{eve_id: 43_000, name: "Second Char"})
@@ -3248,7 +3376,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
       assert Accounts.get_character(other.id) == nil
     after
       System.delete_env("EVESSO_CLIENT_ID")
-      System.delete_env("EVESSO_SECRET_KEY")
+      System.delete_env("EVESSO_CLIENT_SECRET")
     end
   end
 
@@ -3569,7 +3697,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
   test "account tab manages characters and masks", %{conn: conn} do
     System.put_env("EVESSO_CLIENT_ID", "test-id")
-    System.put_env("EVESSO_SECRET_KEY", "test-secret")
+    System.put_env("EVESSO_CLIENT_SECRET", "test-secret")
 
     try do
       {:ok, view, _html} = live(conn, ~p"/dashboard")
@@ -3583,7 +3711,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
       assert html =~ "delete-mask"
     after
       System.delete_env("EVESSO_CLIENT_ID")
-      System.delete_env("EVESSO_SECRET_KEY")
+      System.delete_env("EVESSO_CLIENT_SECRET")
     end
   end
 
