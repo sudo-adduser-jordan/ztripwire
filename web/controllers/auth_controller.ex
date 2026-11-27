@@ -8,6 +8,7 @@ defmodule ZtripwireWeb.AuthController do
 
   plug :require_sso when action in [:request, :callback, :delete]
   plug :restore_state_param when action in [:callback]
+  plug :require_state_param when action in [:callback]
   plug Ueberauth
 
   defp require_sso(conn, _opts) do
@@ -28,6 +29,30 @@ defmodule ZtripwireWeb.AuthController do
     end
   end
 
+  defp require_state_param(conn, _opts) do
+    expected = SSO.state_param(conn)
+    provided = conn.params["state"]
+
+    if is_binary(expected) and is_binary(provided) and
+         Plug.Crypto.secure_compare(provided, expected) do
+      conn
+    else
+      Ztripwire.Log.emit(:warning, %{
+        event: "sso_login_failed",
+        provider: "evesso",
+        reason: "invalid_state",
+        has_code: is_binary(conn.params["code"]),
+        params: conn.params |> Map.keys() |> Enum.sort(),
+        state_cookie: Map.has_key?(conn.req_cookies, "ueberauth.state_param")
+      })
+
+      conn
+      |> put_flash(:error, "EVE SSO login failed: login session expired, sign in again")
+      |> redirect(to: "/")
+      |> halt()
+    end
+  end
+
   def delete(conn, _params) do
     conn
     |> put_flash(:info, "You have been logged out!")
@@ -38,15 +63,22 @@ defmodule ZtripwireWeb.AuthController do
   def request(conn, _params), do: conn
 
   def callback(%{assigns: %{ueberauth_auth: auth}} = conn, _params) do
-    {:ok, character} = Ztripwire.Accounts.upsert_character_from_ueberauth(auth)
-    {:ok, _pid} = Ztripwire.Tracking.ensure_poller(character)
+    token = auth.credentials && auth.credentials.token
 
-    character = maybe_grant_admin(character, auth)
-    Ztripwire.Accounts.bump_stats(character.id, login_count: 1)
+    case Ztripwire.SSO.JWT.verify(token, subject: auth.uid) do
+      {:ok, _claims} ->
+        login(conn, auth)
 
-    conn
-    |> SessionUser.put(character)
-    |> redirect(to: "/Jita")
+      {:error, reason} ->
+        Ztripwire.Log.emit(:warning, %{
+          event: "sso_token_invalid",
+          reason: inspect(reason)
+        })
+
+        conn
+        |> put_flash(:error, "EVE SSO login failed: token verification failed")
+        |> redirect(to: "/")
+    end
   end
 
   def callback(%{assigns: %{ueberauth_failure: failure}} = conn, _params) do
@@ -70,6 +102,19 @@ defmodule ZtripwireWeb.AuthController do
     |> redirect(to: "/")
   end
 
+  defp login(conn, auth) do
+    {:ok, character} = Ztripwire.Accounts.upsert_character_from_ueberauth(auth)
+    Task.start(fn -> Ztripwire.SyncServer.sync_character(character) end)
+    {:ok, _pid} = Ztripwire.Tracking.ensure_poller(character)
+
+    character = maybe_grant_admin(character, auth)
+    Ztripwire.Accounts.bump_stats(character.id, login_count: 1)
+
+    conn
+    |> SessionUser.put(character)
+    |> redirect(to: "/Jita")
+  end
+
   def switch(conn, %{"eve_id" => eve_id}) do
     case put_character_session(conn, eve_id) do
       {:ok, conn} ->
@@ -90,15 +135,38 @@ defmodule ZtripwireWeb.AuthController do
   end
 
   def mask_session(conn, %{"id" => id}) do
-    case Ztripwire.Masks.get_mask(id) do
-      %{id: mask_id, kind: kind} when kind != "demo" ->
-        conn
-        |> SessionUser.put_mask(mask_id)
-        |> send_resp(:no_content, "")
-
-      _ ->
-        send_resp(conn, :not_found, "")
+    with {mask_id, ""} <- Integer.parse(to_string(id)),
+         %{} = mask <- find_session_mask(conn, mask_id) do
+      conn
+      |> SessionUser.put_mask(mask.id)
+      |> send_resp(:no_content, "")
+    else
+      _ -> send_resp(conn, :not_found, "")
     end
+  end
+
+  defp find_session_mask(conn, mask_id) do
+    conn
+    |> session_characters()
+    |> Ztripwire.Masks.list_masks_for_characters()
+    |> Enum.find(&(&1.id == mask_id))
+  end
+
+  defp session_characters(conn) do
+    session = get_session(conn)
+
+    current =
+      case SessionUser.get(session) do
+        %{id: eve_id} -> Ztripwire.Accounts.get_character_by_eve_id(eve_id)
+        _ -> nil
+      end
+
+    session
+    |> SessionUser.ids()
+    |> Enum.map(&Ztripwire.Accounts.get_character_by_eve_id/1)
+    |> then(&[current | &1])
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq_by(& &1.id)
   end
 
   defp put_character_session(conn, eve_id) do

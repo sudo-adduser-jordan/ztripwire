@@ -37,7 +37,7 @@ The chain map hides systems that drop out of the chain. **Edit Map → Known spa
 
 Map data belongs to the mask rather than to a map tab. Every tab of a mask reads and writes the same systems, connections, signatures and notes, so a scan pasted once appears on all of them; each tab keeps only its name, home system and node positions (`map_view_systems`), which means tabs can render the same chain from different roots and layouts without duplicating signature data.
 
-The signature widget lists every signature with its wormhole Mass state, its Age (time since the scan), and its Life state derived from the remaining lifetime: **Stable** above four hours, **EOL** under four hours, **Critical** under one hour, and **Expired** at zero, with the exact countdown kept in the Life tooltip.
+The signature widget lists every signature with its wormhole Mass state, its Age (time since the scan), and its Life state derived from the remaining lifetime: **Stable** above four hours, **EOL** under four hours, **Critical** under one hour, and **Expired** at zero, with the exact countdown kept in the Life tooltip. Clicking a row keeps its highlight; Ctrl/Cmd+click toggles rows into a multi-selection, and Ctrl/Cmd+A selects every row while the widget has focus.
 
 Node and signature fields are editable in place. Clicking a node's name or signature line opens the signature editor for that node's signature — a node with no signature opens the add dialog, so an unmapped hole is pointed at the real system through **Leads** instead of renaming the node; the system security, effect and static wormhole codes stay read-only because they describe the solar system rather than the map, and the effect shows its icon beside the name. There is no separate system editor. The signature row's pencil opens **Edit Signature**, laid out like upstream Tripwire: a three-letter/three-digit ID pair beside the signature-type select (Unknown, Combat, Wormhole, Ore, Data, Gas, Relic), a days/hours/minutes length, and — for wormholes only — a **Type** code (quick picks fill eligible codes), a **Leads** field with class chips (C1–C6, HS, LS, NS, Trig, Drifter), a free-text **Name**, **Life** radios (Stable / EOL / <1h) and **Mass** radios (Stable / <50% / <10%), followed by an **Other Side** panel with its own ID, code and name. Picking a code fills the length from the hole type, and Leads re-points, adds or relabels the far side. Saving re-stamps the scan time (the dialog has no scan-time field), and the Age, Life and pruning state follow it; the ESI type ID and bookmark are preserved invisibly.
 
@@ -77,6 +77,8 @@ Deploys run the server in `MIX_ENV=prod` and are driven by the `start` and `stop
    | Variable | Required | Description |
    |---|---|---|
    | `DATABASE_PATH` | yes | SQLite file on a persistent volume, e.g. `/data/ztripwire-prod.db` |
+   | `PHX_SECRET_KEY_BASE` | yes | Cookie/session signing secret; generate with `mix phx.gen.secret`. Changing it invalidates existing sessions |
+   | `ZTRIPWIRE_CLOAK_KEY` | yes | Base64 32-byte key encrypting ESI refresh tokens at rest; generate with `openssl rand -base64 32`. Changing it makes stored tokens unreadable |
    | `PORT` | no | HTTP port, defaults to `4000` |
    | `POOL_SIZE` | no | Database pool size, defaults to `10` |
    | `PHX_HOST` | no | Public host used for generated URLs, defaults to `example.com` |
@@ -84,6 +86,8 @@ Deploys run the server in `MIX_ENV=prod` and are driven by the `start` and `stop
    | `EVESSO_CLIENT_SECRET` | no | EVE SSO client secret; login stays in demo mode when unset |
    | `EVESSO_CALLBACK_URL` | no | Public SSO callback URL, e.g. `https://example.com/auth/evesso/callback`; defaults to the request URL |
    | `EVESSO_SECRET_KEY` | no | Legacy alias for `EVESSO_CLIENT_SECRET` |
+   | `ZTRIPWIRE_USER_AGENT` | no | ESI `User-Agent`; set it to the app version plus a contact address and source URL, e.g. `Ztripwire/1.0 (ops@example.com; +https://example.com/repo)` |
+   | `ZTRIPWIRE_ESI_COMPATIBILITY_DATE` | no | ESI `X-Compatibility-Date`, defaults to `2026-05-18`; re-verify the routes when raising it |
 
 3. Start the server:
 
