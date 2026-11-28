@@ -88,6 +88,9 @@ Deploys run the server in `MIX_ENV=prod` and are driven by the `start` and `stop
    | `EVESSO_SECRET_KEY` | no | Legacy alias for `EVESSO_CLIENT_SECRET` |
    | `ZTRIPWIRE_USER_AGENT` | no | ESI `User-Agent`; set it to the app version plus a contact address and source URL, e.g. `Ztripwire/1.0 (ops@example.com; +https://example.com/repo)` |
    | `ZTRIPWIRE_ESI_COMPATIBILITY_DATE` | no | ESI `X-Compatibility-Date`, defaults to `2026-05-18`; re-verify the routes when raising it |
+   | `ZTRIPWIRE_ADMIN_CHARACTER_IDS` | no | Comma-separated EVE character ids promoted to admin at login; set it before deploying an upgrade so the current admin stays admin |
+   | `ZTRIPWIRE_ADMIN_CORPORATION_IDS` | no | Comma-separated EVE corporation ids whose characters are promoted to admin at login |
+   | `TRIPWIRE_API` | no | Shared token for the read-only `/api` endpoints, sent in the `x-api-token` header; the endpoints answer 403 while unset |
 
 3. Start the server:
 

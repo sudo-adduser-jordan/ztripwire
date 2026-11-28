@@ -111,9 +111,16 @@ defmodule ZtripwireWeb.DashboardLive do
           []
 
         map ->
-          Data.occupants(data(socket), map.mask_id, socket.assigns[:mask])
-          |> Enum.filter(&mask_member?(&1, socket.assigns[:mask]))
-          |> Enum.map(&put_ship_type_name(&1, presences))
+          occupants =
+            Data.occupants(data(socket), map.mask_id, socket.assigns[:mask])
+            |> Enum.filter(&mask_member?(&1, socket.assigns[:mask]))
+
+          occupants =
+            if demo?(socket),
+              do: occupants,
+              else: Enum.filter(occupants, &visible_occupant?(socket.assigns[:characters], &1))
+
+          Enum.map(occupants, &put_ship_type_name(&1, presences))
       end
 
     assign(socket, :occupants, occupants)
@@ -138,6 +145,22 @@ defmodule ZtripwireWeb.DashboardLive do
        do: occupant.alliance_id == alliance_id
 
   defp mask_member?(_occupant, _mask), do: true
+
+  defp visible_occupant?(characters, occupant) do
+    case Map.get(occupant, :corporation_id) do
+      nil -> characters != []
+      _corporation_id -> own_or_mate?(characters, occupant)
+    end
+  end
+
+  defp own_or_mate?(characters, occupant) do
+    Enum.any?(characters, fn character ->
+      character.eve_id == occupant.eve_id or
+        (is_integer(character.corporation_id) and
+           character.corporation_id == occupant.corporation_id) or
+        (is_integer(character.alliance_id) and character.alliance_id == occupant.alliance_id)
+    end)
+  end
 
   defp demo_mask_members(%{demo?: true, mask: mask, demo_state: state}) do
     %{mask.id => Demo.members(state, mask.id)}
@@ -281,8 +304,8 @@ defmodule ZtripwireWeb.DashboardLive do
 
       socket =
         case signature_id && Data.get_signature(data(socket), signature_id) do
-          nil -> open_signature_add(socket)
-          signature -> open_signature_edit(socket, signature)
+          %{map_system_id: ^system_id} = signature -> open_signature_edit(socket, signature)
+          _ -> open_signature_add(socket)
         end
 
       {:noreply, socket}
@@ -835,7 +858,17 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_event("select-system", %{"id" => id}, socket) do
-    {:noreply, select_system_and_patch(socket, String.to_integer(id))}
+    case Integer.parse(to_string(id)) do
+      {system_id, ""} ->
+        if Enum.any?(socket.assigns[:systems] || [], &(&1.id == system_id)) do
+          {:noreply, select_system_and_patch(socket, system_id)}
+        else
+          {:noreply, socket}
+        end
+
+      _ ->
+        {:noreply, socket}
+    end
   end
 
   def handle_event("select-gate-system", %{"solar" => solar}, socket) do
@@ -1234,7 +1267,7 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_event("open-edit", %{"id" => id}, socket) do
-    case Data.get_signature(data(socket), id) do
+    case selected_signature(socket, id) do
       nil ->
         {:noreply, put_flash(socket, :error, "Signature not found")}
 
@@ -1252,7 +1285,7 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_event("delete-signature", %{"id" => id}, socket) do
-    case Data.get_signature(data(socket), id) do
+    case selected_signature(socket, id) do
       nil ->
         {:noreply, socket}
 
@@ -2105,6 +2138,20 @@ defmodule ZtripwireWeb.DashboardLive do
     case Enum.find(systems, &(&1.id == id)) do
       %{name: name} -> name
       nil -> nil
+    end
+  end
+
+  defp selected_signature(socket, id) do
+    case socket.assigns[:selected_system_id] do
+      nil ->
+        nil
+
+      system_id ->
+        socket.assigns[:signatures]
+        |> List.wrap()
+        |> Enum.find(fn signature ->
+          signature.map_system_id == system_id and to_string(signature.id) == to_string(id)
+        end)
     end
   end
 
@@ -3438,31 +3485,27 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp toggle_visibility(socket, id, attrs_fn) do
-    with {char_id, ""} <- Integer.parse(to_string(id)) do
-      case Data.update_character(data(socket), char_id, attrs_fn) do
-        {{:ok, updated}, data} ->
-          socket = put_data(socket, data)
+    with {char_id, ""} <- Integer.parse(to_string(id)),
+         %{} = character <- Enum.find(socket.assigns.characters, &(&1.id == char_id)),
+         {{:ok, updated}, data} <- Data.update_character(data(socket), character.id, attrs_fn) do
+      socket = put_data(socket, data)
 
-          characters =
-            Enum.map(socket.assigns.characters, fn c ->
-              if c.id == updated.id, do: updated, else: c
-            end)
+      characters =
+        Enum.map(socket.assigns.characters, fn c ->
+          if c.id == updated.id, do: updated, else: c
+        end)
 
-          character =
-            if socket.assigns.character && socket.assigns.character.id == updated.id,
-              do: updated,
-              else: socket.assigns.character
+      character =
+        if socket.assigns.character && socket.assigns.character.id == updated.id,
+          do: updated,
+          else: socket.assigns.character
 
-          {:noreply,
-           socket
-           |> assign(:character, character)
-           |> assign(:characters, characters)
-           |> refresh_occupants()
-           |> put_flash(:info, visibility_flash(updated))}
-
-        {{:error, _}, data} ->
-          {:noreply, socket |> put_data(data) |> put_flash(:error, "Character not found")}
-      end
+      {:noreply,
+       socket
+       |> assign(:character, character)
+       |> assign(:characters, characters)
+       |> refresh_occupants()
+       |> put_flash(:info, visibility_flash(updated))}
     else
       _ -> {:noreply, put_flash(socket, :error, "Character not found")}
     end
