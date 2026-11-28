@@ -1564,6 +1564,28 @@ defmodule Ztripwire.Mapping do
 
   def get_signature(id), do: Repo.get(Signature, id)
 
+  def get_signature_by_sig_id(system_id, sig_id) do
+    Repo.get_by(Signature, map_system_id: system_id, sig_id: String.upcase(to_string(sig_id)))
+  end
+
+  def clear_escout_links(mask_id) do
+    system_ids = from(s in MapSystem, where: s.mask_id == ^mask_id, select: s.id)
+
+    Repo.delete_all(
+      from(c in MapConnection,
+        where: c.mask_id == ^mask_id and c.source == "eve-scout"
+      )
+    )
+
+    Repo.delete_all(
+      from(s in Signature,
+        where: s.map_system_id in subquery(system_ids) and s.source == "eve-scout"
+      )
+    )
+
+    :ok
+  end
+
   def list_wormhole_signatures(mask_id) do
     system_ids = from(s in MapSystem, where: s.mask_id == ^mask_id, select: s.id)
 

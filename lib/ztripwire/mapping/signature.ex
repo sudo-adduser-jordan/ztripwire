@@ -17,6 +17,7 @@ defmodule Ztripwire.Mapping.Signature do
     field :bookmark, :string
     field :life_length, :integer, default: 259_200
     field :expires_at, :utc_datetime
+    field :source, :string, default: "manual"
 
     belongs_to :map_system, MapSystem
     belongs_to :created_by, Character, foreign_key: :created_by_id
@@ -38,6 +39,7 @@ defmodule Ztripwire.Mapping.Signature do
       :life_length,
       :expires_at,
       :inserted_at,
+      :source,
       :created_by_id,
       :updated_by_id
     ])

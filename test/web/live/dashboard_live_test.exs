@@ -280,7 +280,13 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
     {:ok, other} = Accounts.upsert_character(%{eve_id: 42_500, name: "Second Pilot"})
 
-    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    conn =
+      Plug.Test.init_test_session(conn, %{
+        "current_user" => %{"id" => character.eve_id, "name" => character.name},
+        "character_ids" => [character.eve_id, other.eve_id]
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
 
     {:ok, _} =
       Ztripwire.Tracking.TestPresence.ensure_started(character, map, system,
@@ -301,7 +307,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert map_html =~ ~r|>\s*2\s*</text>|
   end
 
-  test "only corporation mates show as occupants on a personal chain", %{
+  test "personal chains only show the session characters as occupants", %{
     conn: conn,
     character: character
   } do
@@ -331,14 +337,43 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
+    {:ok, _} = Ztripwire.Tracking.TestPresence.ensure_started(character, map, system)
     {:ok, _} = Ztripwire.Tracking.TestPresence.ensure_started(mate, map, system)
     {:ok, _} = Ztripwire.Tracking.TestPresence.ensure_started(foreign, map, system)
 
     render_click(view, "refresh-occupants", %{})
 
     map_html = view |> element("#chain-map") |> render()
-    assert map_html =~ "Corp Mate"
+    assert map_html =~ "Kariyo Astrien"
+    refute map_html =~ "Corp Mate"
     refute map_html =~ "Foreign Pilot"
+  end
+
+  test "tracked characters without an active dashboard do not show as occupants", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, watcher} =
+      Accounts.upsert_character(%{eve_id: 42_630, name: "Idle Pilot"})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    {:ok, _} = Ztripwire.Tracking.TestPresence.ensure_started(character, map, system)
+
+    {:ok, _pid} =
+      DynamicSupervisor.start_child(
+        Ztripwire.Tracking.PollerSupervisor,
+        {Ztripwire.Tracking.TestPresence,
+         character: watcher, map: map, system: system, viewer?: false}
+      )
+
+    render_click(view, "refresh-occupants", %{})
+
+    map_html = view |> element("#chain-map") |> render()
+    assert map_html =~ "Kariyo Astrien"
+    refute map_html =~ "Idle Pilot"
   end
 
   test "the tooltip prefers the ship type name and hides raw ship names", %{
@@ -2726,6 +2761,21 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     refute has_element?(view, "#system-chart")
     assert render(view) =~ "Recent kills"
+  end
+
+  test "refresh-thera falls back to the Thera node when EVE-Scout is unavailable", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#map-edit") |> render_click()
+    html = view |> element("#refresh-thera") |> render_click()
+
+    assert html =~ "EVE-Scout is unavailable"
+    assert Mapping.get_system_by_solar(mask.id, Mapping.thera_solar_system_id())
   end
 
   test "selected signatures can be copied and bulk deleted", %{

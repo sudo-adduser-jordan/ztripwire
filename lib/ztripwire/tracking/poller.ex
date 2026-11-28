@@ -4,7 +4,7 @@ defmodule Ztripwire.Tracking.Poller do
   alias Ztripwire.{ESI, Mapping, Tracking}
   alias Ztripwire.Tracking.Presence
 
-  @default_interval 10_000
+  @default_interval 5_000
   @default_online_interval 60_000
   @default_idle_interval 300_000
   @default_jitter 2_000
@@ -114,7 +114,6 @@ defmodule Ztripwire.Tracking.Poller do
   defp maybe_follow(state, viewers) do
     cond do
       viewers == 0 -> state
-      state.online != true -> state
       state.reauth? -> state
       true -> state |> follow_location() |> follow_ship()
     end
@@ -124,7 +123,7 @@ defmodule Ztripwire.Tracking.Poller do
     case fetch_location(state.character) do
       {:ok, location} -> apply_change({:ok, location}, state)
       :reauth -> %{state | reauth?: true}
-      :offline -> %{state | online: false, last_online_ms: 0}
+      :offline -> %{state | online: false}
       {:rate_limited, seconds} -> cooldown(state, seconds)
       _ -> state
     end
@@ -245,8 +244,7 @@ defmodule Ztripwire.Tracking.Poller do
       state
       | last_solar_system_id: solar_system_id,
         last_system_row: first_system || state.last_system_row,
-        system_name: system_name(first_system, solar_system_id),
-        online: true
+        system_name: system_name(first_system, solar_system_id)
     }
   end
 

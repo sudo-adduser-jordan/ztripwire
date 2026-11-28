@@ -85,6 +85,7 @@ erDiagram
     string ship_size
     string parent
     integer jumps
+    string source
     integer mask_id FK
     integer from_system_id FK
     integer to_system_id FK
@@ -224,6 +225,7 @@ erDiagram
     string bookmark
     integer life_length
     datetime expires_at
+    string source
     integer map_system_id FK
     integer created_by_id FK
     integer updated_by_id FK

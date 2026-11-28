@@ -31,21 +31,26 @@ defmodule Ztripwire.Tracking.PollerTest do
     {:ok, character: character, map: map}
   end
 
-  test "polls only the online endpoint while the character is offline", %{
+  test "follows location and ship while offline as well", %{
     character: character,
     map: map
   } do
     stub(self(), online: false)
     Presence.add_viewer(character.eve_id)
 
-    {:ok, _pid} = start_poller(character, map)
+    {:ok, pid} = start_poller(character, map)
 
     assert_receive {:esi, :online}, 1_000
-    refute_receive {:esi, :location}, 200
-    refute_receive {:esi, :ship}, 200
+    assert_receive {:esi, :location}, 1_000
+    assert_receive {:esi, :ship}, 1_000
+
+    state = GenServer.call(pid, :state)
+    assert state.online == false
+    assert state.last_solar_system_id == 31_000_001
+    assert state.ship_type_id == 670
   end
 
-  test "follows location and ship only while online and watched", %{
+  test "follows location and ship while online and watched", %{
     character: character,
     map: map
   } do

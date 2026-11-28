@@ -39,6 +39,7 @@ config :ztripwire, Ztripwire.ESI,
   user_agent: "Ztripwire/0.1.0 (test)"
 
 config :ztripwire, Ztripwire.ZKill, enabled: false
+config :ztripwire, Ztripwire.EVEScout, enabled: false
 config :ztripwire, Ztripwire.SyncServer, prune_on_start: false
 config :ztripwire, Ztripwire.Mailer, adapter: Swoosh.Adapters.Test
 config :swoosh, :api_client, false

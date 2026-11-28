@@ -139,7 +139,7 @@ defmodule ZtripwireWeb.DashboardLive do
           occupants =
             if demo?(socket),
               do: occupants,
-              else: Enum.filter(occupants, &visible_occupant?(socket.assigns[:characters], &1))
+              else: Enum.filter(occupants, &active_occupant?(&1, socket, map))
 
           Enum.map(occupants, &put_ship_type_name(&1, presences))
       end
@@ -167,20 +167,27 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp mask_member?(_occupant, _mask), do: true
 
-  defp visible_occupant?(characters, occupant) do
-    case Map.get(occupant, :corporation_id) do
-      nil -> characters != []
-      _corporation_id -> own_or_mate?(characters, occupant)
-    end
+  defp active_occupant?(occupant, socket, map) do
+    active_on_mask?(occupant, map.mask_id) and
+      (shared_mask?(socket.assigns[:mask]) or
+         session_character?(socket.assigns[:characters], occupant.eve_id))
   end
 
-  defp own_or_mate?(characters, occupant) do
-    Enum.any?(characters, fn character ->
-      character.eve_id == occupant.eve_id or
-        (is_integer(character.corporation_id) and
-           character.corporation_id == occupant.corporation_id) or
-        (is_integer(character.alliance_id) and character.alliance_id == occupant.alliance_id)
-    end)
+  defp active_on_mask?(occupant, mask_id) do
+    occupant.eve_id
+    |> Tracking.targets()
+    |> Enum.any?(&(target_mask_id(&1) == mask_id))
+  end
+
+  defp target_mask_id(%{mask_id: id}), do: id
+  defp target_mask_id(%{"mask_id" => id}), do: id
+  defp target_mask_id(_target), do: nil
+
+  defp shared_mask?(%{kind: kind}) when kind in ["corporation", "alliance"], do: true
+  defp shared_mask?(_mask), do: false
+
+  defp session_character?(characters, eve_id) do
+    Enum.any?(List.wrap(characters), &(&1.eve_id == eve_id))
   end
 
   defp demo_mask_members(%{demo?: true, mask: mask, demo_state: state}) do
@@ -730,9 +737,9 @@ defmodule ZtripwireWeb.DashboardLive do
          |> assign(:comments, [])
          |> assign(:undo, %{})
          |> assign(:redo, %{})
-         |> refresh_occupants()
          |> patch_to_preferred(chain_systems(socket, map))
          |> update_viewer_targets()
+         |> refresh_occupants()
          |> push_event("mask-switched", %{mask_id: mask.id})}
     end
   end
@@ -954,6 +961,25 @@ defmodule ZtripwireWeb.DashboardLive do
       {:noreply, put_flash(socket, :error, "Map is locked")}
     else
       {:noreply, save_map_settings(socket, params)}
+    end
+  end
+
+  def handle_event("refresh-thera", _params, socket) do
+    case socket.assigns[:map] do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Open a map first")}
+
+      map ->
+        socket = sync_thera_links(socket, map, true)
+        socket = socket |> apply_tree_layout_with_home(socket.assigns.map_layout || "top", map)
+
+        zoom = map_zoom(socket)
+        {x, y} = Mapping.home_center(socket.assigns.systems, map, zoom)
+
+        {:noreply,
+         socket
+         |> assign(:maps, Data.list_maps_for_mask(data(socket), map.mask_id))
+         |> push_event("reset-pan", %{x: x, y: y, zoom: zoom})}
     end
   end
 
@@ -2240,8 +2266,8 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:undo, %{})
     |> assign(:redo, %{})
     |> patch_to_preferred(systems)
-    |> refresh_occupants()
     |> update_viewer_targets()
+    |> refresh_occupants()
   end
 
   defp replacement_map(socket, mask) do
@@ -2325,6 +2351,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> request_topbar_data()
     |> patch_to_preferred(chain_systems(socket, map))
     |> update_viewer_targets()
+    |> refresh_occupants()
   end
 
   defp selected_system(%{assigns: %{selected_system_id: nil}}), do: nil
@@ -2684,12 +2711,7 @@ defmodule ZtripwireWeb.DashboardLive do
               solar -> ensure_home_node(socket, updated, solar, home_name)
             end
 
-          socket =
-            if include_thera do
-              ensure_thera_node(socket, updated)
-            else
-              socket
-            end
+          socket = sync_thera_links(socket, updated, include_thera)
 
           socket =
             socket
@@ -2803,6 +2825,39 @@ defmodule ZtripwireWeb.DashboardLive do
 
       {_error, data} ->
         put_data(socket, data)
+    end
+  end
+
+  defp sync_thera_links(%{assigns: %{demo?: true}} = socket, map, true) do
+    ensure_thera_node(socket, map)
+  end
+
+  defp sync_thera_links(%{assigns: %{demo?: true}} = socket, _map, false), do: socket
+
+  defp sync_thera_links(socket, map, true) do
+    case Ztripwire.EVEScout.signatures() do
+      {:ok, entries} ->
+        case Ztripwire.EVEScout.import(map, entries, socket.assigns.character) do
+          {:ok, %{imported: 0}} ->
+            put_flash(socket, :info, "No EVE-Scout Thera signatures are available right now")
+
+          {:ok, %{imported: imported}} ->
+            put_flash(socket, :info, "Imported #{imported} EVE-Scout Thera links")
+        end
+
+      {:error, _reason} ->
+        socket
+        |> ensure_thera_node(map)
+        |> put_flash(:error, "EVE-Scout is unavailable; only the Thera node was added")
+    end
+  end
+
+  defp sync_thera_links(socket, map, false) do
+    if socket.assigns[:demo?] do
+      socket
+    else
+      _ = Ztripwire.Mapping.clear_escout_links(map.mask_id)
+      socket
     end
   end
 
@@ -2920,7 +2975,8 @@ defmodule ZtripwireWeb.DashboardLive do
       bookmark: sig.bookmark,
       life_length: sig.life_length,
       inserted_at: sig.inserted_at,
-      expires_at: sig.expires_at
+      expires_at: sig.expires_at,
+      source: sig.source
     }
   end
 

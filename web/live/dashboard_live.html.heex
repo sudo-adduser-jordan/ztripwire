@@ -535,16 +535,27 @@
             class="input input-bordered input-sm w-full"
           />
         </label>
-        <label class="label cursor-pointer justify-start gap-2">
-          <input
-            type="checkbox"
-            name="map[include_thera]"
-            value="true"
-            checked={@map_form["include_thera"]}
-            class="checkbox checkbox-sm"
-          />
-          <span class="label-text">Include Thera chain</span>
-        </label>
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="label cursor-pointer justify-start gap-2">
+            <input
+              type="checkbox"
+              name="map[include_thera]"
+              value="true"
+              checked={@map_form["include_thera"]}
+              class="checkbox checkbox-sm"
+            />
+            <span class="label-text">Include Thera chain</span>
+          </label>
+          <button
+            type="button"
+            id="refresh-thera"
+            class="btn btn-ghost btn-xs"
+            phx-click="refresh-thera"
+            title="Fetch current EVE-Scout Thera signatures"
+          >
+            Refresh EVE-Scout
+          </button>
+        </div>
         <div class="flex flex-col gap-1">
           <label class="label cursor-pointer justify-start gap-2">
             <input

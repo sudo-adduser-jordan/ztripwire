@@ -15,7 +15,8 @@ defmodule Ztripwire.Tracking.TestPresence do
         map: map,
         system: system,
         ship_name: ship_name,
-        ship_type_id: ship_type_id
+        ship_type_id: ship_type_id,
+        viewer?: Keyword.get(opts, :viewer?, true)
       },
       name: {:via, Registry, {Ztripwire.TrackingRegistry, character.eve_id}}
     )
@@ -54,7 +55,17 @@ defmodule Ztripwire.Tracking.TestPresence do
   end
 
   @impl true
-  def init(state), do: publish(state)
+  def init(state) do
+    if state.viewer? do
+      Ztripwire.Tracking.Presence.add_viewer(
+        state.character.eve_id,
+        self(),
+        viewer_target(state)
+      )
+    end
+
+    publish(state)
+  end
 
   @impl true
   def handle_call(:state, _from, state) do
@@ -76,6 +87,15 @@ defmodule Ztripwire.Tracking.TestPresence do
   @impl true
   def handle_call({:set_state, map, system, ship_name, ship_type_id}, _from, state) do
     state = %{state | map: map, system: system, ship_name: ship_name, ship_type_id: ship_type_id}
+
+    if state.viewer? do
+      Ztripwire.Tracking.Presence.set_target(
+        state.character.eve_id,
+        self(),
+        viewer_target(state)
+      )
+    end
+
     {:reply, :ok, publish(state)}
   end
 
@@ -89,6 +109,8 @@ defmodule Ztripwire.Tracking.TestPresence do
     Ztripwire.Tracking.Presence.delete(state.character.eve_id)
     :ok
   end
+
+  defp viewer_target(state), do: %{mask_id: state.map.mask_id, map_id: state.map.id}
 
   defp publish(state) do
     character = state.character

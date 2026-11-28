@@ -16,6 +16,7 @@ defmodule Ztripwire.Mapping.MapConnection do
     field :ship_size, :string
     field :parent, :string
     field :jumps, :integer
+    field :source, :string, default: "manual"
 
     belongs_to :mask, Mask
     belongs_to :from_system, MapSystem, foreign_key: :from_system_id
@@ -35,7 +36,8 @@ defmodule Ztripwire.Mapping.MapConnection do
       :time_status,
       :ship_size,
       :parent,
-      :jumps
+      :jumps,
+      :source
     ])
     |> validate_required([:mask_id, :from_system_id, :to_system_id])
     |> validate_number(:jumps, greater_than_or_equal_to: 0)
