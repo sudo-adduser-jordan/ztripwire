@@ -105,18 +105,30 @@ defmodule Ztripwire.Accounts do
     admin_character_ids() != [] or admin_corporation_ids() != []
   end
 
-  def ensure_admin(%Character{is_admin: true} = character), do: {:ok, character}
+  def admin?(%Character{is_admin: true}), do: true
+  def admin?(%Character{}), do: admin_exists?()
+  def admin?(_character), do: false
+
+  def account_admin?(%Character{owner_hash: owner_hash}) when is_binary(owner_hash) do
+    Repo.exists?(
+      from(c in Character,
+        where: c.owner_hash == ^owner_hash and c.is_admin == true
+      )
+    )
+  end
+
+  def account_admin?(_character), do: false
 
   def ensure_admin(%Character{} = character) do
-    if admin_allowlisted?(character) do
-      update_character(character, %{is_admin: true})
+    if admin_allowlisted?(character) or account_admin?(character) do
+      promote_account(character)
     else
       {:error, :not_allowlisted}
     end
   end
 
   def revoke_admin(%Character{is_admin: true} = character) do
-    update_character(character, %{is_admin: false})
+    demote_account(character)
   end
 
   def revoke_admin(%Character{} = character), do: {:ok, character}
@@ -124,18 +136,49 @@ defmodule Ztripwire.Accounts do
   def claim_admin(%Character{is_admin: true} = character), do: {:ok, character}
 
   def claim_admin(%Character{} = character) do
+    result =
+      Repo.transaction(fn ->
+        if admin_exists?() do
+          Repo.rollback(:admin_exists)
+        else
+          case promote_account(character) do
+            {:ok, updated} -> updated
+            {:error, reason} -> Repo.rollback(reason)
+          end
+        end
+      end)
+
+    case result do
+      {:ok, updated} -> {:ok, updated}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp promote_account(character) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
-    query =
-      from(c in Character,
-        where:
-          c.id == ^character.id and c.is_admin == false and
-            fragment("NOT EXISTS (SELECT 1 FROM characters WHERE is_admin = 1)")
-      )
+    case Repo.update_all(account_query(character), set: [is_admin: true, updated_at: now]) do
+      {0, _} -> {:error, :not_found}
+      {_count, _} -> {:ok, Repo.get!(Character, character.id)}
+    end
+  end
 
-    case Repo.update_all(query, set: [is_admin: true, updated_at: now]) do
-      {1, _} -> {:ok, Repo.get!(Character, character.id)}
-      {0, _} -> {:error, :admin_exists}
+  defp demote_account(character) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    case Repo.update_all(account_query(character), set: [is_admin: false, updated_at: now]) do
+      {0, _} -> {:ok, character}
+      {_count, _} -> {:ok, Repo.get!(Character, character.id)}
+    end
+  end
+
+  defp account_query(%Character{id: id, owner_hash: owner_hash}) do
+    query = from(c in Character, where: c.id == ^id)
+
+    if is_binary(owner_hash) do
+      from(c in query, or_where: c.owner_hash == ^owner_hash)
+    else
+      query
     end
   end
 

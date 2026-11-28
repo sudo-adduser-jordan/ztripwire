@@ -24,6 +24,7 @@ defmodule Ztripwire.Settings do
     :include_thera,
     :show_all,
     :chart_range,
+    :favorite_systems,
     :active_layout
   ]
 
@@ -73,8 +74,16 @@ defmodule Ztripwire.Settings do
 
   def change(%Character{} = character, attrs), do: change(get(character), attrs)
 
-  defp normalize(%{chart_hidden: %MapSet{} = hidden} = attrs),
-    do: Map.put(attrs, :chart_hidden, MapSet.to_list(hidden))
+  defp normalize(attrs) do
+    attrs
+    |> normalize_set(:chart_hidden)
+    |> normalize_set(:favorite_systems)
+  end
 
-  defp normalize(attrs), do: attrs
+  defp normalize_set(attrs, key) do
+    case Elixir.Map.get(attrs, key) do
+      %MapSet{} = set -> Elixir.Map.put(attrs, key, MapSet.to_list(set))
+      _ -> attrs
+    end
+  end
 end

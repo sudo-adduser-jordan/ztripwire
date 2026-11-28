@@ -277,13 +277,20 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     conn: conn,
     character: character
   } do
-    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, mask} = Masks.create_mask(%{name: "Shared", kind: "custom"})
+    {:ok, _} = Masks.add_membership(mask, character)
+    {:ok, map} = Mapping.create_map(%{name: "Shared", mask_id: mask.id})
+
+    {:ok, system} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 31_000_001, name: "J150321"})
+
     {:ok, other} = Accounts.upsert_character(%{eve_id: 42_500, name: "Second Pilot"})
 
     conn =
       Plug.Test.init_test_session(conn, %{
         "current_user" => %{"id" => character.eve_id, "name" => character.name},
-        "character_ids" => [character.eve_id, other.eve_id]
+        "character_ids" => [character.eve_id],
+        "mask_id" => mask.id
       })
 
     {:ok, view, _html} = live(conn, ~p"/dashboard")
@@ -507,9 +514,20 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     render_click(view, "settings-tab", %{"tab" => "account"})
 
     assert has_element?(view, "#character-card-#{character.id}[aria-pressed='true']")
-    assert has_element?(view, "#character-card-#{other.id}[aria-pressed='true']")
+    assert has_element?(view, "#character-card-#{other.id}[aria-pressed='false']")
     assert has_element?(view, "#character-card-#{character.id}.border-success")
+    refute has_element?(view, "#character-card-#{other.id}.border-success")
+
+    view
+    |> element("#character-card-#{other.id} button[phx-click='toggle-character-tracked']")
+    |> render_click()
+
+    assert Accounts.get_character(other.id).tracked
+    refute Accounts.get_character(character.id).tracked
+    assert Ztripwire.Tracking.tracking?(other)
+    refute Ztripwire.Tracking.tracking?(character)
     assert has_element?(view, "#character-card-#{other.id}.border-success")
+    refute has_element?(view, "#character-card-#{character.id}.border-success")
 
     view
     |> element("#character-card-#{other.id} button[phx-click='toggle-character-tracked']")
@@ -517,17 +535,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     refute Accounts.get_character(other.id).tracked
     refute Ztripwire.Tracking.tracking?(other)
-    assert Ztripwire.Tracking.tracking?(character)
     refute has_element?(view, "#character-card-#{other.id}.border-success")
-    assert has_element?(view, "#character-card-#{character.id}.border-success")
-
-    view
-    |> element("#character-card-#{other.id} button[phx-click='toggle-character-tracked']")
-    |> render_click()
-
-    assert Accounts.get_character(other.id).tracked
-    assert Ztripwire.Tracking.tracking?(other)
-    assert has_element?(view, "#character-card-#{other.id}.border-success")
   end
 
   test "a corporation mask lists only corporation members on the map", %{
@@ -692,6 +700,33 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     {:ok, _view, html} = live(login(conn, admin), ~p"/dashboard")
 
     refute html =~ "No admin is configured"
+  end
+
+  test "another character keeps the admin settings once an admin exists", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, _admin} =
+      Accounts.upsert_character(%{
+        eve_id: character.eve_id,
+        name: character.name,
+        owner_hash: "shared-account",
+        is_admin: true
+      })
+
+    {:ok, alt} =
+      Accounts.upsert_character(%{
+        eve_id: 43_100,
+        name: "Account Alt",
+        owner_hash: "other-account"
+      })
+
+    {:ok, view, _html} = live(login(conn, alt), ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+    html = render_click(view, "settings-tab", %{"tab" => "admin"})
+
+    assert html =~ "Mask administration"
   end
 
   test "widgets settings tab hides unchecked widgets and keeps the settings panel", %{conn: conn} do
@@ -2213,6 +2248,56 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert Mapping.get_system!(system.id).favorite
   end
 
+  test "favorites persist across masks", %{conn: conn, character: character} do
+    {mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, other_mask} = Masks.create_mask(%{name: "Favorites", kind: "custom"})
+    {:ok, _} = Masks.add_membership(other_mask, character)
+    {:ok, other_map} = Mapping.create_map(%{name: "Home", mask_id: other_mask.id})
+
+    {:ok, other_system} =
+      Mapping.add_system_to_map(other_map, %{
+        solar_system_id: system.solar_system_id,
+        name: system.name
+      })
+
+    personal_session =
+      Plug.Test.init_test_session(conn, %{
+        "current_user" => %{"id" => character.eve_id, "name" => character.name},
+        "mask_id" => mask.id
+      })
+
+    other_session =
+      Plug.Test.init_test_session(conn, %{
+        "current_user" => %{"id" => character.eve_id, "name" => character.name},
+        "mask_id" => other_mask.id
+      })
+
+    {:ok, view, _html} = live(personal_session, ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+    view |> element("#system-favorite") |> render_click()
+
+    assert render(view) =~ "hero-star-solid"
+    assert Settings.get(character).favorite_systems == [system.solar_system_id]
+    refute Mapping.get_system!(other_system.id).favorite
+
+    {:ok, other_view, _html} = live(other_session, ~p"/dashboard")
+
+    render_patch(other_view, "/J150321")
+    assert render(other_view) =~ "hero-star-solid"
+    refute Mapping.get_system!(other_system.id).favorite
+
+    other_view |> element("#system-favorite") |> render_click()
+    refute render(other_view) =~ "hero-star-solid"
+    assert Settings.get(character).favorite_systems == []
+
+    {:ok, personal_view, _html} = live(personal_session, ~p"/dashboard")
+
+    render_patch(personal_view, "/J150321")
+    refute render(personal_view) =~ "hero-star-solid"
+  end
+
   test "system widget lists only the selected system and its connections", %{
     conn: conn,
     character: character
@@ -3326,7 +3411,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert toggle =~ "Auto-mapper on for tracked characters"
   end
 
-  test "the A button toggles auto-mapper for every tracked character", %{
+  test "the A button toggles auto-mapper for the tracked character", %{
     conn: conn,
     character: character
   } do
@@ -3346,15 +3431,14 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     view |> element("#toggle-automapper") |> render_click()
 
     refute Accounts.get_character(character.id).automapper
-    refute Accounts.get_character(other.id).automapper
+    assert Accounts.get_character(other.id).automapper
     assert Accounts.get_character(untracked.id).automapper
-    assert render(view) =~ "Auto-mapper off for 2 characters"
+    assert render(view) =~ "Auto-mapper off for 1 character"
 
     view |> element("#toggle-automapper") |> render_click()
 
     assert Accounts.get_character(character.id).automapper
-    assert Accounts.get_character(other.id).automapper
-    assert render(view) =~ "Auto-mapper on for 2 characters"
+    assert render(view) =~ "Auto-mapper on for 1 character"
   end
 
   test "the A button is disabled when no characters are tracked", %{
@@ -4361,7 +4445,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     refute html =~ "avatar avatar-offline"
   end
 
-  test "dropdowns dot every tracked character green", %{
+  test "only one character dot is tracked and the topbar name follows it", %{
     conn: conn,
     character: character
   } do
@@ -4373,10 +4457,19 @@ defmodule ZtripwireWeb.DashboardLiveTest do
         "character_ids" => [character.eve_id, other.eve_id]
       })
 
-    {:ok, view, html} = live(session, ~p"/dashboard")
+    {:ok, view, _html} = live(session, ~p"/dashboard")
 
-    assert html =~ "avatar avatar-online"
-    refute html =~ "avatar avatar-offline"
+    assert has_element?(
+             view,
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{character.id}'] .avatar-online"
+           )
+
+    assert has_element?(
+             view,
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{other.id}'] .avatar-offline"
+           )
+
+    assert has_element?(view, "#topbar .dropdown-start div[role='button']", character.name)
 
     view
     |> element("#topbar button[phx-click='toggle-character-tracked'][phx-value-id='#{other.id}']")
@@ -4384,13 +4477,15 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     assert has_element?(
              view,
-             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{other.id}'] .avatar-offline"
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{other.id}'] .avatar-online"
            )
 
     assert has_element?(
              view,
-             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{character.id}'] .avatar-online"
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{character.id}'] .avatar-offline"
            )
+
+    assert has_element?(view, "#topbar .dropdown-start div[role='button']", "Other Char")
   end
 
   test "demo add character buttons explain SSO is unavailable", %{conn: conn} do
@@ -4505,8 +4600,8 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert other_card =~ "https://images.evetech.net/types/81047/render?size=64"
     assert other_card =~ ~s(class="size-8 object-contain")
     assert other_card =~ "Offline"
-    assert other_card =~ "avatar avatar-online"
-    assert other_card =~ "border-success"
+    assert other_card =~ "avatar avatar-offline"
+    refute other_card =~ "border-success"
 
     assert other_card =~
              ~s(phx-click="toggle-character-tracked")
@@ -4569,9 +4664,10 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     |> render_click()
 
     assert has_element?(view, "#settings-widget")
-    refute has_element?(view, "#character-card-#{other.id}.border-success")
-    assert has_element?(view, "#character-card-#{character.id}.border-success")
-    refute Accounts.get_character(other.id).tracked
+    assert has_element?(view, "#character-card-#{other.id}.border-success")
+    refute has_element?(view, "#character-card-#{character.id}.border-success")
+    assert Accounts.get_character(other.id).tracked
+    refute Accounts.get_character(character.id).tracked
   end
 
   test "the selected mask survives a reload", %{conn: conn, character: character} do

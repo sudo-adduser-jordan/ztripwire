@@ -279,8 +279,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
   defp tracking_title(%{name: name, tracked: false}), do: "Track #{name} on map"
   defp tracking_title(%{name: name}), do: "Stop tracking #{name} on map"
 
-  defp admin?(%{is_admin: true}), do: true
-  defp admin?(_), do: false
+  defp admin?(character), do: Ztripwire.Accounts.admin?(character)
 
   defp current_mask?(%{id: id}, %{id: other_id}), do: id == other_id
   defp current_mask?(_, _), do: false

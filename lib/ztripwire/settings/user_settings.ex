@@ -29,6 +29,7 @@ defmodule Ztripwire.Settings.UserSettings do
     field :show_all, :boolean, default: false
     field :chart_range, :string, default: "24h"
     field :chart_hidden, {:array, :string}, default: []
+    field :favorite_systems, {:array, :integer}
     field :active_layout, :string
     field :widget_layout, :map
 
@@ -60,6 +61,7 @@ defmodule Ztripwire.Settings.UserSettings do
       :show_all,
       :chart_range,
       :chart_hidden,
+      :favorite_systems,
       :active_layout,
       :widget_layout
     ])

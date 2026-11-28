@@ -47,7 +47,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
               class="flex items-center gap-2 text-sm"
             >
               <span>{member.name} ({member.eve_id})</span>
-              <span :if={member.is_admin} class="badge badge-warning badge-xs">admin</span>
+              <span :if={admin?(member)} class="badge badge-warning badge-xs">admin</span>
               <button
                 type="button"
                 class="btn btn-ghost btn-xs ml-auto"
@@ -119,8 +119,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
     """
   end
 
-  defp admin?(%{is_admin: true}), do: true
-  defp admin?(_), do: false
+  defp admin?(character), do: Accounts.admin?(character)
 
   defp members(nil, mask), do: Accounts.list_characters_for_mask(mask.id)
   defp members(mask_members, mask), do: Map.get(mask_members, mask.id, [])

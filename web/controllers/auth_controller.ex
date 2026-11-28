@@ -131,10 +131,8 @@ defmodule ZtripwireWeb.AuthController do
         name: character.name
       })
 
-      case Ztripwire.Accounts.revoke_admin(character) do
-        {:ok, updated} -> updated
-        _ -> character
-      end
+      {:ok, updated} = Ztripwire.Accounts.revoke_admin(character)
+      updated
     else
       character
     end
@@ -149,18 +147,21 @@ defmodule ZtripwireWeb.AuthController do
         end
 
       character.is_admin and Ztripwire.Accounts.admin_allowlist_configured?() ->
-        case Ztripwire.Accounts.revoke_admin(character) do
-          {:ok, updated} ->
-            Ztripwire.Log.emit(:warning, %{
-              event: "admin_revoked",
-              eve_id: character.eve_id,
-              name: character.name
-            })
+        {:ok, updated} = Ztripwire.Accounts.revoke_admin(character)
 
-            updated
+        Ztripwire.Log.emit(:warning, %{
+          event: "admin_revoked",
+          eve_id: character.eve_id,
+          name: character.name
+        })
 
-          _ ->
-            character
+        updated
+
+      Ztripwire.Accounts.account_admin?(character) and
+          not Ztripwire.Accounts.admin_allowlist_configured?() ->
+        case Ztripwire.Accounts.ensure_admin(character) do
+          {:ok, updated} -> updated
+          _ -> character
         end
 
       true ->

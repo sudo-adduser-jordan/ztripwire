@@ -35,6 +35,7 @@ defmodule Ztripwire.SettingsTest do
     refute settings.show_all
     assert settings.chart_range == "24h"
     assert settings.chart_hidden == []
+    assert settings.favorite_systems == nil
   end
 
   test "get/1 keeps a single row per character", %{character: character, other: other} do
@@ -81,6 +82,13 @@ defmodule Ztripwire.SettingsTest do
              Settings.update(character, %{chart_hidden: MapSet.new(["jumps", "npc_kills"])})
 
     assert Enum.sort(Settings.get(character).chart_hidden) == ["jumps", "npc_kills"]
+  end
+
+  test "update/2 stores favorite_systems MapSets as lists", %{character: character} do
+    assert {:ok, _} =
+             Settings.update(character, %{favorite_systems: MapSet.new([31_000_001, 30_000_142])})
+
+    assert Settings.get(character).favorite_systems |> Enum.sort() == [30_000_142, 31_000_001]
   end
 
   test "assigns/1 returns live view keys with a chart_hidden MapSet", %{character: character} do

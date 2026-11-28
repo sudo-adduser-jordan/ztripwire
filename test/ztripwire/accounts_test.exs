@@ -173,6 +173,47 @@ defmodule Ztripwire.AccountsTest do
     assert {:ok, ^character} = Accounts.claim_admin(character)
   end
 
+  test "claim_admin/1 promotes every character on the same account" do
+    {:ok, main} =
+      Accounts.upsert_character(%{eve_id: 8101, name: "Account Main", owner_hash: "account-1"})
+
+    {:ok, alt} =
+      Accounts.upsert_character(%{eve_id: 8102, name: "Account Alt", owner_hash: "account-1"})
+
+    assert {:ok, admin} = Accounts.claim_admin(main)
+    assert admin.is_admin
+    assert Accounts.get_character(alt.id).is_admin
+    assert Accounts.account_admin?(alt)
+  end
+
+  test "ensure_admin/1 inherits admin from another character on the same account" do
+    {:ok, main} =
+      Accounts.upsert_character(%{eve_id: 8201, name: "Main", owner_hash: "account-2"})
+
+    {:ok, alt} =
+      Accounts.upsert_character(%{eve_id: 8202, name: "Alt", owner_hash: "account-2"})
+
+    {:ok, _} = Accounts.claim_admin(main)
+    {:ok, _} = Accounts.update_character(alt, %{is_admin: false})
+
+    assert {:ok, promoted} = Accounts.ensure_admin(alt)
+    assert promoted.is_admin
+  end
+
+  test "revoke_admin/1 demotes every character on the same account" do
+    {:ok, main} =
+      Accounts.upsert_character(%{eve_id: 8301, name: "Main", owner_hash: "account-3"})
+
+    {:ok, alt} =
+      Accounts.upsert_character(%{eve_id: 8302, name: "Alt", owner_hash: "account-3"})
+
+    {:ok, admin} = Accounts.claim_admin(main)
+    {:ok, _} = Accounts.revoke_admin(admin)
+
+    refute Accounts.get_character(main.id).is_admin
+    refute Accounts.get_character(alt.id).is_admin
+  end
+
   test "admin_allowlisted?/1 reads character and corporation ids from the environment" do
     {:ok, character} =
       Accounts.upsert_character(%{

@@ -278,6 +278,7 @@ erDiagram
     boolean show_all
     string chart_range
     array chart_hidden
+    array favorite_systems
     string active_layout
     string widget_layout
     datetime inserted_at
