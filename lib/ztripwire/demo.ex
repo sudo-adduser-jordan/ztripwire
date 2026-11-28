@@ -253,11 +253,11 @@ defmodule Ztripwire.Demo do
     |> Map.new(&{&1.map_system_id, &1})
   end
 
-  def character_statistics(%State{character: nil}) do
-    character_statistics(%State{character: %Character{}})
+  def account_statistics(%State{character: nil}) do
+    account_statistics(%State{character: %Character{}})
   end
 
-  def character_statistics(%State{character: character}) do
+  def account_statistics(%State{character: character}) do
     %{
       signatures_added: character.signatures_added || 0,
       signatures_updated: character.signatures_updated || 0,

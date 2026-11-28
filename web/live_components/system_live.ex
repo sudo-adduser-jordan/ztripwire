@@ -4,6 +4,7 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
   alias Ztripwire.EveImages
   alias Ztripwire.Mapping
   alias Ztripwire.Systems
+  alias Ztripwire.Systems.BlueLoot
 
   def update(assigns, socket) do
     systems =
@@ -19,6 +20,14 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
 
     chart_system = Map.get(assigns, :chart_system)
     connected_systems = connected_systems(systems, connections, chart_system)
+    chart_solar = solar_system_id(chart_system)
+
+    {blue_loot, blue_loot_solar} =
+      if socket.assigns[:blue_loot_solar] == chart_solar do
+        {socket.assigns[:blue_loot], chart_solar}
+      else
+        {BlueLoot.nearest(chart_solar), chart_solar}
+      end
 
     {:ok,
      socket
@@ -28,6 +37,8 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
      |> assign(:chart_system, chart_system)
      |> assign(:connected_systems, connected_systems)
      |> assign(:gate_systems, gate_systems(chart_system, connected_systems))
+     |> assign(:blue_loot, blue_loot)
+     |> assign(:blue_loot_solar, blue_loot_solar)
      |> assign_new(:system_info, fn -> nil end)
      |> assign_new(:chart_range, fn -> "24h" end)
      |> assign_new(:chart_hidden, fn -> MapSet.new() end)
@@ -174,7 +185,12 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
             :if={@chart_system}
             class="flex shrink-0 flex-col gap-y-1 px-2 pt-1"
           >
-            <.system_info system={@chart_system} system_info={@system_info} />
+            <.system_info
+              system={@chart_system}
+              system_info={@system_info}
+              blue_loot={@blue_loot}
+              target={@myself}
+            />
           </div>
           <div class="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2 pt-1 text-xs">
             <div :if={@chart_system} class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -477,6 +493,8 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
 
   attr :system, :map, required: true
   attr :system_info, :any, default: nil
+  attr :blue_loot, :map, default: nil
+  attr :target, :any, default: nil
 
   defp system_info(assigns) do
     ~H"""
@@ -488,8 +506,24 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
         >
           {Systems.display_class(@system) || "Unknown"}
         </span>
-        <span class="truncate opacity-60">
+        <span class="min-w-0 truncate opacity-60">
           {info_line(@system, @system_info)}
+        </span>
+        <span
+          :if={@blue_loot}
+          class="ml-auto flex shrink-0 items-center gap-x-1 whitespace-nowrap opacity-60"
+        >
+          <span>{blue_loot_label(@blue_loot)}</span>
+          <button
+            type="button"
+            class="link link-hover"
+            title={"Select blue loot buyer #{@blue_loot.name}"}
+            phx-click="select-gate-system"
+            phx-value-solar={@blue_loot.solar_system_id}
+            phx-target={@target}
+          >
+            {@blue_loot.name}
+          </button>
         </span>
       </p>
       <p
@@ -521,6 +555,9 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
   defp info_line(system, _loading) do
     if Systems.esi_resolvable?(system), do: "Loading region…", else: "W-Space"
   end
+
+  defp blue_loot_label(%{jumps: 0}), do: "Blue loot buyer:"
+  defp blue_loot_label(%{jumps: jumps}), do: "Blue loot buyer: #{jumps}j from"
 
   defp chart_name(%{name: name}) when is_binary(name) and name != "", do: name
   defp chart_name(_), do: "Jita"

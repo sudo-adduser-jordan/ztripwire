@@ -414,6 +414,49 @@ defmodule Ztripwire.MappingTest do
     assert stats.comments_deleted == 1
   end
 
+  test "account_statistics/1 sums every stored character" do
+    first_login = ~U[2026-01-01 10:00:00Z]
+    last_login = ~U[2026-02-01 10:00:00Z]
+
+    {:ok, main} =
+      Accounts.upsert_character(%{
+        eve_id: 99_020,
+        name: "Stats Main",
+        owner_hash: "stats-account",
+        last_login_at: first_login
+      })
+
+    {:ok, alt} =
+      Accounts.upsert_character(%{
+        eve_id: 99_021,
+        name: "Stats Alt",
+        owner_hash: "stats-account",
+        last_login_at: last_login
+      })
+
+    {:ok, other} =
+      Accounts.upsert_character(%{
+        eve_id: 99_022,
+        name: "Other Account",
+        owner_hash: "other-account"
+      })
+
+    Accounts.bump_stats(main, signatures_added: 2, systems_visited: 1, login_count: 1)
+    Accounts.bump_stats(alt, signatures_added: 3, comments_added: 1, login_count: 2)
+    Accounts.bump_stats(other, signatures_added: 10, login_count: 5)
+
+    stats = Mapping.account_statistics(main)
+
+    assert stats.signatures_added == 15
+    assert stats.comments_added == 1
+    assert stats.systems_visited == 1
+    assert stats.logins == 8
+    assert stats.last_login == last_login
+
+    assert Mapping.account_statistics(other).signatures_added == 15
+    assert Mapping.account_statistics(nil).signatures_added == 0
+  end
+
   test "update_comment/3 rewrites the body and counts the edit", %{mask: mask} do
     {:ok, character} = Accounts.upsert_character(%{eve_id: 99_003, name: "Note Editor"})
     {:ok, map} = Mapping.create_map(%{name: "Edit", mask_id: mask.id})

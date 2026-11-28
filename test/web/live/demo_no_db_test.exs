@@ -90,7 +90,7 @@ defmodule ZtripwireWeb.DemoNoDbTest do
     render_click(view, "reset-layout", %{})
     render_click(view, "delete-layout", %{"id" => "core:compact"})
 
-    render_click(view, "settings-tab", %{"tab" => "statistics"})
+    render_click(view, "settings-tab", %{"tab" => "account"})
     render_click(view, "settings-tab", %{"tab" => "admin"})
 
     queries = collect_queries([])

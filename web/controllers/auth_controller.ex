@@ -131,8 +131,10 @@ defmodule ZtripwireWeb.AuthController do
         name: character.name
       })
 
-      {:ok, updated} = Ztripwire.Accounts.revoke_admin(character)
-      updated
+      case Ztripwire.Accounts.update_character(character, %{is_admin: false}) do
+        {:ok, updated} -> updated
+        _ -> character
+      end
     else
       character
     end
@@ -147,7 +149,7 @@ defmodule ZtripwireWeb.AuthController do
         end
 
       character.is_admin and Ztripwire.Accounts.admin_allowlist_configured?() ->
-        {:ok, updated} = Ztripwire.Accounts.revoke_admin(character)
+        {:ok, updated} = Ztripwire.Accounts.update_character(character, %{is_admin: false})
 
         Ztripwire.Log.emit(:warning, %{
           event: "admin_revoked",
@@ -207,33 +209,21 @@ defmodule ZtripwireWeb.AuthController do
   end
 
   defp session_characters(conn) do
-    session = get_session(conn)
+    case SessionUser.get(get_session(conn)) do
+      %{id: eve_id} ->
+        case Ztripwire.Accounts.get_character_by_eve_id(eve_id) do
+          nil -> []
+          character -> Ztripwire.Accounts.list_account_characters(character)
+        end
 
-    current =
-      case SessionUser.get(session) do
-        %{id: eve_id} -> Ztripwire.Accounts.get_character_by_eve_id(eve_id)
-        _ -> nil
-      end
-
-    session
-    |> SessionUser.ids()
-    |> Enum.map(&Ztripwire.Accounts.get_character_by_eve_id/1)
-    |> then(&[current | &1])
-    |> Enum.reject(&is_nil/1)
-    |> Enum.uniq_by(& &1.id)
+      _ ->
+        []
+    end
   end
 
   defp put_character_session(conn, eve_id) do
-    character_ids = SessionUser.ids(get_session(conn))
-    current = SessionUser.get(get_session(conn))
-    current_id = current && current.id
-
     with {id, ""} <- Integer.parse(to_string(eve_id)),
-         %{} = character <- Ztripwire.Accounts.get_character_by_eve_id(id),
-         true <-
-           to_string(id) == to_string(current_id) or
-             to_string(id) in Enum.map(character_ids, &to_string/1) or
-             Ztripwire.SSO.demo?() do
+         %{} = character <- Ztripwire.Accounts.get_character_by_eve_id(id) do
       {:ok, SessionUser.put(conn, character)}
     else
       _ -> {:error, conn}

@@ -1968,5 +1968,50 @@ defmodule Ztripwire.Mapping do
     end
   end
 
+  def account_statistics(nil), do: character_statistics(nil)
+
+  def account_statistics(%{id: id}) do
+    case Repo.get(Character, id) do
+      nil ->
+        character_statistics(nil)
+
+      character ->
+        case Accounts.list_account_characters(character) do
+          [] -> character_statistics(nil)
+          characters -> aggregate_statistics(characters)
+        end
+    end
+  end
+
+  defp aggregate_statistics(characters) do
+    %{
+      signatures_added: sum_stat(characters, :signatures_added),
+      signatures_updated: sum_stat(characters, :signatures_updated),
+      signatures_deleted: sum_stat(characters, :signatures_deleted),
+      wormholes_added: sum_stat(characters, :wormholes_added),
+      wormholes_updated: sum_stat(characters, :wormholes_updated),
+      wormholes_deleted: sum_stat(characters, :wormholes_deleted),
+      comments_added: sum_stat(characters, :comments_added),
+      comments_updated: sum_stat(characters, :comments_updated),
+      comments_deleted: sum_stat(characters, :comments_deleted),
+      systems_visited: sum_stat(characters, :systems_visited),
+      logins: sum_stat(characters, :login_count),
+      last_login: latest_login(characters)
+    }
+  end
+
+  defp sum_stat(characters, field) do
+    Enum.reduce(characters, 0, fn character, total ->
+      total + (Elixir.Map.get(character, field) || 0)
+    end)
+  end
+
+  defp latest_login(characters) do
+    characters
+    |> Enum.map(& &1.last_login_at)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.max(DateTime, fn -> nil end)
+  end
+
   defp merge_attrs(attrs, extra), do: Elixir.Map.merge(attrs, extra)
 end

@@ -138,6 +138,30 @@ defmodule Ztripwire.AccountsTest do
     refute Accounts.owner_changed?(nil, character)
   end
 
+  test "list_account_characters/1 returns every stored character" do
+    {:ok, main} =
+      Accounts.upsert_character(%{eve_id: 8401, name: "Main", owner_hash: "account-4"})
+
+    {:ok, _alt} =
+      Accounts.upsert_character(%{eve_id: 8402, name: "Alt", owner_hash: "account-4"})
+
+    {:ok, other} =
+      Accounts.upsert_character(%{eve_id: 8403, name: "Other", owner_hash: "account-5"})
+
+    assert Enum.map(Accounts.list_account_characters(main), & &1.eve_id) == [8401, 8402, 8403]
+
+    assert Enum.map(Accounts.list_account_characters(other), & &1.eve_id) == [8401, 8402, 8403]
+  end
+
+  test "list_account_characters/1 returns characters without an owner hash too" do
+    {:ok, first} = Accounts.upsert_character(%{eve_id: 8501, name: "First"})
+    {:ok, second} = Accounts.upsert_character(%{eve_id: 8502, name: "Second"})
+
+    assert Enum.map(Accounts.list_account_characters(first), & &1.eve_id) == [8501, 8502]
+
+    assert Enum.map(Accounts.list_account_characters(second), & &1.eve_id) == [8501, 8502]
+  end
+
   test "admin_exists?/0 ignores the demo character" do
     refute Accounts.admin_exists?()
 

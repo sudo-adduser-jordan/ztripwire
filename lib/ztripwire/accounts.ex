@@ -29,6 +29,15 @@ defmodule Ztripwire.Accounts do
 
   def list_characters, do: Repo.all(Character)
 
+  def list_account_characters(%Character{} = _character) do
+    Repo.all(
+      from(c in Character,
+        where: c.eve_id != ^Ztripwire.Demo.character_eve_id(),
+        order_by: [asc: c.id]
+      )
+    )
+  end
+
   def get_character_by_eve_id(eve_id) do
     Repo.one(from(c in Character, where: c.eve_id == ^eve_id))
   end
@@ -109,15 +118,7 @@ defmodule Ztripwire.Accounts do
   def admin?(%Character{}), do: admin_exists?()
   def admin?(_character), do: false
 
-  def account_admin?(%Character{owner_hash: owner_hash}) when is_binary(owner_hash) do
-    Repo.exists?(
-      from(c in Character,
-        where: c.owner_hash == ^owner_hash and c.is_admin == true
-      )
-    )
-  end
-
-  def account_admin?(_character), do: false
+  def account_admin?(_character), do: admin_exists?()
 
   def ensure_admin(%Character{} = character) do
     if admin_allowlisted?(character) or account_admin?(character) do
@@ -172,14 +173,8 @@ defmodule Ztripwire.Accounts do
     end
   end
 
-  defp account_query(%Character{id: id, owner_hash: owner_hash}) do
-    query = from(c in Character, where: c.id == ^id)
-
-    if is_binary(owner_hash) do
-      from(c in query, or_where: c.owner_hash == ^owner_hash)
-    else
-      query
-    end
+  defp account_query(_character) do
+    from(c in Character, where: c.eve_id != ^Ztripwire.Demo.character_eve_id())
   end
 
   defp admin_character_ids, do: env_ids("ZTRIPWIRE_ADMIN_CHARACTER_IDS")

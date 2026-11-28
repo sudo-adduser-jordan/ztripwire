@@ -302,7 +302,10 @@ defmodule ZtripwireWeb.DashboardLiveTest do
       )
 
     {:ok, _} = Ztripwire.Tracking.TestPresence.ensure_started(other, map, system)
+    render_click(view, "refresh-occupants", %{})
 
+    other = Accounts.get_character(other.id)
+    {:ok, _} = Accounts.update_character(other, %{tracked: true})
     render_click(view, "refresh-occupants", %{})
 
     map_html = view |> element("#chain-map") |> render()
@@ -2376,6 +2379,40 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert render(view) =~ "Shortcuts"
   end
 
+  test "system widget shows the closest blue loot buyer and selects it", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, _hole} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, _jita} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 30_000_142,
+        name: "Jita",
+        security: 0.9
+      })
+
+    seed_catalog([
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 30_000_138, name: "Ikuchi", security: 0.7},
+      %{solar_system_id: 30_000_133, name: "Hirtamon", security: 0.6}
+    ])
+
+    seed_gates([{30_000_142, 30_000_138}, {30_000_138, 30_000_133}])
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    container = view |> element("#system-container") |> render()
+    assert container =~ "Blue loot buyer: 2j from"
+    assert container =~ "Hirtamon"
+
+    view
+    |> element("#system-container button[title='Select blue loot buyer Hirtamon']")
+    |> render_click()
+
+    assert_patch(view, "/Hirtamon")
+  end
+
   test "gate neighbours already on the map stay in the selector and select the map node", %{
     conn: conn,
     character: character
@@ -2508,6 +2545,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert container =~ "Jita"
     refute container =~ "Perimeter"
     refute container =~ "1 jump from"
+    refute container =~ "Blue loot buyer:"
   end
 
   test "default layout arranges the tree from the top", %{conn: conn, character: character} do
@@ -3895,23 +3933,56 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     end
   end
 
-  test "removing a character outside the session is rejected", %{
+  test "restores every stored character when the session names only one", %{
     conn: conn,
     character: character
   } do
-    {:ok, other} = Accounts.upsert_character(%{eve_id: 43_200, name: "Foreign Char"})
+    {:ok, main} =
+      Accounts.update_character(character, %{owner_hash: "restored-account"})
 
-    session =
-      Plug.Test.init_test_session(conn, %{
-        "current_user" => %{"id" => character.eve_id, "name" => character.name},
-        "character_ids" => [character.eve_id]
+    {:ok, alt} =
+      Accounts.upsert_character(%{
+        eve_id: 43_050,
+        name: "Account Alt",
+        owner_hash: "restored-account"
       })
 
-    {:ok, view, _html} = live(session, ~p"/dashboard")
+    {:ok, foreign} =
+      Accounts.upsert_character(%{
+        eve_id: 43_060,
+        name: "Foreign Char",
+        owner_hash: "foreign-account"
+      })
 
-    render_click(view, "remove-character", %{"id" => other.id})
+    {:ok, view, html} = live(login(conn, main), ~p"/dashboard")
 
-    assert Accounts.get_character(other.id) != nil
+    assert html =~ "Account Alt"
+    assert html =~ "Foreign Char"
+
+    assert has_element?(
+             view,
+             "nav button[phx-click='toggle-character-tracked'][phx-value-id='#{alt.id}']"
+           )
+
+    assert has_element?(
+             view,
+             "nav button[phx-click='toggle-character-tracked'][phx-value-id='#{foreign.id}']"
+           )
+
+    view |> element("#settings-button") |> render_click()
+    html = render_click(view, "settings-tab", %{"tab" => "account"})
+
+    assert html =~ "Account Alt"
+    assert html =~ "Foreign Char"
+  end
+
+  test "removing an unknown character is rejected", %{conn: conn, character: character} do
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    html = render_click(view, "remove-character", %{"id" => 999_999})
+
+    assert html =~ "Character not found"
+    assert Accounts.get_character(character.id) != nil
   end
 
   test "removing a character only prunes its own corporation mask", %{
@@ -4224,7 +4295,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert Mapping.get_signature(foreign_sig.id) != nil
   end
 
-  test "toggling a character outside the session is ignored", %{
+  test "toggles visibility for any stored character", %{
     conn: conn,
     character: character
   } do
@@ -4232,9 +4303,10 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
-    render_click(view, "toggle-ship-visibility", %{"id" => other.id})
+    html = render_click(view, "toggle-ship-visibility", %{"id" => other.id})
 
-    assert Accounts.get_character(other.id).ship_on_chain
+    refute Accounts.get_character(other.id).ship_on_chain
+    assert html =~ "Show Foreign Vis&#39;s ship on chain"
   end
 
   test "a new mask map starts with a Jita node holding the welcome notes", %{
@@ -4346,19 +4418,45 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert view |> element("#topbar-mask") |> render() =~ "Private"
   end
 
-  test "statistics tab shows personal stat sections", %{conn: conn, character: character} do
+  test "account tab shows personal stat sections", %{conn: conn, character: character} do
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
     view |> element("#settings-button") |> render_click()
-    html = render_click(view, "settings-tab", %{"tab" => "statistics"})
+    html = render_click(view, "settings-tab", %{"tab" => "account"})
 
-    assert html =~ "Personal Statistics"
+    refute html =~ ~s(phx-value-tab="statistics")
+    assert html =~ "Statistics"
     assert html =~ "Signatures"
     assert html =~ "Wormholes"
     assert html =~ "Comments"
     assert html =~ "Systems visited"
     assert html =~ "Logins"
     assert html =~ "Last login"
+  end
+
+  test "account tab sums statistics across the account's characters", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, other} =
+      Accounts.upsert_character(%{
+        eve_id: 42_900,
+        name: "Stats Alt",
+        owner_hash: "stats-account"
+      })
+
+    {:ok, character} = Accounts.update_character(character, %{owner_hash: "stats-account"})
+    Accounts.bump_stats(character, signatures_added: 1_234, login_count: 11)
+    Accounts.bump_stats(other, signatures_added: 4_321, systems_visited: 2_000, login_count: 22)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+    html = render_click(view, "settings-tab", %{"tab" => "account"})
+
+    assert html =~ ~r/<dt class="opacity-70">Added<\/dt>\s*<dd>5,555<\/dd>/
+    assert html =~ ~r/<dt class="opacity-70">Systems visited<\/dt>\s*<dd>2,000<\/dd>/
+    assert html =~ ~r/<dt class="opacity-70">Logins<\/dt>\s*<dd>33<\/dd>/
   end
 
   test "flash toasts render below the topbar and auto-dismiss", %{

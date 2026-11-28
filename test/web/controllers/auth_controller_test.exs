@@ -138,6 +138,26 @@ defmodule ZtripwireWeb.AuthControllerTest do
     assert character.eve_id in get_session(conn, "character_ids")
   end
 
+  test "session switch endpoint accepts any stored character", %{conn: conn} do
+    {:ok, main} =
+      Ztripwire.Accounts.upsert_character(%{eve_id: 78_500, name: "Switch Main"})
+
+    {:ok, alt} =
+      Ztripwire.Accounts.upsert_character(%{eve_id: 78_501, name: "Switch Alt"})
+
+    conn =
+      conn
+      |> Plug.Test.init_test_session(%{
+        "current_user" => %{"id" => main.eve_id, "name" => main.name},
+        "character_ids" => [main.eve_id]
+      })
+      |> post_session("/auth/session/#{alt.eve_id}")
+
+    assert conn.status == 204
+    assert get_session(conn, "current_user")["id"] == alt.eve_id
+    assert alt.eve_id in get_session(conn, "character_ids")
+  end
+
   test "session switch endpoint rejects GET", %{conn: conn} do
     assert get(conn, "/auth/session/123").status == 404
   end

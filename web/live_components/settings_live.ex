@@ -5,7 +5,6 @@ defmodule ZtripwireWeb.LiveComponents.SettingsLive do
   alias ZtripwireWeb.LiveComponents.Settings.AdminLive
   alias ZtripwireWeb.LiveComponents.Settings.LayoutsLive
   alias ZtripwireWeb.LiveComponents.Settings.MapLive
-  alias ZtripwireWeb.LiveComponents.Settings.StatisticsLive
   alias ZtripwireWeb.LiveComponents.Settings.ThemesLive
   alias ZtripwireWeb.LiveComponents.Settings.WidgetsLive
 
@@ -74,6 +73,7 @@ defmodule ZtripwireWeb.LiveComponents.SettingsLive do
             sso_configured?={@sso_configured?}
             presences={@presences}
             current_user={@current_user}
+            stats={@stats}
           />
           <MapLive.settings_map_live
             map_layout={@map_layout}
@@ -102,11 +102,6 @@ defmodule ZtripwireWeb.LiveComponents.SettingsLive do
             layouts={@layouts}
             active_layout={@active_layout}
             layout_errors={@layout_errors}
-          />
-          <StatisticsLive.settings_statistics_live
-            settings_tab={@settings_tab}
-            character={@character}
-            stats={@stats}
           />
           <ThemesLive.settings_themes_live settings_tab={@settings_tab} />
           <AdminLive.settings_admin_live

@@ -22,7 +22,7 @@ defmodule ZtripwireWeb.DashboardLive do
   @topbar_refresh_ms 60_000
   @chart_refresh_ms 60_000
   @chart_ranges ~w(24h 48h week)
-  @settings_tabs ~w(account map widgets layouts statistics themes admin)
+  @settings_tabs ~w(account map widgets layouts themes admin)
   @max_paste_bytes 200_000
   @widgets %{
     "system" => :widget_system,
@@ -200,10 +200,10 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp demo_mask_members(_assigns), do: nil
 
-  defp demo_character_stats(%{demo?: true, demo_state: state}),
-    do: Demo.character_statistics(state)
+  defp demo_account_stats(%{demo?: true, demo_state: state}),
+    do: Demo.account_statistics(state)
 
-  defp demo_character_stats(_assigns), do: nil
+  defp demo_account_stats(_assigns), do: nil
 
   defp data(%{assigns: %{demo?: true, demo_state: state}}), do: state
   defp data(_socket), do: :db
@@ -1943,20 +1943,10 @@ defmodule ZtripwireWeb.DashboardLive do
   defp admin?(%{assigns: %{character: character}}), do: Accounts.admin?(character)
   defp admin?(_), do: false
 
-  defp session_characters(session, current) do
-    known =
-      session
-      |> ZtripwireWeb.SessionUser.ids()
-      |> Enum.map(&Accounts.get_character_by_eve_id/1)
-      |> Enum.reject(&is_nil/1)
-      |> Enum.uniq_by(& &1.id)
-
+  defp session_characters(_session, current) do
     case current do
-      nil ->
-        known
-
-      %{id: id} = character ->
-        if Enum.any?(known, &(&1.id == id)), do: known, else: known ++ [character]
+      %{} = character -> Accounts.list_account_characters(character)
+      _ -> []
     end
   end
 
