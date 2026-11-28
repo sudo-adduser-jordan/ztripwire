@@ -457,7 +457,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     refute html =~ "Kariyo Astrien - /"
   end
 
-  test "every session character with a token gets its own tracker", %{
+  test "only tracked session characters with a token get a tracker", %{
     conn: conn,
     character: character
   } do
@@ -469,6 +469,8 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     {:ok, other} =
       Accounts.upsert_character(%{eve_id: 42_600, name: "Alt Pilot", refresh_token: "two"})
 
+    {:ok, other} = Accounts.update_character(other, %{tracked: false})
+
     conn =
       Plug.Test.init_test_session(conn, %{
         "current_user" => %{"id" => character.eve_id, "name" => character.name},
@@ -478,7 +480,54 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     {:ok, _view, _html} = live(conn, ~p"/dashboard")
 
     assert Ztripwire.Tracking.tracking?(character)
+    refute Ztripwire.Tracking.tracking?(other)
+  end
+
+  test "account card outlines toggle tracking and stop or restart the poller", %{
+    conn: conn,
+    character: character
+  } do
+    enable_pollers()
+
+    {:ok, character} =
+      Accounts.upsert_character(%{eve_id: character.eve_id, refresh_token: "one"})
+
+    {:ok, other} =
+      Accounts.upsert_character(%{eve_id: 42_601, name: "Alt Pilot", refresh_token: "two"})
+
+    conn =
+      Plug.Test.init_test_session(conn, %{
+        "current_user" => %{"id" => character.eve_id, "name" => character.name},
+        "character_ids" => [character.eve_id, other.eve_id]
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+    render_click(view, "settings-tab", %{"tab" => "account"})
+
+    assert has_element?(view, "#character-card-#{character.id}[aria-pressed='true']")
+    assert has_element?(view, "#character-card-#{other.id}[aria-pressed='true']")
+    assert has_element?(view, "#character-card-#{character.id}.border-success")
+    assert has_element?(view, "#character-card-#{other.id}.border-success")
+
+    view
+    |> element("#character-card-#{other.id} button[phx-click='toggle-character-tracked']")
+    |> render_click()
+
+    refute Accounts.get_character(other.id).tracked
+    refute Ztripwire.Tracking.tracking?(other)
+    assert Ztripwire.Tracking.tracking?(character)
+    refute has_element?(view, "#character-card-#{other.id}.border-success")
+    assert has_element?(view, "#character-card-#{character.id}.border-success")
+
+    view
+    |> element("#character-card-#{other.id} button[phx-click='toggle-character-tracked']")
+    |> render_click()
+
+    assert Accounts.get_character(other.id).tracked
     assert Ztripwire.Tracking.tracking?(other)
+    assert has_element?(view, "#character-card-#{other.id}.border-success")
   end
 
   test "a corporation mask lists only corporation members on the map", %{
@@ -1013,12 +1062,12 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert has_element?(view, "#chain-map foreignobject", "Demo User - Cenotaph")
   end
 
-  test "hiding the demo user on chain clears their occupancy badge", %{conn: conn} do
+  test "untracking the demo user clears their occupancy badge", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/dashboard")
     assert view |> element("#chain-map") |> render() =~ "Demo User"
 
     view
-    |> element("button[phx-click='toggle-character-visibility']")
+    |> element("button[phx-click='toggle-character-tracked']")
     |> render_click()
 
     refute view |> element("#chain-map") |> render() =~ "Demo User"
@@ -1058,7 +1107,10 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert map.name == "Home"
   end
 
-  test "visibility toggles persist per character", %{conn: conn, character: character} do
+  test "the portrait toggles on-chain visibility and the name toggles tracking", %{
+    conn: conn,
+    character: character
+  } do
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
     view
@@ -1068,8 +1120,6 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert %{ship_on_chain: false, character_on_chain: true} =
              Accounts.get_character(character.id)
 
-    assert render(view) =~ "ship is hidden on chain"
-
     view
     |> element("button[phx-click='toggle-character-visibility'][phx-value-id='#{character.id}']")
     |> render_click()
@@ -1077,17 +1127,27 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert %{ship_on_chain: false, character_on_chain: false} =
              Accounts.get_character(character.id)
 
-    assert render(view) =~ "character and ship are hidden on chain"
-
     view
     |> element("button[phx-click='toggle-character-visibility'][phx-value-id='#{character.id}']")
     |> render_click()
 
-    assert %{ship_on_chain: false, character_on_chain: true} =
+    assert %{ship_on_chain: false, character_on_chain: true, tracked: true} =
              Accounts.get_character(character.id)
+
+    view
+    |> element("button[phx-click='toggle-character-tracked'][phx-value-id='#{character.id}']")
+    |> render_click()
+
+    assert %{tracked: false} = Accounts.get_character(character.id)
+
+    view
+    |> element("button[phx-click='toggle-character-tracked'][phx-value-id='#{character.id}']")
+    |> render_click()
+
+    assert %{tracked: true} = Accounts.get_character(character.id)
   end
 
-  test "character dropdown toggles from its large icons and switches from the name", %{
+  test "character dropdown toggles visibility from the portrait and tracking from the option", %{
     conn: conn,
     character: character
   } do
@@ -1096,7 +1156,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     nav = view |> element("nav") |> render()
 
     assert nav =~
-             ~r/toggle-ship-visibility.*toggle-character-visibility.*switch-character/s
+             ~r/toggle-ship-visibility.*toggle-character-visibility.*toggle-character-tracked/s
 
     refute nav =~ "size-4 rounded-full"
 
@@ -1112,7 +1172,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     assert has_element?(
              view,
-             "nav button[phx-click='switch-character'][phx-value-id='#{character.id}']"
+             "nav button[phx-click='toggle-character-tracked'][phx-value-id='#{character.id}']"
            )
   end
 
@@ -3244,24 +3304,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert Accounts.get_character_by_eve_id(555_002) == nil
   end
 
-  test "auto-tracker toggle always renders and is disabled without SSO credentials", %{
-    conn: conn,
-    character: character
-  } do
-    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
-
-    toggle_html =
-      view
-      |> element("#signatures button[phx-click='toggle-tracker']")
-      |> render()
-
-    assert toggle_html =~ "disabled"
-    assert toggle_html =~ "Sign in with EVE SSO to enable auto-tracking"
-
-    assert Ztripwire.Tracking.tracking?(character) == false
-  end
-
-  test "auto-tracker button sits between the signature count and system badge", %{
+  test "the A button sits between the signature count and system badge", %{
     conn: conn,
     character: character
   } do
@@ -3272,44 +3315,60 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     render_patch(view, "/J150321")
 
     html = render(view)
-    assert html =~ ~r|signatures.*toggle-tracker.*J150321|s
+    assert html =~ ~r|signatures.*toggle-automapper.*J150321|s
+    refute html =~ "toggle-tracker"
+    refute has_element?(view, "#signatures button .hero-map")
 
-    toggle =
-      view
-      |> element("#signatures button[phx-click='toggle-tracker']")
-      |> render()
+    toggle = view |> element("#toggle-automapper") |> render()
 
     assert toggle =~ ~r|>\s*A\s*<|
-    assert toggle =~ "border-current"
-    refute toggle =~ "bg-primary"
+    assert toggle =~ "btn-primary"
+    assert toggle =~ "Auto-mapper on for tracked characters"
   end
 
-  test "auto-tracker toggle is enabled and on for a character with SSO credentials", %{
+  test "the A button toggles auto-mapper for every tracked character", %{
     conn: conn,
     character: character
   } do
-    enable_pollers()
-    System.put_env("EVESSO_CLIENT_ID", "test-id")
-    System.put_env("EVESSO_CLIENT_SECRET", "test-secret")
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, other} = Accounts.upsert_character(%{eve_id: 43_202, name: "Tracked Alt"})
+    {:ok, untracked} = Accounts.upsert_character(%{eve_id: 43_203, name: "Idle Alt"})
+    {:ok, _} = Accounts.update_character(untracked, %{tracked: false})
 
-    {:ok, character} =
-      Accounts.upsert_character(%{eve_id: character.eve_id, refresh_token: "tok"})
+    conn =
+      Plug.Test.init_test_session(conn, %{
+        "current_user" => %{"id" => character.eve_id, "name" => character.name},
+        "character_ids" => [character.eve_id, other.eve_id, untracked.eve_id]
+      })
 
-    try do
-      {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
 
-      toggle_html =
-        view
-        |> element("#signatures button[phx-click='toggle-tracker']")
-        |> render()
+    view |> element("#toggle-automapper") |> render_click()
 
-      refute toggle_html =~ "disabled"
-      assert toggle_html =~ "Stop auto-tracking this character"
-      assert Ztripwire.Tracking.tracking?(character)
-    after
-      System.delete_env("EVESSO_CLIENT_ID")
-      System.delete_env("EVESSO_CLIENT_SECRET")
-    end
+    refute Accounts.get_character(character.id).automapper
+    refute Accounts.get_character(other.id).automapper
+    assert Accounts.get_character(untracked.id).automapper
+    assert render(view) =~ "Auto-mapper off for 2 characters"
+
+    view |> element("#toggle-automapper") |> render_click()
+
+    assert Accounts.get_character(character.id).automapper
+    assert Accounts.get_character(other.id).automapper
+    assert render(view) =~ "Auto-mapper on for 2 characters"
+  end
+
+  test "the A button is disabled when no characters are tracked", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, _} = Accounts.update_character(character, %{tracked: false})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    toggle_html = view |> element("#toggle-automapper") |> render()
+
+    assert toggle_html =~ "disabled"
+    assert toggle_html =~ "Select a character to track before enabling auto-mapper"
   end
 
   test "signature table shows the mass status of a linked wormhole", %{
@@ -3704,7 +3763,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert [%Mapping.Signature{sig_id: "NEW-002"}] = Mapping.list_signatures(system.id)
   end
 
-  test "topbar character dropdown adds and switches characters", %{
+  test "topbar character dropdown adds and removes characters", %{
     conn: conn,
     character: character
   } do
@@ -3726,7 +3785,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
       assert has_element?(
                view,
-               "nav button[phx-click='switch-character'][phx-value-id='#{other.id}']"
+               "nav button[phx-click='toggle-character-tracked'][phx-value-id='#{other.id}']"
              )
 
       refute has_element?(view, "nav button[phx-click='remove-character']")
@@ -3743,11 +3802,6 @@ defmodule ZtripwireWeb.DashboardLiveTest do
       html = render(view)
       assert html =~ "Removed Second Char"
       refute html =~ "Remove Second Char"
-
-      refute has_element?(
-               view,
-               "button[phx-click='switch-character'][phx-value-id='#{other.id}']"
-             )
 
       assert html =~ character.name
       assert Accounts.get_character(other.id) == nil
@@ -3960,6 +4014,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     render_click(view, "settings-tab", %{"tab" => "account"})
 
     assert has_element?(view, "#mask-card-#{public.id}")
+    assert has_element?(view, "#mask-card-#{public.id} .badge-warning")
 
     render_click(view, "delete-mask", %{"id" => public.id})
 
@@ -4233,7 +4288,8 @@ defmodule ZtripwireWeb.DashboardLiveTest do
       |> element(~s|nav form[phx-submit="system-search-submit"]|)
       |> render_submit(%{search: "nope"})
 
-    assert html =~ "mt-16"
+    assert html =~ "mt-12"
+    assert html =~ "mr-3"
     assert html =~ "AutoDismiss"
     assert html =~ "data-timeout=\"4000\""
     refute html =~ "stale-toast"
@@ -4298,29 +4354,43 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     refute render(view) =~ "stale-toast"
   end
 
-  test "demo dropdowns dot the current user and mask green", %{conn: conn} do
+  test "demo dropdowns dot the tracked user and mask green", %{conn: conn} do
     {:ok, _view, html} = live(conn, ~p"/dashboard")
 
     assert html =~ "avatar avatar-online"
     refute html =~ "avatar avatar-offline"
   end
 
-  test "dropdowns dot only the current character and mask green", %{
+  test "dropdowns dot every tracked character green", %{
     conn: conn,
     character: character
   } do
-    {:ok, _other} = Accounts.upsert_character(%{eve_id: 43_001, name: "Other Char"})
+    {:ok, other} = Accounts.upsert_character(%{eve_id: 43_001, name: "Other Char"})
 
     session =
       Plug.Test.init_test_session(conn, %{
         "current_user" => %{"id" => character.eve_id, "name" => character.name},
-        "character_ids" => [character.eve_id, 43_001]
+        "character_ids" => [character.eve_id, other.eve_id]
       })
 
-    {:ok, _view, html} = live(session, ~p"/dashboard")
+    {:ok, view, html} = live(session, ~p"/dashboard")
 
     assert html =~ "avatar avatar-online"
-    assert html =~ "avatar avatar-offline"
+    refute html =~ "avatar avatar-offline"
+
+    view
+    |> element("#topbar button[phx-click='toggle-character-tracked'][phx-value-id='#{other.id}']")
+    |> render_click()
+
+    assert has_element?(
+             view,
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{other.id}'] .avatar-offline"
+           )
+
+    assert has_element?(
+             view,
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{character.id}'] .avatar-online"
+           )
   end
 
   test "demo add character buttons explain SSO is unavailable", %{conn: conn} do
@@ -4428,17 +4498,18 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert current_card =~ "https://images.evetech.net/types/587/render?size=64"
     assert current_card =~ "avatar avatar-online"
     assert current_card =~ "border-success"
+    assert current_card =~ "Online"
     refute current_card =~ "Current"
 
     assert other_card =~ "Torrent · J231710"
     assert other_card =~ "https://images.evetech.net/types/81047/render?size=64"
     assert other_card =~ ~s(class="size-8 object-contain")
     assert other_card =~ "Offline"
-    assert other_card =~ "avatar avatar-offline"
-    refute other_card =~ "border-success"
+    assert other_card =~ "avatar avatar-online"
+    assert other_card =~ "border-success"
 
     assert other_card =~
-             ~s(phx-click="switch-character")
+             ~s(phx-click="toggle-character-tracked")
 
     assert other_card =~ ~s(phx-value-id="#{other.id}")
   end
@@ -4476,12 +4547,11 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     refute has_element?(view, "#character-card-#{character.id}[aria-current='true']")
   end
 
-  test "switching characters from the account tab keeps settings open", %{
+  test "toggling tracking from the account tab keeps settings open", %{
     conn: conn,
     character: character
   } do
     {:ok, other} = Accounts.upsert_character(%{eve_id: 43_400, name: "Live Switch"})
-    eve_id = other.eve_id
 
     session =
       Plug.Test.init_test_session(conn, %{
@@ -4495,14 +4565,13 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     render_click(view, "settings-tab", %{"tab" => "account"})
 
     view
-    |> element("#character-card-#{other.id} button[phx-click='switch-character']")
+    |> element("#character-card-#{other.id} button[phx-click='toggle-character-tracked']")
     |> render_click()
 
     assert has_element?(view, "#settings-widget")
-    assert has_element?(view, "#character-card-#{other.id}.border-success")
-    refute has_element?(view, "#character-card-#{character.id}.border-success")
-
-    assert_push_event(view, "character-switched", %{eve_id: ^eve_id})
+    refute has_element?(view, "#character-card-#{other.id}.border-success")
+    assert has_element?(view, "#character-card-#{character.id}.border-success")
+    refute Accounts.get_character(other.id).tracked
   end
 
   test "the selected mask survives a reload", %{conn: conn, character: character} do

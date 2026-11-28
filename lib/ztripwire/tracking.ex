@@ -250,6 +250,7 @@ defmodule Ztripwire.Tracking do
     Presence.all()
     |> Enum.flat_map(fn {eve_id, presence} ->
       with %{character_on_chain: true} = character <- Map.get(characters, eve_id),
+           true <- Map.get(character, :tracked, true),
            solar when is_integer(solar) <- Map.get(presence, :solar_system_id),
            {system_id, system_name} <- Map.get(systems, solar) do
         [

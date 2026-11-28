@@ -36,9 +36,8 @@ defmodule ZtripwireWeb.LiveComponents.SignaturesLive do
      |> assign(:signatures, signatures)
      |> assign(:wh_links, wh_links(Map.get(assigns, :connections, [])))
      |> assign(:wh_mass, wh_mass(Map.get(assigns, :connections, [])))
-     |> assign(:tracking?, tracking?(assigns))
-     |> assign(:tracking_available?, tracking_available?(assigns))
      |> assign(:automapper?, automapper?(assigns))
+     |> assign_new(:automapper_available?, fn -> true end)
      |> assign_new(:sort, fn -> nil end)
      |> assign_new(:column_order, fn -> @column_keys end)
      |> assign_new(:selected_signature_ids, fn -> MapSet.new() end)
@@ -121,32 +120,12 @@ defmodule ZtripwireWeb.LiveComponents.SignaturesLive do
 
   defp dest_name(system), do: system.alias || system.name
 
-  def handle_event("toggle-tracker", _params, %{assigns: %{demo?: true}} = socket) do
-    send(self(), :demo_toggle_tracker)
-    {:noreply, socket}
-  end
-
   def handle_event("toggle-automapper", _params, socket) do
-    if socket.assigns[:character] do
+    if socket.assigns[:automapper_available?] == false do
+      {:noreply, socket}
+    else
       send(self(), :toggle_automapper)
       {:noreply, assign(socket, :automapper?, !socket.assigns.automapper?)}
-    else
-      {:noreply, socket}
-    end
-  end
-
-  def handle_event("toggle-tracker", _params, socket) do
-    case socket.assigns do
-      %{character: %{} = character, tracking?: true} ->
-        _ = Ztripwire.Tracking.stop_poller(character)
-        {:noreply, assign(socket, :tracking?, false)}
-
-      %{character: %{} = character, tracking_available?: true} ->
-        _ = Ztripwire.Tracking.ensure_poller(character)
-        {:noreply, assign(socket, :tracking?, true)}
-
-      _ ->
-        {:noreply, socket}
     end
   end
 
@@ -300,38 +279,27 @@ defmodule ZtripwireWeb.LiveComponents.SignaturesLive do
                 id="toggle-automapper"
                 class={[
                   "btn btn-ghost btn-xs",
-                  if(@automapper?, do: "btn-primary")
+                  @automapper_available? && @automapper? && "btn-primary"
                 ]}
+                disabled={!@automapper_available?}
                 title={
-                  if @automapper?,
-                    do: "Auto-mapper on: record this character's jumps",
-                    else: "Auto-mapper off: only track presence"
+                  cond do
+                    !@automapper_available? ->
+                      "Select a character to track before enabling auto-mapper"
+
+                    @automapper? ->
+                      "Auto-mapper on for tracked characters"
+
+                    true ->
+                      "Auto-mapper off: only track presence"
+                  end
                 }
                 phx-click="toggle-automapper"
                 phx-target={@myself}
               >
-                <.icon name="hero-map" class="size-4" />
-              </button>
-              <button
-                class={[
-                  "btn btn-ghost btn-xs",
-                  if(@tracking?, do: "btn-primary"),
-                  if(not @tracking_available?, do: "btn-disabled")
-                ]}
-                disabled={!@tracking_available?}
-                title={
-                  cond do
-                    @tracking? -> "Stop auto-tracking this character"
-                    @tracking_available? -> "Auto-track this character"
-                    true -> "Sign in with EVE SSO to enable auto-tracking"
-                  end
-                }
-                phx-click="toggle-tracker"
-                phx-target={@myself}
-              >
                 <span class={[
                   "flex size-4 items-center justify-center rounded-sm border text-[10px] font-bold leading-none",
-                  if(@tracking?,
+                  if(@automapper_available? && @automapper?,
                     do: "border-primary bg-primary text-primary-content",
                     else: "border-current"
                   )
@@ -610,26 +578,6 @@ defmodule ZtripwireWeb.LiveComponents.SignaturesLive do
 
   defp system_label(nil), do: "no system selected"
   defp system_label(_), do: "system selected"
-
-  defp tracking?(assigns) do
-    case Map.get(assigns, :tracking?) do
-      nil ->
-        case Map.get(assigns, :character) do
-          %{} = character -> Ztripwire.Tracking.tracking?(character)
-          _ -> false
-        end
-
-      tracking? ->
-        tracking?
-    end
-  end
-
-  defp tracking_available?(assigns) do
-    case Map.get(assigns, :character) do
-      %{refresh_token: token} -> Ztripwire.SSO.configured?() and not is_nil(token)
-      _ -> false
-    end
-  end
 
   defp automapper?(assigns) do
     case Map.get(assigns, :automapper?) do

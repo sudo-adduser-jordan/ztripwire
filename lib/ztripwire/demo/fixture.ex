@@ -525,6 +525,7 @@ defmodule Ztripwire.Demo.Fixture do
       ship_on_chain: true,
       character_on_chain: true,
       automapper: true,
+      tracked: true,
       refresh_token: nil,
       last_login_at: now,
       inserted_at: now,

@@ -312,7 +312,8 @@ defmodule Ztripwire.Demo do
   end
 
   defp demo_occupant(%State{character: %Character{} = character} = state, mask_id) do
-    case character.character_on_chain && system_by_alias(state, mask_id, @home_alias) do
+    case character.tracked != false && character.character_on_chain &&
+           system_by_alias(state, mask_id, @home_alias) do
       %MapSystem{} = home ->
         ship? = character.ship_on_chain
 
@@ -531,6 +532,7 @@ defmodule Ztripwire.Demo do
       ship_on_chain: true,
       character_on_chain: true,
       automapper: true,
+      tracked: true,
       inserted_at: now,
       updated_at: now
     }

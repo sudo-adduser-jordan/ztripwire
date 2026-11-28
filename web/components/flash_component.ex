@@ -26,7 +26,7 @@ defmodule ZtripwireWeb.FlashComponent do
       data-flash-kind={@kind}
       data-timeout="4000"
       role="alert"
-      class="toast toast-top toast-end z-50 mt-16"
+      class="toast toast-top toast-end z-50 mt-12 mr-3"
       {@rest}
     >
       <div class={[

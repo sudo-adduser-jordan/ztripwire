@@ -85,9 +85,9 @@ flowchart TD
   presentation -->|2| data_access
   presentation -->|2| demo
   presentation -->|1| background
-  presentation -->|40| contexts
+  presentation -->|39| contexts
   presentation -->|1| persistence
-  presentation -->|9| integrations
+  presentation -->|8| integrations
   tooling -->|2| contexts
   data_access -->|2| demo
   data_access -->|5| contexts

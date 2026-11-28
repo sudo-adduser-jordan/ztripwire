@@ -22,6 +22,7 @@ erDiagram
     boolean ship_on_chain
     boolean character_on_chain
     boolean automapper
+    boolean tracked
     integer signatures_added
     integer signatures_updated
     integer signatures_deleted

@@ -85,24 +85,24 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
             id={"character-card-#{entry.id}"}
             role="button"
             tabindex={if current_character?(@character, entry), do: "0", else: "-1"}
-            aria-label={"Switch to #{entry.name}"}
+            aria-label={tracking_title(entry)}
+            aria-pressed={to_string(tracked?(entry))}
             aria-current={current_character?(@character, entry) && "true"}
             data-card
             class={[
               "settings-card relative flex min-w-0 items-center gap-2 border transition-colors hover:border-base-content/40 focus-visible:ring-2 focus-visible:ring-success focus-visible:outline-none",
-              current_character?(@character, entry) &&
-                "border-success ring-1 ring-success",
-              !current_character?(@character, entry) && "border-base-300"
+              tracked?(entry) && "border-success ring-1 ring-success",
+              !tracked?(entry) && "border-base-300"
             ]}
           >
             <button
               type="button"
-              phx-click="switch-character"
+              phx-click="toggle-character-tracked"
               phx-value-id={entry.id}
               tabindex="-1"
               data-card-action
-              title={"Switch to #{entry.name}"}
-              aria-label={"Switch to #{entry.name}"}
+              title={tracking_title(entry)}
+              aria-label={tracking_title(entry)}
               class="absolute inset-0 z-0 hover:cursor-pointer"
             >
             </button>
@@ -111,11 +111,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
                 character={entry}
                 ship_type_id={presence_field(@presences, entry, :ship_type_id)}
               />
-              <.character_portrait_toggle
-                character={entry}
-                current_character={@character}
-                online={presence_field(@presences, entry, :online)}
-              />
+              <.character_portrait_toggle character={entry} />
               <div class="min-w-0 flex-1">
                 <div class="truncate text-xs font-semibold">{entry.name}</div>
                 <div class="truncate text-[11px] opacity-70">{corporation(entry)}</div>
@@ -126,11 +122,16 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
                   <div :if={entry.alliance_name} class="badge badge-info badge-xs truncate max-w-full">
                     {entry.alliance_name}
                   </div>
-                  <div
-                    :if={presence_field(@presences, entry, :online) == false}
-                    class="badge badge-ghost badge-xs"
-                  >
-                    Offline
+                  <div class={[
+                    "badge badge-xs",
+                    if(presence_field(@presences, entry, :online) == true,
+                      do: "badge-success",
+                      else: "badge-ghost"
+                    )
+                  ]}>
+                    {if presence_field(@presences, entry, :online) == true,
+                      do: "Online",
+                      else: "Offline"}
                   </div>
                 </div>
               </div>
@@ -272,6 +273,12 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
   defp current_character?(%{id: id}, %{id: other_id}), do: id == other_id
   defp current_character?(_, _), do: false
 
+  defp tracked?(%{tracked: false}), do: false
+  defp tracked?(_character), do: true
+
+  defp tracking_title(%{name: name, tracked: false}), do: "Track #{name} on map"
+  defp tracking_title(%{name: name}), do: "Stop tracking #{name} on map"
+
   defp admin?(%{is_admin: true}), do: true
   defp admin?(_), do: false
 
@@ -311,7 +318,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
   defp corporation(_), do: "Unknown corporation"
 
   defp mask_badge("personal"), do: "badge-info"
-  defp mask_badge("public"), do: "badge-primary"
+  defp mask_badge("public"), do: "badge-warning"
   defp mask_badge("demo"), do: "badge-warning"
   defp mask_badge("corporation"), do: "badge-success"
   defp mask_badge("alliance"), do: "badge-accent"

@@ -128,17 +128,13 @@ defmodule ZtripwireWeb.LiveComponents.NavigationLive do
                   ship_type_id={presence_ship_type_id(@presences, character)}
                   size="lg"
                 />
-                <.character_portrait_toggle
-                  character={character}
-                  current_character={current_character(@characters, @character)}
-                  online={presence_online(@presences, character)}
-                  size="lg"
-                />
+                <.character_portrait_toggle character={character} size="lg" />
                 <button
                   type="button"
-                  phx-click="switch-character"
+                  phx-click="toggle-character-tracked"
                   phx-value-id={character.id}
-                  title={"Switch to #{character_name(character)}"}
+                  title={tracking_title(character)}
+                  aria-pressed={to_string(tracked?(character))}
                   class="min-w-0 flex-1 truncate py-1 text-left text-xs"
                 >
                   {character_name(character)}
@@ -247,6 +243,12 @@ defmodule ZtripwireWeb.LiveComponents.NavigationLive do
   defp character_name(%{name: name}), do: name
   defp character_name(name) when is_binary(name), do: name
 
+  defp tracked?(%{tracked: false}), do: false
+  defp tracked?(_character), do: true
+
+  defp tracking_title(%{name: name, tracked: false}), do: "Track #{name} on map"
+  defp tracking_title(%{name: name}), do: "Stop tracking #{name} on map"
+
   defp mask_name(%{name: name}) when is_binary(name) and name != "", do: name
   defp mask_name(_), do: "Mask"
 
@@ -279,14 +281,6 @@ defmodule ZtripwireWeb.LiveComponents.NavigationLive do
 
   defp current_dot(_, _), do: "avatar-offline"
 
-  defp current_character(characters, name) when is_binary(name) do
-    Enum.find(characters, &(&1.name == name))
-  end
-
-  defp current_character(_, _), do: nil
-
   defp presence_ship_type_id(presences, character),
     do: presence_field(presences, character, :ship_type_id)
-
-  defp presence_online(presences, character), do: presence_field(presences, character, :online)
 end

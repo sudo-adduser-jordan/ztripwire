@@ -104,6 +104,18 @@ defmodule Ztripwire.DemoTest do
     assert Demo.occupants(state, map.mask_id + 1) == []
   end
 
+  test "demo occupants hide the demo character when it is untracked" do
+    state = Demo.fixture()
+    map = hd(state.maps)
+
+    assert Enum.any?(Demo.occupants(state, map.mask_id), &(&1.character_name == "Demo User"))
+
+    {{:ok, _}, state} =
+      Demo.update_character(state, state.character.id, fn _ -> %{tracked: false} end)
+
+    refute Enum.any?(Demo.occupants(state, map.mask_id), &(&1.character_name == "Demo User"))
+  end
+
   test "paste sync updates signatures and hides detached branches" do
     state = Demo.fixture()
     map = hd(state.maps)

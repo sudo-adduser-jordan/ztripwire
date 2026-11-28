@@ -79,7 +79,8 @@ defmodule ZtripwireWeb.DemoNoDbTest do
     view |> element("#map-edit") |> render_click()
     view |> element("#map-modal #delete-map") |> render_click()
 
-    render_click(view, "toggle-character-visibility", %{"id" => "1"})
+    view |> element("#toggle-automapper") |> render_click()
+    render_click(view, "toggle-character-tracked", %{"id" => "1"})
     render_click(view, "toggle-ship-visibility", %{"id" => "1"})
 
     view |> element("#map-edit") |> render_click()

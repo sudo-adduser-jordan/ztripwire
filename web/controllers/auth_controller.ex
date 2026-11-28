@@ -111,7 +111,9 @@ defmodule ZtripwireWeb.AuthController do
       Ztripwire.SyncServer.sync_character(character)
     end)
 
-    {:ok, _pid} = Ztripwire.Tracking.ensure_poller(character)
+    if Map.get(character, :tracked, true) do
+      {:ok, _pid} = Ztripwire.Tracking.ensure_poller(character)
+    end
 
     character = sync_admin(character)
     Ztripwire.Accounts.bump_stats(character.id, login_count: 1)

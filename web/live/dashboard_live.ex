@@ -80,7 +80,7 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp ensure_character_pollers(socket) do
     socket.assigns[:characters]
-    |> List.wrap()
+    |> tracked_characters()
     |> Enum.reject(&(&1.eve_id == @demo_character_eve_id))
     |> Enum.reject(&is_nil(&1.refresh_token))
     |> Enum.each(&Tracking.ensure_poller/1)
@@ -95,7 +95,7 @@ defmodule ZtripwireWeb.DashboardLive do
       target = viewer_target(socket)
 
       socket.assigns[:characters]
-      |> List.wrap()
+      |> tracked_characters()
       |> Enum.reject(&is_nil(&1.refresh_token))
       |> Enum.each(&Tracking.add_viewer(&1, self(), target))
 
@@ -109,7 +109,7 @@ defmodule ZtripwireWeb.DashboardLive do
     target = viewer_target(socket)
 
     socket.assigns[:characters]
-    |> List.wrap()
+    |> tracked_characters()
     |> Enum.reject(&is_nil(&1.refresh_token))
     |> Enum.each(&Tracking.set_viewer_target(&1, target))
 
@@ -261,7 +261,6 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:claim_admin?, false)
     |> assign(:claim_admin_modal?, false)
     |> assign(:branding, nil)
-    |> assign(:tracking?, true)
     |> assign_demo_presence()
     |> assign(:sso_configured?, Ztripwire.SSO.configured?())
     |> schedule_topbar_load()
@@ -393,13 +392,6 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
-  def handle_info(:demo_toggle_tracker, socket) do
-    tracking? = !Map.get(socket.assigns, :tracking?, true)
-    {_result, data} = Demo.set_tracking(data(socket), tracking?)
-
-    {:noreply, socket |> put_data(data) |> assign(:tracking?, tracking?) |> refresh_occupants()}
-  end
-
   def handle_info({:set_destination, solar_system_id}, socket) do
     case socket.assigns[:character] do
       %{refresh_token: token} = character when not is_nil(token) ->
@@ -473,32 +465,39 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_info(:toggle_automapper, socket) do
-    case socket.assigns[:character] do
-      %{} = character ->
-        enabled? = not (Map.get(character, :automapper) == false)
+    tracked = tracked_characters(socket)
 
-        case Data.update_character(data(socket), character.id, fn _ ->
-               %{automapper: enabled?}
-             end) do
-          {{:ok, updated}, data} ->
-            characters =
-              Enum.map(socket.assigns[:characters] || [], fn other ->
-                if other.id == updated.id, do: updated, else: other
-              end)
+    if tracked == [] do
+      {:noreply, socket}
+    else
+      enabled? = not Enum.all?(tracked, &automapper_on?/1)
 
-            {:noreply,
-             socket
-             |> put_data(data)
-             |> assign(:character, updated)
-             |> assign(:characters, characters)
-             |> put_flash(:info, automapper_flash(updated))}
+      {updates, data} =
+        Enum.reduce(tracked, {%{}, data(socket)}, fn character, {updates, data} ->
+          case Data.update_character(data, character.id, fn _ -> %{automapper: enabled?} end) do
+            {{:ok, updated}, data} -> {Map.put(updates, updated.id, updated), data}
+            {{:error, _}, data} -> {updates, data}
+          end
+        end)
 
-          _ ->
-            {:noreply, put_flash(socket, :error, "Character not found")}
-        end
+      if map_size(updates) == 0 do
+        {:noreply, put_flash(socket, :error, "Character not found")}
+      else
+        characters = Enum.map(socket.assigns.characters, &Map.get(updates, &1.id, &1))
 
-      _ ->
-        {:noreply, socket}
+        character =
+          case socket.assigns[:character] do
+            %{id: id} -> Map.get(updates, id, socket.assigns.character)
+            _ -> socket.assigns.character
+          end
+
+        {:noreply,
+         socket
+         |> put_data(data)
+         |> assign(:character, character)
+         |> assign(:characters, characters)
+         |> put_flash(:info, automapper_flash(enabled?, map_size(updates)))}
+      end
     end
   end
 
@@ -1130,16 +1129,41 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
-  def handle_event("toggle-ship-visibility", %{"id" => id}, socket) do
-    toggle_visibility(socket, id, fn %{ship_on_chain: ship_on_chain} ->
-      %{ship_on_chain: not ship_on_chain}
-    end)
+  def handle_event("toggle-character-tracked", %{"id" => id}, socket) do
+    with {char_id, ""} <- Integer.parse(to_string(id)),
+         %{} = character <- Enum.find(socket.assigns.characters, &(&1.id == char_id)),
+         tracked? = !tracked?(character),
+         attrs = tracking_attrs(tracked?),
+         {{:ok, updated}, data} <-
+           Data.update_character(data(socket), character.id, fn _ -> attrs end) do
+      socket =
+        socket
+        |> put_data(data)
+        |> assign(:characters, replace_character(socket.assigns.characters, updated))
+        |> then(fn socket ->
+          if socket.assigns.character && socket.assigns.character.id == updated.id,
+            do: assign(socket, :character, updated),
+            else: socket
+        end)
+        |> sync_character_tracking(updated)
+        |> refresh_occupants()
+
+      {:noreply, socket}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Character not found")}
+    end
   end
 
   def handle_event("toggle-character-visibility", %{"id" => id}, socket) do
     toggle_visibility(socket, id, fn
       %{character_on_chain: false} -> %{character_on_chain: true}
       _ -> %{character_on_chain: false, ship_on_chain: false}
+    end)
+  end
+
+  def handle_event("toggle-ship-visibility", %{"id" => id}, socket) do
+    toggle_visibility(socket, id, fn %{ship_on_chain: ship_on_chain} ->
+      %{ship_on_chain: not ship_on_chain}
     end)
   end
 
@@ -3873,28 +3897,68 @@ defmodule ZtripwireWeb.DashboardLive do
        socket
        |> assign(:character, character)
        |> assign(:characters, characters)
-       |> refresh_occupants()
-       |> put_flash(:info, visibility_flash(updated))}
+       |> refresh_occupants()}
     else
       _ -> {:noreply, put_flash(socket, :error, "Character not found")}
     end
   end
 
-  defp visibility_flash(%{name: name, ship_on_chain: false, character_on_chain: false}),
-    do: "#{name}'s character and ship are hidden on chain"
+  defp automapper_flash(false, count), do: "Auto-mapper off for #{character_count(count)}"
+  defp automapper_flash(true, count), do: "Auto-mapper on for #{character_count(count)}"
 
-  defp visibility_flash(%{name: name, character_on_chain: false}),
-    do: "#{name} is hidden on chain"
+  defp character_count(1), do: "1 character"
+  defp character_count(count), do: "#{count} characters"
 
-  defp visibility_flash(%{name: name, ship_on_chain: false}),
-    do: "#{name}'s ship is hidden on chain"
+  defp tracked?(%{tracked: false}), do: false
+  defp tracked?(_character), do: true
 
-  defp visibility_flash(%{name: name}), do: "#{name} is visible on chain"
+  defp tracking_attrs(true), do: %{tracked: true}
+  defp tracking_attrs(false), do: %{tracked: false}
 
-  defp automapper_flash(%{name: name, automapper: false}),
-    do: "#{name}'s auto-mapper is off"
+  defp tracked_characters(%{assigns: assigns}), do: tracked_characters(assigns[:characters])
 
-  defp automapper_flash(%{name: name}), do: "#{name}'s auto-mapper is on"
+  defp tracked_characters(characters) do
+    characters
+    |> List.wrap()
+    |> Enum.filter(&tracked?/1)
+  end
+
+  defp automapper_on?(%{automapper: false}), do: false
+  defp automapper_on?(_character), do: true
+
+  defp sync_character_tracking(socket, character) do
+    cond do
+      demo?(socket) ->
+        socket
+
+      tracked?(character) ->
+        if character.refresh_token do
+          Tracking.ensure_poller(character)
+
+          if socket.assigns[:viewer_tracked?] do
+            Tracking.add_viewer(character, self(), viewer_target(socket))
+          end
+        end
+
+        request_topbar_data(socket)
+
+      true ->
+        Tracking.remove_viewer(character)
+        Tracking.stop_poller(character)
+
+        socket
+        |> update(:presences, &Map.delete(&1, character.eve_id))
+        |> then(fn socket ->
+          if socket.assigns.character && socket.assigns.character.id == character.id do
+            socket
+            |> assign(:current_system_name, nil)
+            |> assign(:character_online, false)
+          else
+            socket
+          end
+        end)
+    end
+  end
 
   defp schedule_topbar_load(socket) do
     if connected?(socket) and topbar_esi_enabled?() do

@@ -325,6 +325,22 @@ defmodule Ztripwire.TrackingTest do
     assert [] = Tracking.list_occupants(map.id)
   end
 
+  test "list_occupants/1 hides untracked characters", %{map: map} do
+    on_exit(fn -> Tracking.stop_poller(%{eve_id: 9_900_004}) end)
+
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 9_900_004, name: "Idle"})
+
+    {:ok, system} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 31_000_004, name: "J150324"})
+
+    {:ok, _} = Tracking.TestPresence.ensure_started(character, map, system)
+    assert [_] = Tracking.list_occupants(map.id)
+
+    {:ok, _} = Accounts.update_character(character, %{tracked: false})
+
+    assert [] = Tracking.list_occupants(map.id)
+  end
+
   test "list_occupants/1 hides ships hidden on chain", %{map: map} do
     on_exit(fn -> Tracking.stop_poller(%{eve_id: 9_900_003}) end)
 

@@ -43,15 +43,13 @@ defmodule ZtripwireWeb.CharacterVisibilityComponents do
   end
 
   attr :character, :map, required: true
-  attr :current_character, :any, default: nil
-  attr :online, :any, default: nil
   attr :size, :string, default: "sm", values: ["sm", "lg"]
 
   def character_portrait_toggle(assigns) do
     assigns =
       assign(assigns,
+        tracked?: Map.get(assigns.character, :tracked, true) != false,
         hidden?: !assigns.character.character_on_chain,
-        dot: dot(assigns[:online], assigns.character, assigns[:current_character]),
         avatar_class: avatar_class(assigns.size)
       )
 
@@ -63,7 +61,7 @@ defmodule ZtripwireWeb.CharacterVisibilityComponents do
       title={character_title(@character)}
       class="pointer-events-auto shrink-0 hover:cursor-pointer"
     >
-      <div class={["avatar", @dot]}>
+      <div class={["avatar", if(@tracked?, do: "avatar-online", else: "avatar-offline")]}>
         <div class={@avatar_class}>
           <img
             src={portrait(@character)}
@@ -107,10 +105,6 @@ defmodule ZtripwireWeb.CharacterVisibilityComponents do
 
   defp ship_image_class("lg"), do: "size-12 object-contain"
   defp ship_image_class(_), do: "size-8 object-contain"
-
-  defp dot(_online, %{id: id}, %{id: other_id}) when id == other_id, do: "avatar-online"
-  defp dot(true, _character, _current), do: "avatar-online"
-  defp dot(_online, _character, _current), do: "avatar-offline"
 
   defp ship_title(%{ship_on_chain: false, name: name}), do: "Show #{name}'s ship on chain"
   defp ship_title(%{name: name}), do: "Hide #{name}'s ship on chain"

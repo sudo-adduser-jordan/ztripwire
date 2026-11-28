@@ -166,8 +166,8 @@
         systems={@systems}
         character={@character}
         demo?={@demo?}
-        tracking?={Map.get(assigns, :tracking?)}
-        automapper?={Map.get(@character, :automapper) != false}
+        automapper?={Enum.all?(Enum.filter(@characters, &tracked?/1), &automapper_on?/1)}
+        automapper_available?={Enum.any?(@characters, &tracked?/1)}
         undo_available={Map.get(@undo, @selected_system_id, []) != []}
         redo_available={Map.get(@redo, @selected_system_id, []) != []}
         position={@widget_positions["signatures"]}
