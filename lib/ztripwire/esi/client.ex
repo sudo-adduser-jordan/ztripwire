@@ -8,6 +8,7 @@ defmodule Ztripwire.ESI.Client do
   @sweep_interval 60_000
   @default_timeout 15_000
   @error_limit_floor 5
+  @quota_window_ms 60_000
 
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -35,9 +36,11 @@ defmodule Ztripwire.ESI.Client do
   end
 
   def clear do
-    if table?(@cache_table), do: :ets.delete_all_objects(@cache_table)
-    if table?(@budget_table), do: :ets.delete_all_objects(@budget_table)
-    :ok
+    if Process.whereis(__MODULE__) do
+      GenServer.call(__MODULE__, :clear)
+    else
+      :ok
+    end
   end
 
   def cached?(method, path, subject) do
@@ -46,8 +49,41 @@ defmodule Ztripwire.ESI.Client do
   end
 
   def expire(method, path, subject) do
-    key = {method, path, subject}
+    if Process.whereis(__MODULE__) do
+      GenServer.call(__MODULE__, {:expire, {method, path, subject}})
+    else
+      :ok
+    end
+  end
 
+  @impl true
+  def init(_opts) do
+    :ets.new(@cache_table, [
+      :named_table,
+      :protected,
+      :set,
+      read_concurrency: true
+    ])
+
+    :ets.new(@budget_table, [
+      :named_table,
+      :protected,
+      :set,
+      read_concurrency: true
+    ])
+
+    schedule_sweep()
+    {:ok, %{}}
+  end
+
+  @impl true
+  def handle_call(:clear, _from, state) do
+    if table?(@cache_table), do: :ets.delete_all_objects(@cache_table)
+    if table?(@budget_table), do: :ets.delete_all_objects(@budget_table)
+    {:reply, :ok, state}
+  end
+
+  def handle_call({:expire, key}, _from, state) do
     if table?(@cache_table) do
       case :ets.lookup(@cache_table, key) do
         [{^key, entry}] -> :ets.insert(@cache_table, {key, %{entry | expires_at: 0}})
@@ -55,29 +91,47 @@ defmodule Ztripwire.ESI.Client do
       end
     end
 
-    :ok
+    {:reply, :ok, state}
   end
 
-  @impl true
-  def init(_opts) do
-    :ets.new(@cache_table, [
-      :named_table,
-      :public,
-      :set,
-      read_concurrency: true,
-      write_concurrency: true
-    ])
+  def handle_call({:store, key, body, etag, ttl}, _from, state) do
+    if table?(@cache_table) do
+      :ets.insert(@cache_table, {key, cache_entry(body, etag, ttl)})
+    end
 
-    :ets.new(@budget_table, [
-      :named_table,
-      :public,
-      :set,
-      read_concurrency: true,
-      write_concurrency: true
-    ])
+    {:reply, :ok, state}
+  end
 
-    schedule_sweep()
-    {:ok, %{}}
+  def handle_call({:refresh, key, entry, etag, ttl}, _from, state) do
+    if table?(@cache_table) do
+      updated = %{
+        entry
+        | etag: etag || entry.etag,
+          ttl: ttl,
+          expires_at: now_ms() + ttl * 1000
+      }
+
+      :ets.insert(@cache_table, {key, updated})
+    end
+
+    {:reply, :ok, state}
+  end
+
+  def handle_call({:record_budget, path, resp}, _from, state) do
+    do_record_budget(path, resp)
+    {:reply, :ok, state}
+  end
+
+  def handle_call({:quota, source, bucket}, _from, state) do
+    count =
+      if table?(@budget_table) do
+        key = {:quota, source, bucket}
+        :ets.update_counter(@budget_table, key, 1, {key, 0})
+      else
+        0
+      end
+
+    {:reply, count, state}
   end
 
   @impl true
@@ -88,7 +142,9 @@ defmodule Ztripwire.ESI.Client do
   end
 
   defp perform(method, path, key, entry, opts) do
-    with :ok <- budget_allows?(path) do
+    source = Keyword.get(opts, :source, :interactive)
+
+    with :ok <- budget_allows?(path, source) do
       started = System.monotonic_time(:millisecond)
       response = send_request(method, path, entry, opts)
       duration = System.monotonic_time(:millisecond) - started
@@ -190,42 +246,32 @@ defmodule Ztripwire.ESI.Client do
   end
 
   defp store(key, body, resp) do
-    if cache_enabled?() and table?(@cache_table) do
+    if cache_enabled?() do
       ttl = ttl_seconds(resp, key)
 
-      if ttl > 0 do
-        entry = %{
-          body: body,
-          etag: header(resp, "etag"),
-          ttl: ttl,
-          expires_at: now_ms() + ttl * 1000
-        }
-
-        :ets.insert(@cache_table, {key, entry})
+      if ttl > 0 and Process.whereis(__MODULE__) do
+        GenServer.call(__MODULE__, {:store, key, body, header(resp, "etag"), ttl})
       end
     end
 
     :ok
   end
 
+  defp cache_entry(body, etag, ttl) do
+    %{body: body, etag: etag, ttl: ttl, expires_at: now_ms() + ttl * 1000}
+  end
+
   defp refresh_entry(_key, nil, _resp), do: :ok
 
   defp refresh_entry(key, entry, resp) do
-    if table?(@cache_table) do
-      ttl =
-        case ttl_seconds(resp, key) do
-          0 -> entry.ttl
-          value -> value
-        end
+    ttl =
+      case ttl_seconds(resp, key) do
+        0 -> entry.ttl
+        value -> value
+      end
 
-      updated = %{
-        entry
-        | etag: header(resp, "etag") || entry.etag,
-          ttl: ttl,
-          expires_at: now_ms() + ttl * 1000
-      }
-
-      :ets.insert(@cache_table, {key, updated})
+    if Process.whereis(__MODULE__) do
+      GenServer.call(__MODULE__, {:refresh, key, entry, header(resp, "etag"), ttl})
     end
 
     :ok
@@ -266,7 +312,7 @@ defmodule Ztripwire.ESI.Client do
     end
   end
 
-  defp budget_allows?(path) do
+  defp budget_allows?(path, source) do
     now = now_ms()
 
     cond do
@@ -279,7 +325,7 @@ defmodule Ztripwire.ESI.Client do
       true ->
         case group_for(path) do
           nil ->
-            error_limit_allows?(now)
+            with :ok <- error_limit_allows?(now), do: quota_allows?(source, now)
 
           group ->
             cond do
@@ -287,20 +333,49 @@ defmodule Ztripwire.ESI.Client do
                 {:error,
                  {:rate_limited, seconds_until(blocked_until({:blocked, {:group, group}}), now)}}
 
-              group_exhausted?(group, now) ->
+              group_exhausted?(group, now, source) ->
                 {:error, {:rate_limited, seconds_until(budget({:group, group}).reset_at, now)}}
 
               true ->
-                error_limit_allows?(now)
+                with :ok <- error_limit_allows?(now), do: quota_allows?(source, now)
             end
         end
     end
   end
 
-  defp group_exhausted?(group, now) do
+  defp group_exhausted?(group, now, source) do
     case budget({:group, group}) do
-      %{remaining: remaining, reset_at: reset_at} when remaining <= 0 and reset_at > now -> true
-      _ -> false
+      %{remaining: remaining, reset_at: reset_at} = budget when reset_at > now ->
+        remaining <= reserved_for(source, budget)
+
+      _ ->
+        false
+    end
+  end
+
+  defp reserved_for(:poller, _budget), do: 0
+
+  defp reserved_for(_source, %{limit: limit}) when is_integer(limit) and limit > 0 do
+    round(limit * poller_reserve())
+  end
+
+  defp reserved_for(_source, _budget), do: 0
+
+  defp quota_allows?(source, now) do
+    quota = quota_for(source)
+    bucket = div(now, @quota_window_ms)
+
+    count =
+      if Process.whereis(__MODULE__) do
+        GenServer.call(__MODULE__, {:quota, source, bucket})
+      else
+        0
+      end
+
+    if count > quota do
+      {:error, {:rate_limited, seconds_until((bucket + 1) * @quota_window_ms, now)}}
+    else
+      :ok
     end
   end
 
@@ -316,10 +391,18 @@ defmodule Ztripwire.ESI.Client do
   end
 
   defp record_budget(path, resp) do
+    if Process.whereis(__MODULE__) do
+      GenServer.call(__MODULE__, {:record_budget, path, resp})
+    end
+
+    :ok
+  end
+
+  defp do_record_budget(path, resp) do
     group = header(resp, "x-ratelimit-group")
 
     if group && table?(@budget_table) do
-      :ets.insert(@budget_table, {{:path_group, path}, group})
+      :ets.insert(@budget_table, {{:path_group, path}, {group, now_ms()}})
 
       case window_seconds(header(resp, "x-ratelimit-limit")) do
         nil ->
@@ -327,10 +410,12 @@ defmodule Ztripwire.ESI.Client do
 
         window ->
           remaining = integer_header(resp, "x-ratelimit-remaining") || 0
+          limit = integer_header(resp, "x-ratelimit-limit")
 
           :ets.insert(
             @budget_table,
-            {{:group, group}, %{remaining: remaining, reset_at: now_ms() + window * 1000}}
+            {{:group, group},
+             %{remaining: remaining, limit: limit, reset_at: now_ms() + window * 1000}}
           )
       end
     end
@@ -370,6 +455,7 @@ defmodule Ztripwire.ESI.Client do
 
   defp group_for(path) do
     case budget({:path_group, path}) do
+      {group, _stored_at} when is_binary(group) -> group
       group when is_binary(group) -> group
       _ -> nil
     end
@@ -461,13 +547,24 @@ defmodule Ztripwire.ESI.Client do
     end
 
     if table?(@budget_table) do
-      :ets.foldl(
-        fn {key, value}, acc ->
-          if match?({:blocked, _}, key) and is_integer(value) and value <= now - 300_000 do
-            :ets.delete(@budget_table, key)
-          end
+      current_bucket = div(now, @quota_window_ms)
 
-          acc
+      :ets.foldl(
+        fn
+          {key = {:quota, _source, bucket}, _value}, acc ->
+            if bucket < current_bucket - 1, do: :ets.delete(@budget_table, key)
+            acc
+
+          {key = {:path_group, _path}, {_group, stored_at}}, acc ->
+            if stored_at <= now - 86_400_000, do: :ets.delete(@budget_table, key)
+            acc
+
+          {key, value}, acc ->
+            if match?({:blocked, _}, key) and is_integer(value) and value <= now - 300_000 do
+              :ets.delete(@budget_table, key)
+            end
+
+            acc
         end,
         :ok,
         @budget_table
@@ -521,6 +618,17 @@ defmodule Ztripwire.ESI.Client do
     :ztripwire
     |> Application.get_env(Ztripwire.ESI, [])
     |> Keyword.get(:cache, true)
+  end
+
+  defp quota_for(:poller), do: esi_config(:poller_quota, 600)
+  defp quota_for(_source), do: esi_config(:interactive_quota, 120)
+
+  defp poller_reserve, do: esi_config(:poller_reserve, 0.1)
+
+  defp esi_config(key, default) do
+    :ztripwire
+    |> Application.get_env(Ztripwire.ESI, [])
+    |> Keyword.get(key, default)
   end
 
   defp req_options do
