@@ -6,7 +6,7 @@ defmodule Ztripwire.Masks.Mask do
   alias Ztripwire.Mapping.Map
   alias Ztripwire.Masks.MaskMembership
 
-  @kinds ~w(personal corporation alliance demo)
+  @kinds ~w(personal public custom corporation alliance demo)
 
   schema "masks" do
     field :name, :string

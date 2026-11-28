@@ -32,6 +32,9 @@ defmodule ZtripwireWeb.LiveComponents.SettingsLive do
   attr :characters, :list, default: []
   attr :masks, :list, default: []
   attr :admin_masks, :list, default: []
+  attr :corporations, :list, default: []
+  attr :new_mask_open, :boolean, default: false
+  attr :mask_errors, :list, default: []
   attr :character, :any, default: nil
   attr :mask, :any, default: nil
   attr :sso_configured?, :boolean, default: false
@@ -63,6 +66,9 @@ defmodule ZtripwireWeb.LiveComponents.SettingsLive do
             settings_tab={@settings_tab}
             characters={@characters}
             masks={@masks}
+            corporations={@corporations}
+            new_mask_open={@new_mask_open}
+            mask_errors={@mask_errors}
             character={@character}
             mask={@mask}
             sso_configured?={@sso_configured?}
@@ -107,6 +113,7 @@ defmodule ZtripwireWeb.LiveComponents.SettingsLive do
             settings_tab={@settings_tab}
             character={@character}
             masks={@admin_masks}
+            corporations={@corporations}
             mask_members={@mask_members}
           />
         </div>

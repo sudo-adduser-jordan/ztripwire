@@ -18,6 +18,18 @@ defmodule Ztripwire.Masks do
     end
   end
 
+  def ensure_public_mask do
+    case Repo.one(from(m in Mask, where: m.kind == "public", order_by: [asc: m.id], limit: 1)) do
+      %Mask{} = mask ->
+        {:ok, mask}
+
+      nil ->
+        %Mask{}
+        |> Mask.changeset(%{name: "Public", kind: "public"})
+        |> Repo.insert()
+    end
+  end
+
   def ensure_corporation_mask(%Character{corporation_id: nil}), do: {:error, :no_corporation}
 
   def ensure_corporation_mask(%Character{corporation_id: corp_id, corporation_name: corp_name}) do
@@ -58,6 +70,22 @@ defmodule Ztripwire.Masks do
 
   def create_mask(attrs) do
     %Mask{} |> Mask.changeset(attrs) |> Repo.insert()
+  end
+
+  def set_mask_corporation(%Mask{} = mask, nil) do
+    mask
+    |> Mask.changeset(%{kind: "custom", eve_owner_id: nil, owner_type: nil})
+    |> Repo.update()
+  end
+
+  def set_mask_corporation(%Mask{} = mask, corporation_id) when is_integer(corporation_id) do
+    mask
+    |> Mask.changeset(%{
+      kind: "corporation",
+      eve_owner_id: corporation_id,
+      owner_type: "corporation"
+    })
+    |> Repo.update()
   end
 
   def get_mask(id), do: Repo.get(Mask, id)
@@ -104,10 +132,22 @@ defmodule Ztripwire.Masks do
     from(m in Mask,
       where: m.kind != "demo",
       where:
-        m.kind == "personal" or
+        m.kind in ["personal", "public"] or
           (m.kind == "corporation" and m.eve_owner_id in ^corporation_ids) or
           (m.kind == "alliance" and m.eve_owner_id in ^alliance_ids) or
           m.id in subquery(member_mask_ids)
+    )
+    |> Repo.all()
+    |> Enum.sort_by(&{kind_rank(&1.kind), &1.name})
+  end
+
+  def list_admin_masks(character_id) do
+    member_mask_ids =
+      from(mm in MaskMembership, where: mm.character_id == ^character_id, select: mm.mask_id)
+
+    from(m in Mask,
+      where: m.kind != "personal",
+      where: m.id in subquery(member_mask_ids) or m.kind == "public"
     )
     |> Repo.all()
     |> Enum.sort_by(&{kind_rank(&1.kind), &1.name})
@@ -184,8 +224,10 @@ defmodule Ztripwire.Masks do
   end
 
   defp kind_rank("personal"), do: 0
-  defp kind_rank("corporation"), do: 1
-  defp kind_rank("alliance"), do: 2
-  defp kind_rank("demo"), do: 3
-  defp kind_rank(_), do: 4
+  defp kind_rank("public"), do: 1
+  defp kind_rank("corporation"), do: 2
+  defp kind_rank("alliance"), do: 3
+  defp kind_rank("custom"), do: 4
+  defp kind_rank("demo"), do: 5
+  defp kind_rank(_), do: 6
 end

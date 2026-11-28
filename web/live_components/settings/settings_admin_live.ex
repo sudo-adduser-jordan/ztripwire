@@ -6,6 +6,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
   attr :settings_tab, :string, default: "account"
   attr :character, :any, default: nil
   attr :masks, :list, default: []
+  attr :corporations, :list, default: []
   attr :mask_members, :map, default: nil
 
   def settings_admin_live(assigns) do
@@ -24,11 +25,8 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
         <p class="text-sm font-semibold">Mask administration</p>
         <p class="text-xs opacity-60">
-          Create corporate masks and manage membership. Demo admins are scoped to demo masks only.
+          Manage mask corporations and membership. Create new masks from the Account tab. Demo admins are scoped to demo masks only.
         </p>
-        <form phx-submit="create-corp-mask" class="flex flex-wrap items-center gap-2">
-          <button type="submit" class="btn btn-primary btn-sm">Create corporate mask</button>
-        </form>
         <div :for={mask <- @masks} class="settings-card border border-base-300">
           <div class="flex flex-wrap items-center gap-2">
             <p class="text-sm font-semibold">{mask.name} ({mask.kind})</p>
@@ -62,6 +60,32 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
               </button>
             </li>
           </ul>
+          <form
+            :if={mask.kind != "personal"}
+            id={"attach-corp-form-#{mask.id}"}
+            phx-submit="attach-mask-corporation"
+            class="mt-2 flex flex-wrap items-center gap-2"
+          >
+            <input type="hidden" name="mask_id" value={mask.id} />
+            <select name="corporation_id" class="select select-bordered select-xs w-48">
+              <option value="" selected={is_nil(mask.eve_owner_id)}>Members only</option>
+              <option
+                :if={mask.eve_owner_id && not Enum.any?(@corporations, &(&1.id == mask.eve_owner_id))}
+                value={mask.eve_owner_id}
+                selected
+              >
+                Corporation {mask.eve_owner_id}
+              </option>
+              <option
+                :for={corporation <- @corporations}
+                value={corporation.id}
+                selected={mask.eve_owner_id == corporation.id}
+              >
+                {corporation.name}
+              </option>
+            </select>
+            <button type="submit" class="btn btn-secondary btn-xs">Apply corporation</button>
+          </form>
           <form phx-submit="add-mask-member" class="mt-2 flex flex-wrap items-center gap-2">
             <input type="hidden" name="mask_id" value={mask.id} />
             <input

@@ -3830,6 +3830,159 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert render(view) =~ "Masks"
   end
 
+  test "admin creates a members-only mask from the account tab", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, admin} = Accounts.upsert_character(%{eve_id: character.eve_id, is_admin: true})
+
+    {:ok, view, _html} = live(login(conn, admin), ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+    render_click(view, "settings-tab", %{"tab" => "account"})
+
+    current_mask = view |> element("#topbar-mask") |> render()
+
+    view |> element("button[phx-click='toggle-new-mask']") |> render_click()
+
+    html =
+      view
+      |> element("#new-mask-form")
+      |> render_submit(%{"name" => "Members Ops", "corporation_id" => ""})
+
+    assert html =~ "Created Members Ops"
+    assert view |> element("#topbar-mask") |> render() == current_mask
+
+    mask = Enum.find(Masks.list_masks(), &(&1.name == "Members Ops"))
+    assert mask.kind == "custom"
+    assert Masks.member?(mask, admin)
+    assert has_element?(view, "#mask-card-#{mask.id}")
+  end
+
+  test "admin creates a corporation mask from the account tab", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, admin} = Accounts.upsert_character(%{eve_id: character.eve_id, is_admin: true})
+
+    {:ok, view, _html} = live(login(conn, admin), ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+    render_click(view, "settings-tab", %{"tab" => "account"})
+    view |> element("button[phx-click='toggle-new-mask']") |> render_click()
+
+    html =
+      view
+      |> element("#new-mask-form")
+      |> render_submit(%{"name" => "Corp Ops", "corporation_id" => "98500200"})
+
+    assert html =~ "Created Corp Ops"
+
+    mask = Enum.find(Masks.list_masks(), &(&1.name == "Corp Ops"))
+    assert mask.kind == "corporation"
+    assert mask.eve_owner_id == 98_500_200
+  end
+
+  test "admin attaches and clears a corporation from the admin tab", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, admin} = Accounts.upsert_character(%{eve_id: character.eve_id, is_admin: true})
+    {:ok, mask} = Masks.create_mask(%{name: "Scoped Ops", kind: "custom"})
+    {:ok, _} = Masks.add_membership(mask, admin)
+
+    {:ok, member} =
+      Accounts.upsert_character(%{
+        eve_id: 43_600,
+        name: "Corp Mate",
+        corporation_id: 98_500_210,
+        corporation_name: "Ops Corp"
+      })
+
+    {:ok, outsider} =
+      Accounts.upsert_character(%{
+        eve_id: 43_601,
+        name: "Other Pilot",
+        corporation_id: 98_500_211,
+        corporation_name: "Other Corp"
+      })
+
+    {:ok, view, _html} = live(login(conn, admin), ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+    render_click(view, "settings-tab", %{"tab" => "admin"})
+
+    html =
+      view
+      |> element("#attach-corp-form-#{mask.id}")
+      |> render_submit(%{"mask_id" => mask.id, "corporation_id" => "98500210"})
+
+    assert html =~ "Updated Scoped Ops"
+    assert Masks.get_mask(mask.id).kind == "corporation"
+    assert Masks.get_mask(mask.id).eve_owner_id == 98_500_210
+
+    member_ids = [member] |> Masks.list_masks_for_characters() |> Enum.map(& &1.id)
+    outsider_ids = [outsider] |> Masks.list_masks_for_characters() |> Enum.map(& &1.id)
+
+    assert mask.id in member_ids
+    refute mask.id in outsider_ids
+
+    view
+    |> element("#attach-corp-form-#{mask.id}")
+    |> render_submit(%{"mask_id" => mask.id, "corporation_id" => ""})
+
+    assert Masks.get_mask(mask.id).kind == "custom"
+    assert is_nil(Masks.get_mask(mask.id).eve_owner_id)
+  end
+
+  test "public masks reach every character and the admin can delete them", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, admin} = Accounts.upsert_character(%{eve_id: character.eve_id, is_admin: true})
+    {:ok, other} = Accounts.upsert_character(%{eve_id: 43_700, name: "Other Character"})
+    {:ok, public} = Masks.ensure_public_mask()
+
+    session =
+      Plug.Test.init_test_session(conn, %{
+        "current_user" => %{"id" => admin.eve_id, "name" => admin.name},
+        "character_ids" => [admin.eve_id, other.eve_id]
+      })
+
+    {:ok, view, _html} = live(session, ~p"/dashboard")
+
+    assert has_element?(
+             view,
+             ~s|button[phx-click="switch-mask"][phx-value-id="#{public.id}"]|
+           )
+
+    view |> element("#settings-button") |> render_click()
+    render_click(view, "settings-tab", %{"tab" => "account"})
+
+    assert has_element?(view, "#mask-card-#{public.id}")
+
+    render_click(view, "delete-mask", %{"id" => public.id})
+
+    assert Masks.get_mask(public.id) == nil
+    refute has_element?(view, "#mask-card-#{public.id}")
+  end
+
+  test "demo mode cannot create masks", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+    render_click(view, "settings-tab", %{"tab" => "account"})
+    view |> element("button[phx-click='toggle-new-mask']") |> render_click()
+
+    html =
+      view
+      |> element("#new-mask-form")
+      |> render_submit(%{"name" => "Nope", "corporation_id" => ""})
+
+    assert html =~ "Demo masks cannot be created"
+    refute Enum.any?(Masks.list_masks(), &(&1.name == "Nope"))
+  end
+
   test "topbar mask dropdown shows the selected mask name", %{conn: conn, character: character} do
     {:ok, character} =
       Accounts.update_character(character, %{
@@ -4200,7 +4353,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
       assert html =~ "Add character"
       assert html =~ "remove-character"
-      assert html =~ "create-corp-mask"
+      assert html =~ "toggle-new-mask"
       assert html =~ "delete-mask"
     after
       System.delete_env("EVESSO_CLIENT_ID")
@@ -4215,8 +4368,13 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     html = render_click(view, "settings-tab", %{"tab" => "account"})
 
     assert html =~ "remove-character"
-    refute html =~ "create-corp-mask"
+    refute html =~ "toggle-new-mask"
     refute html =~ "delete-mask"
+
+    html = render_click(view, "create-mask", %{"name" => "Sneaky Mask", "corporation_id" => ""})
+
+    assert html =~ "Admin access required"
+    refute Enum.any?(Masks.list_masks(), &(&1.name == "Sneaky Mask"))
   end
 
   test "account cards show every character's ship and location and switch on selection", %{

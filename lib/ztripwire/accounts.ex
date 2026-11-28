@@ -178,6 +178,16 @@ defmodule Ztripwire.Accounts do
     end
   end
 
+  def list_corporations do
+    Character
+    |> where([c], not is_nil(c.corporation_id))
+    |> select([c], {c.corporation_id, c.corporation_name})
+    |> Repo.all()
+    |> Enum.uniq_by(&elem(&1, 0))
+    |> Enum.map(fn {id, name} -> %{id: id, name: name || "Corporation #{id}"} end)
+    |> Enum.sort_by(& &1.name)
+  end
+
   def list_characters_for_mask(mask_id) do
     Repo.all(
       from(c in Character,

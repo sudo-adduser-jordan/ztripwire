@@ -234,6 +234,82 @@ defmodule Ztripwire.MasksTest do
     assert Enum.any?(Masks.list_masks(), &(&1.id == mask.id))
   end
 
+  test "ensure_public_mask/0 seeds one reusable Public mask" do
+    {:ok, mask} = Masks.ensure_public_mask()
+    assert mask.kind == "public"
+    assert mask.name == "Public"
+
+    assert {:ok, reused} = Masks.ensure_public_mask()
+    assert reused.id == mask.id
+  end
+
+  test "public masks reach every character while custom masks need a membership" do
+    {:ok, one} = Accounts.upsert_character(%{eve_id: 12, name: "Public One"})
+    {:ok, two} = Accounts.upsert_character(%{eve_id: 13, name: "Public Two"})
+    {:ok, public} = Masks.ensure_public_mask()
+    {:ok, custom} = Masks.create_mask(%{name: "Ops", kind: "custom"})
+    {:ok, _} = Masks.add_membership(custom, one)
+
+    one_ids = [one] |> Masks.list_masks_for_characters() |> Enum.map(& &1.id)
+    two_ids = [two] |> Masks.list_masks_for_characters() |> Enum.map(& &1.id)
+
+    assert public.id in one_ids
+    assert public.id in two_ids
+    assert custom.id in one_ids
+    refute custom.id in two_ids
+  end
+
+  test "set_mask_corporation/2 scopes a mask to a corporation and clears it back" do
+    {:ok, member} =
+      Accounts.upsert_character(%{
+        eve_id: 14,
+        name: "Corp Member",
+        corporation_id: 98_000_040
+      })
+
+    {:ok, outsider} =
+      Accounts.upsert_character(%{
+        eve_id: 15,
+        name: "Outsider",
+        corporation_id: 98_000_041
+      })
+
+    {:ok, mask} = Masks.create_mask(%{name: "Shared Ops", kind: "custom"})
+    {:ok, _} = Masks.add_membership(mask, outsider)
+
+    {:ok, scoped} = Masks.set_mask_corporation(mask, 98_000_040)
+    assert scoped.kind == "corporation"
+    assert scoped.eve_owner_id == 98_000_040
+    assert scoped.owner_type == "corporation"
+
+    member_ids = [member] |> Masks.list_masks_for_characters() |> Enum.map(& &1.id)
+    outsider_ids = [outsider] |> Masks.list_masks_for_characters() |> Enum.map(& &1.id)
+
+    assert mask.id in member_ids
+    assert mask.id in outsider_ids
+
+    {:ok, cleared} = Masks.set_mask_corporation(mask, nil)
+    assert cleared.kind == "custom"
+    assert is_nil(cleared.eve_owner_id)
+    assert is_nil(cleared.owner_type)
+  end
+
+  test "list_admin_masks/1 exposes member and public masks but not personal or foreign masks" do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 16, name: "Admin Sixteen"})
+    {:ok, personal} = Masks.ensure_personal_mask(character)
+    {:ok, public} = Masks.ensure_public_mask()
+    {:ok, member} = Masks.create_mask(%{name: "Member Mask", kind: "custom"})
+    {:ok, _} = Masks.add_membership(member, character)
+    {:ok, foreign} = Masks.create_mask(%{name: "Foreign Mask", kind: "custom"})
+
+    ids = character.id |> Masks.list_admin_masks() |> Enum.map(& &1.id)
+
+    refute personal.id in ids
+    assert public.id in ids
+    assert member.id in ids
+    refute foreign.id in ids
+  end
+
   defp signature_changeset(system, attrs) do
     Mapping.Signature.changeset(
       %Mapping.Signature{},

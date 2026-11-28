@@ -9,6 +9,9 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
   attr :settings_tab, :string, default: "account"
   attr :characters, :list, default: []
   attr :masks, :list, default: []
+  attr :corporations, :list, default: []
+  attr :new_mask_open, :boolean, default: false
+  attr :mask_errors, :list, default: []
   attr :character, :any, default: nil
   attr :mask, :any, default: nil
   attr :sso_configured?, :boolean, default: false
@@ -159,13 +162,43 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
               :if={admin?(@character)}
               type="button"
               class="btn btn-ghost btn-xs"
-              title="Create corporate mask"
-              phx-click="create-corp-mask"
+              title="New mask"
+              phx-click="toggle-new-mask"
             >
               Add
             </button>
           </div>
         </div>
+        <form
+          :if={admin?(@character) and @new_mask_open}
+          id="new-mask-form"
+          phx-submit="create-mask"
+          class="settings-card flex flex-col gap-2 border border-base-300"
+        >
+          <p class="text-sm font-semibold">New mask</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <input
+              name="name"
+              type="text"
+              placeholder="Mask name"
+              required
+              class="input input-bordered input-sm w-48"
+            />
+            <select name="corporation_id" class="select select-bordered select-sm w-56">
+              <option value="">Members only</option>
+              <option :for={corporation <- @corporations} value={corporation.id}>
+                {corporation.name}
+              </option>
+            </select>
+            <button type="submit" class="btn btn-primary btn-sm">Create</button>
+            <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel-new-mask">
+              Cancel
+            </button>
+          </div>
+          <p :if={@mask_errors != []} class="text-xs text-error">
+            {Enum.join(@mask_errors, ", ")}
+          </p>
+        </form>
         <div
           id="mask-cards"
           phx-hook="CardGrid"
@@ -278,6 +311,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
   defp corporation(_), do: "Unknown corporation"
 
   defp mask_badge("personal"), do: "badge-info"
+  defp mask_badge("public"), do: "badge-primary"
   defp mask_badge("demo"), do: "badge-warning"
   defp mask_badge("corporation"), do: "badge-success"
   defp mask_badge("alliance"), do: "badge-accent"

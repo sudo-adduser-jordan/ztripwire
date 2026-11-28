@@ -46,6 +46,7 @@ config :swoosh, :api_client, false
 config :ztripwire, :topbar_esi, false
 config :ztripwire, :pollers_enabled, false
 config :ztripwire, :sde_enabled, false
+config :ztripwire, :seed_public_mask, false
 config :ztripwire, Ztripwire.Log, sample_rate: 0.0
 config :logger, level: :warning
 config :phoenix, :plug_init_mode, :runtime

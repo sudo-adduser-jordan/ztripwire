@@ -183,7 +183,9 @@ defmodule ZtripwireWeb.DashboardLive do
   defp target_mask_id(%{"mask_id" => id}), do: id
   defp target_mask_id(_target), do: nil
 
-  defp shared_mask?(%{kind: kind}) when kind in ["corporation", "alliance"], do: true
+  defp shared_mask?(%{kind: kind}) when kind in ["corporation", "alliance", "custom", "public"],
+    do: true
+
   defp shared_mask?(_mask), do: false
 
   defp session_character?(characters, eve_id) do
@@ -243,6 +245,9 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:mask, mask)
     |> assign(:masks, [mask])
     |> assign(:admin_masks, [mask])
+    |> assign(:corporations, [])
+    |> assign(:new_mask_open, false)
+    |> assign(:mask_errors, [])
     |> assign(:map, map)
     |> assign(:maps, Demo.list_maps_for_mask(state, mask.id))
     |> assign_topbar_defaults()
@@ -1285,13 +1290,55 @@ defmodule ZtripwireWeb.DashboardLive do
 
   def handle_event("map-background", _params, socket), do: {:noreply, socket}
 
-  def handle_event("create-corp-mask", _params, socket) do
+  def handle_event("toggle-new-mask", _params, socket) do
+    {:noreply, update(socket, :new_mask_open, &(!&1))}
+  end
+
+  def handle_event("cancel-new-mask", _params, socket) do
+    {:noreply, socket |> assign(:new_mask_open, false) |> assign(:mask_errors, [])}
+  end
+
+  def handle_event("create-mask", _params, %{assigns: %{demo?: true}} = socket) do
+    {:noreply, put_flash(socket, :error, "Demo masks cannot be created")}
+  end
+
+  def handle_event("create-mask", params, socket) do
     with true <- admin?(socket),
-         {:ok, mask} <- scoped_create_corp_mask(socket) do
+         {:ok, mask} <- create_mask(socket, params) do
       {:noreply,
        socket
        |> assign_masks()
+       |> assign(:new_mask_open, false)
+       |> assign(:mask_errors, [])
        |> put_flash(:info, "Created #{mask.name}")}
+    else
+      false ->
+        {:noreply, put_flash(socket, :error, "Admin access required")}
+
+      {:error, changeset} ->
+        {:noreply,
+         socket
+         |> assign(:new_mask_open, true)
+         |> assign(:mask_errors, changeset_errors(changeset))
+         |> flash_changeset_errors(changeset)}
+    end
+  end
+
+  def handle_event("attach-mask-corporation", _params, %{assigns: %{demo?: true}} = socket) do
+    {:noreply, put_flash(socket, :error, "Demo masks are scoped to demo masks")}
+  end
+
+  def handle_event("attach-mask-corporation", params, socket) do
+    with true <- admin?(socket),
+         {:ok, mask} <- scoped_admin_mask(socket, params["mask_id"]),
+         {:ok, mask} <-
+           Masks.set_mask_corporation(mask, parse_corporation_id(params["corporation_id"])),
+         {:ok, _} <- Masks.add_membership(mask, socket.assigns.character) do
+      {:noreply,
+       socket
+       |> assign_masks()
+       |> ensure_active_mask_visible()
+       |> put_flash(:info, "Updated #{mask.name}")}
     else
       false ->
         {:noreply, put_flash(socket, :error, "Admin access required")}
@@ -1299,8 +1346,11 @@ defmodule ZtripwireWeb.DashboardLive do
       {:error, :forbidden} ->
         {:noreply, put_flash(socket, :error, "Demo admins are scoped to demo masks")}
 
-      {:error, :no_corporation} ->
-        {:noreply, put_flash(socket, :error, "No corporation on file")}
+      {:error, :personal} ->
+        {:noreply, put_flash(socket, :error, "The personal mask cannot be administered")}
+
+      {:error, :not_found} ->
+        {:noreply, put_flash(socket, :error, "Mask not found")}
 
       {:error, changeset} ->
         {:noreply, flash_changeset_errors(socket, changeset)}
@@ -1897,9 +1947,7 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp admin_masks_for(character) do
-    character.id
-    |> Masks.list_masks_for_character()
-    |> Enum.reject(&(&1.kind == "personal"))
+    Masks.list_admin_masks(character.id)
   end
 
   defp mask_options(socket) do
@@ -1912,6 +1960,29 @@ defmodule ZtripwireWeb.DashboardLive do
     socket
     |> assign(:masks, mask_options(socket))
     |> assign(:admin_masks, masks_for_admin(socket))
+    |> assign(:corporations, corporation_options(socket))
+  end
+
+  defp corporation_options(%{assigns: %{demo?: true}}), do: []
+  defp corporation_options(_socket), do: Accounts.list_corporations()
+
+  defp ensure_active_mask_visible(socket) do
+    if Enum.any?(socket.assigns.masks, &(&1.id == socket.assigns.mask.id)) do
+      socket
+    else
+      case List.first(socket.assigns.masks) do
+        nil ->
+          socket
+
+        next ->
+          {map, socket} = replacement_map(socket, next)
+
+          socket
+          |> assign(:mask, next)
+          |> assign(:maps, Data.list_maps_for_mask(data(socket), next.id))
+          |> assign_active_map(map)
+      end
+    end
   end
 
   defp assign_admin_masks(socket) do
@@ -1972,11 +2043,34 @@ defmodule ZtripwireWeb.DashboardLive do
   defp scoped_member?(_socket, %{kind: "personal"}, _member), do: false
   defp scoped_member?(_socket, _mask, member), do: not is_nil(member)
 
-  defp scoped_create_corp_mask(socket) do
-    if demo?(socket) do
-      {:error, :forbidden}
-    else
-      Masks.ensure_corporation_mask(socket.assigns.character)
+  defp create_mask(socket, params) do
+    attrs =
+      %{
+        name: params |> Map.get("name", "") |> to_string() |> String.trim(),
+        owner_character_id: socket.assigns.character.id
+      }
+      |> with_corporation(parse_corporation_id(params["corporation_id"]))
+
+    with {:ok, mask} <- Masks.create_mask(attrs),
+         {:ok, _} <- Masks.add_membership(mask, socket.assigns.character) do
+      {:ok, mask}
+    end
+  end
+
+  defp with_corporation(attrs, nil), do: Map.put(attrs, :kind, "custom")
+
+  defp with_corporation(attrs, corporation_id) do
+    Map.merge(attrs, %{
+      kind: "corporation",
+      eve_owner_id: corporation_id,
+      owner_type: "corporation"
+    })
+  end
+
+  defp parse_corporation_id(value) do
+    case Integer.parse(to_string(value || "")) do
+      {id, ""} -> id
+      _ -> nil
     end
   end
 
@@ -2150,6 +2244,9 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:mask, mask)
     |> assign(:masks, masks)
     |> assign(:admin_masks, admin_masks)
+    |> assign(:corporations, Accounts.list_corporations())
+    |> assign(:new_mask_open, false)
+    |> assign(:mask_errors, [])
     |> assign(:map, map)
     |> assign(:maps, Data.list_maps_for_mask(data(socket), mask.id))
     |> assign_topbar_defaults()
@@ -2327,6 +2424,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:mask, mask)
     |> assign(:masks, Masks.list_masks_for_characters(socket.assigns.characters))
     |> assign(:admin_masks, admin_masks_for(character))
+    |> assign(:corporations, Accounts.list_corporations())
     |> assign(:map, map)
     |> assign(:maps, Data.list_maps_for_mask(data(socket), mask.id))
     |> assign_layouts()
