@@ -15,6 +15,13 @@
       "skillPath": "elixir/SKILL.md",
       "computedHash": "557f244d0246964191eed73730eda2660f5388967c259f083bc377f557ff518d"
     },
+    "logging-best-practices": {
+      "source": "boristane/agent-skills",
+      "commit": "8aa14dd16a1340a6049e6d7cd58e2ed52333a550",
+      "sourceType": "github",
+      "skillPath": "skills/logging-best-practices/SKILL.md",
+      "computedHash": "cca34d2c8b75cd9d9a2f3b4e704130e68c046a263325108a0b2740b328a39480"
+    },
     "security-best-practices": {
       "source": "openai/skills",
       "commit": "49f948faa9258a0c61caceaf225e179651397431",

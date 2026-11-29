@@ -28,6 +28,11 @@ end
 esi_user_agent = System.get_env("ZTRIPWIRE_USER_AGENT")
 esi_compatibility_date = System.get_env("ZTRIPWIRE_ESI_COMPATIBILITY_DATE")
 
+if connect_src = System.get_env("ZTRIPWIRE_CSP_CONNECT_SRC") do
+  config :ztripwire,
+    csp_connect_src: String.split(connect_src, ~r/[\s,]+/, trim: true)
+end
+
 if esi_user_agent do
   config :ztripwire, Ztripwire.ESI, user_agent: esi_user_agent
 end

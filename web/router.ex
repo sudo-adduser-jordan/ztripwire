@@ -32,14 +32,14 @@ defmodule ZtripwireWeb.Router do
         "default-src 'self'",
         "base-uri 'self'",
         "object-src 'none'",
-        "frame-ancestors 'self'",
+        "frame-ancestors 'none'",
         "form-action 'self'",
         "script-src 'self' 'nonce-#{nonce}'",
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: https://images.evetech.net",
         "font-src 'self'",
         "media-src 'self'",
-        "connect-src 'self' ws: wss:"
+        "connect-src #{connect_src(conn)}"
       ]
       |> Enum.join("; ")
 
@@ -47,8 +47,27 @@ defmodule ZtripwireWeb.Router do
     |> assign(:csp_nonce, nonce)
     |> put_secure_browser_headers(%{
       "content-security-policy" => csp,
+      "cross-origin-opener-policy" => "same-origin",
       "permissions-policy" => "camera=(), microphone=(), geolocation=()"
     })
+  end
+
+  defp connect_src(conn) do
+    [socket_origin(conn), "'self'" | configured_connect_srcs()]
+    |> Enum.uniq()
+    |> Enum.join(" ")
+  end
+
+  defp socket_origin(conn) do
+    scheme = if conn.scheme == :https, do: "wss", else: "ws"
+    host = if String.contains?(conn.host, ":"), do: "[#{conn.host}]", else: conn.host
+    "#{scheme}://#{host}:#{conn.port}"
+  end
+
+  defp configured_connect_srcs do
+    :ztripwire
+    |> Application.get_env(:csp_connect_src, [])
+    |> List.wrap()
   end
 
   pipeline :api do

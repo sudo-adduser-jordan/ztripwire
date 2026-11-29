@@ -98,7 +98,12 @@ defmodule ZtripwireWeb.PageControllerTest do
     [csp] = get_resp_header(conn, "content-security-policy")
     assert [_full, nonce] = Regex.run(~r/'nonce-([^']+)'/, csp)
     assert csp =~ "object-src 'none'"
-    assert csp =~ "frame-ancestors 'self'"
+    assert csp =~ "frame-ancestors 'none'"
+    assert csp =~ "connect-src ws://www.example.com:80 'self'"
+    refute csp =~ "ws: wss:"
+    refute csp =~ "unsafe-eval"
+
+    assert get_resp_header(conn, "cross-origin-opener-policy") == ["same-origin"]
 
     assert get_resp_header(conn, "permissions-policy") == [
              "camera=(), microphone=(), geolocation=()"
@@ -106,6 +111,16 @@ defmodule ZtripwireWeb.PageControllerTest do
 
     html = html_response(conn, 200)
     assert html =~ ~s|nonce="#{nonce}"|
+  end
+
+  test "rejects oversized request bodies", %{conn: conn} do
+    body = String.duplicate("a", 1_000_001)
+
+    assert_raise Plug.Parsers.RequestTooLargeError, fn ->
+      conn
+      |> put_req_header("content-type", "application/x-www-form-urlencoded")
+      |> post("/", body)
+    end
   end
 
   defp with_env(vars, fun) do
