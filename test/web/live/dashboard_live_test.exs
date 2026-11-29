@@ -3106,7 +3106,34 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     render_patch(view, "/" <> hole.name)
 
     refute has_element?(view, "#system-chart")
+    refute has_element?(view, "#system-feed-toggle")
     assert render(view) =~ "Recent kills"
+  end
+
+  test "the feed toggle swaps the graph for the kill stream", %{
+    conn: conn,
+    character: character
+  } do
+    setup_with_system(%{character: character}, "Jita")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    assert has_element?(view, "#system-chart")
+    assert has_element?(view, "#system-feed-toggle", "Feed")
+
+    html = view |> element("#system-feed-toggle") |> render_click()
+
+    assert html =~ "Recent kills"
+    refute has_element?(view, "#system-chart")
+    assert has_element?(view, "#system-feed-toggle", "Graph")
+    assert Settings.get(character).chart_view == "feed"
+
+    view |> element("#system-feed-toggle") |> render_click()
+
+    assert has_element?(view, "#system-chart")
+    assert has_element?(view, "#system-feed-toggle", "Feed")
+    refute render(view) =~ "Recent kills"
+    assert Settings.get(character).chart_view == "graph"
   end
 
   test "refresh-thera falls back to the Thera node when EVE-Scout is unavailable", %{
@@ -3729,6 +3756,81 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     refute Enum.any?(Masks.list_mask_corporations(mask.id), &(&1.corporation_id == 123_202))
   end
 
+  test "admin hides corporation members from the character list", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, admin} =
+      Accounts.upsert_character(%{
+        eve_id: character.eve_id,
+        is_admin: true,
+        corporation_id: 123_001,
+        corporation_name: "Test Corp"
+      })
+
+    {:ok, mate} =
+      Accounts.upsert_character(%{
+        eve_id: 123_203,
+        name: "Corp Mate",
+        corporation_id: 123_001,
+        corporation_name: "Test Corp"
+      })
+
+    {:ok, outsider} = Accounts.upsert_character(%{eve_id: 123_204, name: "Outside Pilot"})
+    {:ok, mask} = Masks.ensure_corporation_mask(admin)
+    {:ok, _} = Masks.add_membership(mask, mate)
+    {:ok, _} = Masks.add_membership(mask, outsider)
+
+    {:ok, view, _html} = live(login(conn, admin), ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+    render_click(view, "settings-tab", %{"tab" => "admin"})
+
+    card = view |> element("#admin-mask-#{mask.id}") |> render()
+
+    refute card =~ "Corp Mate"
+    assert card =~ "Outside Pilot"
+  end
+
+  test "admin tab hides membership fields on the public mask", %{conn: conn, character: character} do
+    {:ok, admin} =
+      Accounts.upsert_character(%{
+        eve_id: character.eve_id,
+        is_admin: true,
+        corporation_id: 123_001,
+        corporation_name: "Test Corp"
+      })
+
+    {:ok, public} = Masks.ensure_public_mask()
+    {:ok, corporation} = Masks.ensure_corporation_mask(admin)
+
+    {:ok, view, _html} = live(login(conn, admin), ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+    render_click(view, "settings-tab", %{"tab" => "admin"})
+
+    refute has_element?(view, ~s|#admin-mask-#{public.id} form[phx-submit="add-mask-member"]|)
+
+    refute has_element?(
+             view,
+             ~s|#admin-mask-#{public.id} form[phx-submit="add-mask-corporation"]|
+           )
+
+    public_card = view |> element("#admin-mask-#{public.id}") |> render()
+    refute public_card =~ "Characters"
+    refute public_card =~ "Corporations"
+
+    assert has_element?(
+             view,
+             ~s|#admin-mask-#{corporation.id} form[phx-submit="add-mask-member"]|
+           )
+
+    assert has_element?(
+             view,
+             ~s|#admin-mask-#{corporation.id} form[phx-submit="add-mask-corporation"]|
+           )
+  end
+
   test "demo admin manages mask members in memory", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/dashboard")
 
@@ -3740,20 +3842,20 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     html =
       view
-      |> element(~s|#admin-mask-3 form[phx-submit="add-mask-member"]|)
-      |> render_submit(%{"mask_id" => "3", "eve_id" => "555002", "name" => "Sneaky"})
+      |> element(~s|#admin-mask-4 form[phx-submit="add-mask-member"]|)
+      |> render_submit(%{"mask_id" => "4", "eve_id" => "555002", "name" => "Sneaky"})
 
-    assert html =~ "Added Sneaky to Public"
+    assert html =~ "Added Sneaky to Demo Corporation"
     assert html =~ "Sneaky"
     assert Accounts.get_character_by_eve_id(555_002) == nil
 
     html =
       render_click(view, "remove-mask-member", %{
-        "mask_id" => "3",
+        "mask_id" => "4",
         "character_id" => "555002"
       })
 
-    assert html =~ "Removed Sneaky from Public"
+    assert html =~ "Removed Sneaky from Demo Corporation"
     refute html =~ "Sneaky (555002)"
   end
 
@@ -4608,7 +4710,10 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     personal = Enum.find(Masks.list_masks_for_character(character.id), &(&1.kind == "personal"))
 
     corporation =
-      Enum.find(Masks.list_masks_for_character(character.id), &(&1.kind == "corporation"))
+      Enum.find(
+        Masks.list_masks_for_characters([character]),
+        &(&1.kind == "corporation")
+      )
 
     assert view |> element("#topbar-mask") |> render() =~ personal.name
 
@@ -4634,7 +4739,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
-    refute Enum.any?(Masks.list_masks_for_character(character.id), &(&1.id == other_mask.id))
+    refute Enum.any?(Masks.list_masks_for_characters([character]), &(&1.id == other_mask.id))
 
     refute has_element?(
              view,

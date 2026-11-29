@@ -4,6 +4,7 @@ defmodule Ztripwire.Settings.UserSettings do
 
   @layouts ~w(top bottom left right)
   @chart_ranges ~w(24h 48h week)
+  @chart_views ~w(graph feed)
   @node_roundness ~w(square rounded oval)
 
   schema "user_settings" do
@@ -27,6 +28,7 @@ defmodule Ztripwire.Settings.UserSettings do
     field :include_thera, :boolean, default: false
     field :show_all, :boolean, default: false
     field :chart_range, :string, default: "24h"
+    field :chart_view, :string, default: "graph"
     field :chart_hidden, {:array, :string}, default: []
     field :favorite_systems, {:array, :integer}
     field :active_layout, :string
@@ -58,6 +60,7 @@ defmodule Ztripwire.Settings.UserSettings do
       :include_thera,
       :show_all,
       :chart_range,
+      :chart_view,
       :chart_hidden,
       :favorite_systems,
       :active_layout,
@@ -65,6 +68,7 @@ defmodule Ztripwire.Settings.UserSettings do
     ])
     |> validate_inclusion(:map_layout, @layouts)
     |> validate_inclusion(:chart_range, @chart_ranges)
+    |> validate_inclusion(:chart_view, @chart_views)
     |> validate_inclusion(:node_roundness, @node_roundness)
     |> validate_number(:line_weight, greater_than_or_equal_to: 1, less_than_or_equal_to: 5)
     |> validate_number(:node_spacing, greater_than_or_equal_to: 50, less_than_or_equal_to: 200)

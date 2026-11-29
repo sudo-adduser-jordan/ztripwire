@@ -74,33 +74,33 @@ flowchart LR
 ```mermaid
 %%{init: {"theme": "base", "flowchart": {"curve": "basis", "nodeSpacing": 60, "rankSpacing": 100, "wrappingWidth": 200}, "themeVariables": {"fontFamily": "sans-serif", "lineColor": "#1e1e1e", "primaryTextColor": "#1e1e1e"}}}%%
 flowchart TD
-  presentation["<b>Presentation</b><br/>39 files"]:::blue
+  presentation["<b>Presentation</b><br/>38 files"]:::blue
   tooling["<b>Tooling</b><br/>4 files"]:::gray
   data_access["<b>Data Access</b><br/>1 file"]:::rose
   demo["<b>Demo</b><br/>3 files"]:::violet
   background["<b>Background</b><br/>4 files"]:::orange
-  contexts["<b>Contexts</b><br/>21 files"]:::cyan
-  persistence["<b>Persistence</b><br/>25 files"]:::yellow
+  contexts["<b>Contexts</b><br/>22 files"]:::cyan
+  persistence["<b>Persistence</b><br/>26 files"]:::yellow
   integrations["<b>Integrations</b><br/>9 files"]:::green
   presentation -->|2| data_access
   presentation -->|2| demo
   presentation -->|1| background
-  presentation -->|39| contexts
+  presentation -->|41| contexts
   presentation -->|1| persistence
   presentation -->|8| integrations
   tooling -->|2| contexts
   data_access -->|2| demo
-  data_access -->|5| contexts
-  demo -->|7| contexts
-  demo -->|15| persistence
+  data_access -->|6| contexts
+  demo -->|8| contexts
+  demo -->|21| persistence
   background -.->|2| presentation
   background -->|10| contexts
   background -->|4| persistence
   background -->|7| integrations
   contexts -.->|1| demo
   contexts -.->|2| background
-  contexts -->|45| persistence
-  contexts -->|5| integrations
+  contexts -->|46| persistence
+  contexts -->|7| integrations
   persistence -.->|2| contexts
   persistence -->|1| integrations
   integrations -.->|5| contexts
@@ -116,13 +116,13 @@ flowchart TD
 
 | Layer | Files | Paths |
 |---|---|---|
-| Presentation | 39 | `web/` |
+| Presentation | 38 | `web/` |
 | Tooling | 4 | `lib/mix/` |
 | Data Access | 1 | `lib/ztripwire/data.ex` |
 | Demo | 3 | `lib/ztripwire/demo.ex`, `lib/ztripwire/demo/` |
 | Background | 4 | `lib/application.ex`, `lib/ztripwire/sync_server.ex`, `lib/ztripwire/tracking/poller.ex`, `lib/ztripwire/tracking/poller_supervisor.ex` |
-| Contexts | 21 | `lib/` |
-| Persistence | 25 | `lib/repo.ex`, `lib/ztripwire/ecto_types/` |
+| Contexts | 22 | `lib/` |
+| Persistence | 26 | `lib/repo.ex`, `lib/ztripwire/ecto_types/` |
 | Integrations | 9 | `lib/mailer.ex`, `lib/ztripwire/esi.ex`, `lib/ztripwire/esi/`, `lib/ztripwire/sso.ex`, `lib/ztripwire/systems/catalog.ex`, `lib/ztripwire/systems/gates.ex`, `lib/ztripwire/vault.ex`, `lib/ztripwire/zkill.ex` |
 
 ## External services

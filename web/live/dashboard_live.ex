@@ -22,6 +22,7 @@ defmodule ZtripwireWeb.DashboardLive do
   @topbar_refresh_ms 60_000
   @chart_refresh_ms 60_000
   @chart_ranges ~w(24h 48h week)
+  @chart_views ~w(graph feed)
   @settings_tabs ~w(account map widgets layouts themes admin)
   @max_paste_bytes 200_000
   @widgets %{
@@ -638,7 +639,7 @@ defmodule ZtripwireWeb.DashboardLive do
     schedule_chart_refresh()
 
     if connected?(socket) && socket.assigns[:chart_system] do
-      {:noreply, schedule_chart_reload(socket)}
+      {:noreply, reload_chart_view(socket, chart_view(socket))}
     else
       {:noreply, socket}
     end
@@ -1238,6 +1239,18 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_event("chart-range", _params, socket), do: {:noreply, socket}
+
+  def handle_event("chart-view", %{"view" => view}, socket) when view in @chart_views do
+    socket =
+      socket
+      |> put_setting(:chart_view, view)
+      |> reset_chart_data(view)
+      |> reload_chart_view(view)
+
+    {:noreply, socket}
+  end
+
+  def handle_event("chart-view", _params, socket), do: {:noreply, socket}
 
   def handle_event("chart-toggle-series", %{"series" => series}, socket)
       when series in ~w(jumps ship_kills pod_kills npc_kills) do
@@ -2480,17 +2493,8 @@ defmodule ZtripwireWeb.DashboardLive do
     _ = Masks.add_membership(mask, character)
 
     Enum.each(Enum.uniq_by([character | characters], & &1.id), fn entry ->
-      _ =
-        case Masks.ensure_corporation_mask(entry) do
-          {:ok, corporation_mask} -> Masks.add_membership(corporation_mask, entry)
-          _ -> :ok
-        end
-
-      _ =
-        case Masks.ensure_alliance_mask(entry) do
-          {:ok, alliance_mask} -> Masks.add_membership(alliance_mask, entry)
-          _ -> :ok
-        end
+      _ = Masks.ensure_corporation_mask(entry)
+      _ = Masks.ensure_alliance_mask(entry)
     end)
 
     mask
@@ -4026,6 +4030,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:occupants, [])
     |> assign(:system_info, nil)
     |> assign(:chart_range, "24h")
+    |> assign(:chart_view, "graph")
     |> assign(:chart_hidden, MapSet.new())
     |> assign(:chart_data, %{labels: [], jumps: [], ship_kills: [], pod_kills: [], npc_kills: []})
     |> assign(:kill_stream, [])
@@ -4239,6 +4244,7 @@ defmodule ZtripwireWeb.DashboardLive do
       pid = self()
       solar_system_id = system.solar_system_id
       range = socket.assigns[:chart_range] || "24h"
+      view = chart_view(socket)
 
       sde_info =
         if socket.assigns[:demo?] == true do
@@ -4257,12 +4263,14 @@ defmodule ZtripwireWeb.DashboardLive do
 
       demo? = Map.get(socket.assigns, :demo?, false)
 
-      Task.start(fn ->
-        data = if demo?, do: empty_chart_data(range), else: chart_data_for(system, range)
-        send(pid, {:chart_data_loaded, solar_system_id, range, data})
-      end)
+      if view == "graph" do
+        Task.start(fn ->
+          data = if demo?, do: empty_chart_data(range), else: chart_data_for(system, range)
+          send(pid, {:chart_data_loaded, solar_system_id, range, data})
+        end)
+      end
 
-      if not demo? and not Ztripwire.Systems.esi_resolvable?(system) do
+      if not demo? and (view == "feed" or not Ztripwire.Systems.esi_resolvable?(system)) do
         Task.start(fn ->
           send(
             pid,
@@ -4292,6 +4300,33 @@ defmodule ZtripwireWeb.DashboardLive do
 
     socket
   end
+
+  defp schedule_kill_reload(socket) do
+    if connected?(socket) and not demo?(socket) and socket.assigns[:chart_system] do
+      pid = self()
+      solar_system_id = socket.assigns.chart_system.solar_system_id
+
+      Task.start(fn ->
+        send(
+          pid,
+          {:kill_stream_loaded, solar_system_id, Ztripwire.ZKill.recent_kills(solar_system_id)}
+        )
+      end)
+    end
+
+    socket
+  end
+
+  defp reload_chart_view(socket, "feed"), do: schedule_kill_reload(socket)
+  defp reload_chart_view(socket, _view), do: schedule_chart_reload(socket)
+
+  defp reset_chart_data(socket, "graph") do
+    assign(socket, :chart_data, empty_chart_data(socket.assigns[:chart_range] || "24h"))
+  end
+
+  defp reset_chart_data(socket, _view), do: socket
+
+  defp chart_view(socket), do: socket.assigns[:chart_view] || "graph"
 
   defp info_to_assign({:ok, info}), do: info
   defp info_to_assign({:error, :wormhole}), do: %{wormhole: true}

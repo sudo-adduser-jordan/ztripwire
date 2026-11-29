@@ -33,6 +33,7 @@ defmodule Ztripwire.SettingsTest do
     refute settings.include_thera
     refute settings.show_all
     assert settings.chart_range == "24h"
+    assert settings.chart_view == "graph"
     assert settings.chart_hidden == []
     assert settings.favorite_systems == nil
   end
@@ -99,6 +100,11 @@ defmodule Ztripwire.SettingsTest do
     assert Enum.sort(Settings.get(character).chart_hidden) == ["jumps", "npc_kills"]
   end
 
+  test "update/2 accepts the feed chart view", %{character: character} do
+    assert {:ok, _} = Settings.update(character, %{chart_view: "feed"})
+    assert Settings.get(character).chart_view == "feed"
+  end
+
   test "update/2 stores favorite_systems MapSets as lists", %{character: character} do
     assert {:ok, _} =
              Settings.update(character, %{favorite_systems: MapSet.new([31_000_001, 30_000_142])})
@@ -111,6 +117,7 @@ defmodule Ztripwire.SettingsTest do
 
     assert assigns.map_layout == "top"
     assert assigns.chart_range == "24h"
+    assert assigns.chart_view == "graph"
     assert assigns.chart_hidden == MapSet.new()
     refute Map.has_key?(assigns, :id)
     refute Map.has_key?(assigns, :character_id)
@@ -138,6 +145,7 @@ defmodule Ztripwire.SettingsTest do
     assert {:error, _} = Settings.update(character, %{node_spacing: 500})
     assert {:error, _} = Settings.update(character, %{node_roundness: "pill"})
     assert {:error, _} = Settings.update(character, %{chart_range: "year"})
+    assert {:error, _} = Settings.update(character, %{chart_view: "both"})
 
     settings = Settings.get(character)
     assert settings.map_layout == "top"

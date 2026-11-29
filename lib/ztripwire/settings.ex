@@ -37,6 +37,7 @@ defmodule Ztripwire.Settings do
     :include_thera,
     :show_all,
     :chart_range,
+    :chart_view,
     :favorite_systems,
     :active_layout
   ]

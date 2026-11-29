@@ -46,89 +46,94 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
               Delete mask
             </button>
           </div>
-          <p class="mt-2 text-[11px] font-medium uppercase opacity-60">Characters</p>
-          <ul class="mt-1 space-y-1">
-            <li
-              :for={member <- members(@mask_members, mask)}
-              class="flex items-center gap-2 text-sm"
-            >
-              <span>{member.name} ({member.eve_id})</span>
-              <button
-                type="button"
-                class="btn btn-ghost btn-xs ml-auto"
-                phx-click="remove-mask-member"
-                phx-value-mask-id={mask.id}
-                phx-value-character-id={member.id}
-                data-confirm="Remove this member?"
+          <div :if={mask.kind != "public"} class="mt-2">
+            <p class="text-[11px] font-medium uppercase opacity-60">Characters</p>
+            <ul class="mt-1 space-y-1">
+              <li
+                :for={member <- members(@mask_members, @mask_corporations, mask)}
+                class="flex items-center gap-2 text-sm"
               >
-                Remove
-              </button>
-            </li>
-            <li :if={members(@mask_members, mask) == []} class="text-xs opacity-60">
-              No characters yet.
-            </li>
-          </ul>
-          <form phx-submit="add-mask-member" class="mt-2 flex flex-wrap items-center gap-2">
-            <input type="hidden" name="mask_id" value={mask.id} />
-            <input
-              name="eve_id"
-              type="number"
-              placeholder="EVE ID"
-              required
-              class="input input-bordered input-sm w-32"
-            />
-            <input
-              name="name"
-              type="text"
-              placeholder="Character name"
-              required
-              class="input input-bordered input-sm w-40"
-            />
-            <button type="submit" class="btn btn-secondary btn-sm">Add member</button>
-          </form>
-          <p class="mt-2 text-[11px] font-medium uppercase opacity-60">Corporations</p>
-          <ul class="mt-1 space-y-1">
-            <li
-              :for={corporation <- corporations(@mask_corporations, mask)}
-              class="flex items-center gap-2 text-sm"
-            >
-              <span>{corporation.name} ({corporation.corporation_id})</span>
-              <button
-                type="button"
-                class="btn btn-ghost btn-xs ml-auto"
-                phx-click="remove-mask-corporation"
-                phx-value-mask-id={mask.id}
-                phx-value-corporation-id={corporation.corporation_id}
-                data-confirm="Remove this corporation?"
+                <span>{member.name} ({member.eve_id})</span>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs ml-auto"
+                  phx-click="remove-mask-member"
+                  phx-value-mask-id={mask.id}
+                  phx-value-character-id={member.id}
+                  data-confirm="Remove this member?"
+                >
+                  Remove
+                </button>
+              </li>
+              <li
+                :if={members(@mask_members, @mask_corporations, mask) == []}
+                class="text-xs opacity-60"
               >
-                Remove
-              </button>
-            </li>
-            <li :if={corporations(@mask_corporations, mask) == []} class="text-xs opacity-60">
-              No corporations yet.
-            </li>
-          </ul>
-          <form
-            phx-submit="add-mask-corporation"
-            class="mt-2 flex flex-wrap items-center gap-2"
-          >
-            <input type="hidden" name="mask_id" value={mask.id} />
-            <input
-              name="corporation_id"
-              type="number"
-              placeholder="Corporation ID"
-              required
-              class="input input-bordered input-sm w-32"
-            />
-            <input
-              name="name"
-              type="text"
-              placeholder="Corporation name"
-              required
-              class="input input-bordered input-sm w-40"
-            />
-            <button type="submit" class="btn btn-secondary btn-sm">Add corporation</button>
-          </form>
+                No characters yet.
+              </li>
+            </ul>
+            <form phx-submit="add-mask-member" class="mt-2 flex flex-wrap items-center gap-2">
+              <input type="hidden" name="mask_id" value={mask.id} />
+              <input
+                name="eve_id"
+                type="number"
+                placeholder="EVE ID"
+                required
+                class="input input-bordered input-sm w-32"
+              />
+              <input
+                name="name"
+                type="text"
+                placeholder="Character name"
+                required
+                class="input input-bordered input-sm w-40"
+              />
+              <button type="submit" class="btn btn-secondary btn-sm">Add member</button>
+            </form>
+            <p class="mt-2 text-[11px] font-medium uppercase opacity-60">Corporations</p>
+            <ul class="mt-1 space-y-1">
+              <li
+                :for={corporation <- corporations(@mask_corporations, mask)}
+                class="flex items-center gap-2 text-sm"
+              >
+                <span>{corporation.name} ({corporation.corporation_id})</span>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs ml-auto"
+                  phx-click="remove-mask-corporation"
+                  phx-value-mask-id={mask.id}
+                  phx-value-corporation-id={corporation.corporation_id}
+                  data-confirm="Remove this corporation?"
+                >
+                  Remove
+                </button>
+              </li>
+              <li :if={corporations(@mask_corporations, mask) == []} class="text-xs opacity-60">
+                No corporations yet.
+              </li>
+            </ul>
+            <form
+              phx-submit="add-mask-corporation"
+              class="mt-2 flex flex-wrap items-center gap-2"
+            >
+              <input type="hidden" name="mask_id" value={mask.id} />
+              <input
+                name="corporation_id"
+                type="number"
+                placeholder="Corporation ID"
+                required
+                class="input input-bordered input-sm w-32"
+              />
+              <input
+                name="name"
+                type="text"
+                placeholder="Corporation name"
+                required
+                class="input input-bordered input-sm w-40"
+              />
+              <button type="submit" class="btn btn-secondary btn-sm">Add corporation</button>
+            </form>
+          </div>
         </div>
         <%= if Application.get_env(:ztripwire, :dev_routes) do %>
           <div class="settings-card border border-base-300">
@@ -146,8 +151,31 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
 
   defp admin?(character), do: Accounts.admin?(character)
 
-  defp members(nil, mask), do: Accounts.list_characters_for_mask(mask.id)
-  defp members(mask_members, mask), do: Map.get(mask_members, mask.id, [])
+  defp members(nil, mask_corporations, mask) do
+    mask.id
+    |> Accounts.list_characters_for_mask()
+    |> explicit_members(mask_corporations, mask)
+  end
+
+  defp members(mask_members, mask_corporations, mask) do
+    mask_members
+    |> Map.get(mask.id, [])
+    |> explicit_members(mask_corporations, mask)
+  end
+
+  defp explicit_members(characters, mask_corporations, %{kind: "corporation"} = mask) do
+    corporation_ids =
+      List.wrap(mask.eve_owner_id) ++
+        Enum.map(corporations(mask_corporations, mask), & &1.corporation_id)
+
+    Enum.reject(characters, &(&1.corporation_id in corporation_ids))
+  end
+
+  defp explicit_members(characters, _mask_corporations, %{kind: "alliance", eve_owner_id: owner}) do
+    Enum.reject(characters, &(&1.alliance_id == owner))
+  end
+
+  defp explicit_members(characters, _mask_corporations, _mask), do: characters
 
   defp corporations(nil, _mask), do: []
   defp corporations(mask_corporations, mask), do: Map.get(mask_corporations, mask.id, [])

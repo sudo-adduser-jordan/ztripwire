@@ -41,6 +41,7 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
      |> assign(:blue_loot_solar, blue_loot_solar)
      |> assign_new(:system_info, fn -> nil end)
      |> assign_new(:chart_range, fn -> "24h" end)
+     |> assign_new(:chart_view, fn -> "graph" end)
      |> assign_new(:chart_hidden, fn -> MapSet.new() end)
      |> assign_new(:chart_data, fn ->
        %{labels: [], jumps: [], ship_kills: [], pod_kills: [], npc_kills: []}
@@ -192,8 +193,29 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
               target={@myself}
             />
           </div>
-          <div class="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2 pt-1 text-xs">
+          <div class="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2 pt-1 pb-2 text-xs">
             <div :if={@chart_system} class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button
+                :if={chart_visible?(@chart_system)}
+                id="system-feed-toggle"
+                type="button"
+                class="link link-hover opacity-70 hover:opacity-100"
+                title={
+                  if @chart_view == "feed",
+                    do: "Back to the activity graph",
+                    else: "Switch to the kill feed"
+                }
+                phx-click="chart-view"
+                phx-value-view={if @chart_view == "feed", do: "graph", else: "feed"}
+              >
+                {if @chart_view == "feed", do: "Graph", else: "Feed"}
+              </button>
+              <span
+                :if={chart_visible?(@chart_system)}
+                class="h-4 w-px shrink-0 bg-base-content/20"
+                aria-hidden="true"
+              >
+              </span>
               <a
                 :for={link <- Systems.external_links(@chart_system)}
                 href={link.url}
@@ -248,10 +270,13 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
                 Open in game
               </button>
             </div>
-            <.chart_range_buttons :if={chart_visible?(@chart_system)} chart_range={@chart_range} />
+            <.chart_range_buttons
+              :if={chart_visible?(@chart_system) and @chart_view == "graph"}
+              chart_range={@chart_range}
+            />
           </div>
           <div
-            :if={chart_visible?(@chart_system)}
+            :if={chart_visible?(@chart_system) and @chart_view == "graph"}
             id="system-chart"
             phx-hook="ChartMount"
             data-chart-fn="initSystemChart"
@@ -265,9 +290,12 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
             class="min-h-0 w-full flex-1"
           >
           </div>
-          <.chart_legend :if={chart_visible?(@chart_system)} chart_hidden={@chart_hidden} />
+          <.chart_legend
+            :if={chart_visible?(@chart_system) and @chart_view == "graph"}
+            chart_hidden={@chart_hidden}
+          />
           <.kill_stream
-            :if={@chart_system && not chart_visible?(@chart_system)}
+            :if={@chart_system && (not chart_visible?(@chart_system) or @chart_view == "feed")}
             kills={@kill_stream}
           />
           <.system_selector
