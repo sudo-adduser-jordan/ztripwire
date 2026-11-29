@@ -25,7 +25,6 @@ defmodule Ztripwire.SettingsTest do
     assert settings.widget_notes
     assert settings.widget_signatures
     assert settings.widget_map
-    assert settings.angled_lines
     assert settings.show_jump_lines
     assert settings.show_line_glow
     assert settings.show_node_badges
@@ -53,7 +52,6 @@ defmodule Ztripwire.SettingsTest do
              map_layout: "top",
              show_row_guides: true,
              show_row_counts: true,
-             angled_lines: true,
              show_jump_lines: true,
              show_line_glow: true,
              show_node_badges: true,

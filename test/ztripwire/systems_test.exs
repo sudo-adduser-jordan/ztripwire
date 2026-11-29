@@ -46,6 +46,15 @@ defmodule Ztripwire.SystemsTest do
     assert Systems.display_effect(%{sys_class: "C1"}) == nil
   end
 
+  test "mass_color/1 mirrors the upstream jump-mass line colors" do
+    assert Systems.mass_color(5_000_000) == "#40e0ff"
+    assert Systems.mass_color(20_000_000) == "#90ff90"
+    assert Systems.mass_color(62_000_000) == "#90ff90"
+    assert Systems.mass_color(375_000_000) == "#909090"
+    assert Systems.mass_color(2_000_000_000) == "#ffb060"
+    assert Systems.mass_color(nil) == "#6b7280"
+  end
+
   test "effect_color/1 mirrors official Tripwire effect colors" do
     assert Systems.effect_color("Black Hole") == "#f0f0f0"
     assert Systems.effect_color("Cataclysmic Variable") == "#ffffbb"

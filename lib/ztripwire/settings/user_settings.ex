@@ -11,7 +11,6 @@ defmodule Ztripwire.Settings.UserSettings do
     field :map_layout, :string, default: "top"
     field :show_row_guides, :boolean, default: true
     field :show_row_counts, :boolean, default: true
-    field :angled_lines, :boolean, default: true
     field :show_jump_lines, :boolean, default: true
     field :show_line_glow, :boolean, default: true
     field :show_node_badges, :boolean, default: true
@@ -43,7 +42,6 @@ defmodule Ztripwire.Settings.UserSettings do
       :map_layout,
       :show_row_guides,
       :show_row_counts,
-      :angled_lines,
       :show_jump_lines,
       :show_line_glow,
       :show_node_badges,

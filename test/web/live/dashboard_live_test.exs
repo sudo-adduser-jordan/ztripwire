@@ -129,33 +129,61 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert guides_html =~ ~s(x2="99%")
   end
 
+  test "row levels count outward from the home row", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+
+    view
+    |> element(~s|#settings-widget form[phx-change="map-layout"]|)
+    |> render_change(%{layout: "right"})
+
+    levels =
+      view
+      |> element("#map")
+      |> render()
+      |> then(fn html ->
+        ~r/data-guide-y="[-\d.]+"[^>]*>\s*(\d+)\s*<\/span>/
+        |> Regex.scan(html, capture: :all_but_first)
+        |> List.flatten()
+        |> Enum.map(&String.to_integer/1)
+      end)
+
+    home_row = Enum.find_index(levels, &(&1 == 0))
+
+    assert home_row
+    assert home_row > 0
+    assert Enum.count(levels, &(&1 == 0)) == 1
+    assert levels == Enum.map(0..(length(levels) - 1), &abs(&1 - home_row))
+  end
+
   test "the demo map shows the tracked character badge and its tooltip", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/dashboard")
 
-    map_html = view |> element("#chain-map") |> render()
+    map_html = view |> element("#map") |> render()
 
     assert map_html =~ "<foreignobject"
     assert map_html =~ ~s(width="28")
     assert map_html =~ "https://images.evetech.net/characters/9000002/portrait?size=64"
     assert map_html =~ "https://images.evetech.net/types/85086/render?size=64"
     refute map_html =~ "<title>Demo User"
-    assert has_element?(view, "#chain-map foreignobject", "Demo User - Cenotaph")
+    assert has_element?(view, "#occupant-tips foreignobject", "Demo User - Cenotaph")
   end
 
   test "the demo map stacks corp mates at home and the trade hubs", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/dashboard")
 
-    assert has_element?(view, "#chain-map foreignobject", "Demo User - Cenotaph")
-    assert has_element?(view, "#chain-map foreignobject", "Vexa Dural - Loki")
-    assert has_element?(view, "#chain-map foreignobject", "Korrin Vale - Tengu")
-    assert has_element?(view, "#chain-map foreignobject", "Nyx Ardent - Astero")
-    assert has_element?(view, "#chain-map foreignobject", "Sable Fenn - Stratios")
-    assert has_element?(view, "#chain-map foreignobject", "Orm Kestrel - Buzzard")
-    assert has_element?(view, "#chain-map foreignobject", "Rhea Talvan - Legion")
-    assert has_element?(view, "#chain-map foreignobject", "Jax Corvane - Proteus")
-    assert has_element?(view, "#chain-map foreignobject", "Ilya Stroud - Manticore")
-    assert has_element?(view, "#chain-map foreignobject", "Pell Mercer - Sabre")
-    assert has_element?(view, "#chain-map foreignobject", "Wren Sato - Porpoise")
+    assert has_element?(view, "#occupant-tips foreignobject", "Demo User - Cenotaph")
+    assert has_element?(view, "#occupant-tips foreignobject", "Vexa Dural - Loki")
+    assert has_element?(view, "#occupant-tips foreignobject", "Korrin Vale - Tengu")
+    assert has_element?(view, "#occupant-tips foreignobject", "Nyx Ardent - Astero")
+    assert has_element?(view, "#occupant-tips foreignobject", "Sable Fenn - Stratios")
+    assert has_element?(view, "#occupant-tips foreignobject", "Orm Kestrel - Buzzard")
+    assert has_element?(view, "#occupant-tips foreignobject", "Rhea Talvan - Legion")
+    assert has_element?(view, "#occupant-tips foreignobject", "Jax Corvane - Proteus")
+    assert has_element?(view, "#occupant-tips foreignobject", "Ilya Stroud - Manticore")
+    assert has_element?(view, "#occupant-tips foreignobject", "Pell Mercer - Sabre")
+    assert has_element?(view, "#occupant-tips foreignobject", "Wren Sato - Porpoise")
   end
 
   test "the demo map hints the closing loop edge without drawing it", %{conn: conn} do
@@ -178,6 +206,8 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     state = Demo.fixture()
     map = hd(state.maps)
     systems = Demo.list_chain_systems(state, map, false)
+    connections = Demo.list_connections_with_endpoints(state, map.mask_id)
+    {closing, _, _} = Enum.find(connections, fn {conn, _, _} -> conn.hole_type == "B520" end)
     c6 = Enum.find(systems, &(&1.name == "J150325"))
     child = Enum.find(systems, &(&1.name == "J150326"))
     loop_peer = Enum.find(systems, &(&1.name == "Amarr"))
@@ -189,6 +219,35 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert has_element?(view, "#node-#{c6.id}[data-collapsed='true']")
     refute has_element?(view, "#node-#{child.id}")
     assert has_element?(view, "#node-#{loop_peer.id}")
+    refute has_element?(view, "#connection-#{closing.id}")
+  end
+
+  test "collapsing a loop branch hides the loop peer on the Trade Hub view", %{conn: conn} do
+    state = Demo.fixture()
+    trade = Enum.find(state.maps, &(&1.name == "Trade Hub"))
+    systems = Demo.list_chain_systems(state, trade, false)
+    connections = Demo.list_connections_with_endpoints(state, trade.mask_id)
+    {closing, _, _} = Enum.find(connections, fn {conn, _, _} -> conn.hole_type == "B520" end)
+    parent = Enum.find(systems, &(&1.name == "J150330"))
+    peer = Enum.find(systems, &(&1.name == "Amarr"))
+
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    render_click(view, "switch-map", %{"id" => "6"})
+    render_click(view, "toggle-collapse", %{id: parent.id})
+
+    assert has_element?(view, "#node-#{parent.id}[data-collapsed='true']")
+    refute has_element?(view, "#node-#{peer.id}")
+    refute has_element?(view, "#connection-#{closing.id}")
+
+    render_click(view, "expand-all", %{})
+    render_click(view, "toggle-collapse", %{id: peer.id})
+
+    rens = Enum.find(systems, &(&1.name == "Rens"))
+    assert has_element?(view, "#node-#{peer.id}[data-collapsed='true']")
+    refute has_element?(view, "#node-#{rens.id}")
+    assert has_element?(view, "#node-#{parent.id}")
+    refute has_element?(view, "#connection-#{closing.id}")
   end
 
   test "double-clicking a node collapses its branch until it is expanded", %{conn: conn} do
@@ -308,12 +367,12 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     {:ok, _} = Accounts.update_character(other, %{tracked: true})
     render_click(view, "refresh-occupants", %{})
 
-    map_html = view |> element("#chain-map") |> render()
+    map_html = view |> element("#map") |> render()
 
     assert map_html =~ ~s|href="https://images.evetech.net/characters/1/portrait?size=64"|
     refute map_html =~ ~s|href="https://images.evetech.net/characters/42000/portrait|
-    assert has_element?(view, "#chain-map foreignobject", "Kariyo Astrien - Rifter")
-    assert has_element?(view, "#chain-map foreignobject", "Second Pilot")
+    assert has_element?(view, "#occupant-tips foreignobject", "Kariyo Astrien - Rifter")
+    assert has_element?(view, "#occupant-tips foreignobject", "Second Pilot")
     assert map_html =~ ~r|>\s*2\s*</text>|
   end
 
@@ -353,7 +412,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     render_click(view, "refresh-occupants", %{})
 
-    map_html = view |> element("#chain-map") |> render()
+    map_html = view |> element("#map") |> render()
     assert map_html =~ "Kariyo Astrien"
     refute map_html =~ "Corp Mate"
     refute map_html =~ "Foreign Pilot"
@@ -381,7 +440,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     render_click(view, "refresh-occupants", %{})
 
-    map_html = view |> element("#chain-map") |> render()
+    map_html = view |> element("#map") |> render()
     assert map_html =~ "Kariyo Astrien"
     refute map_html =~ "Idle Pilot"
   end
@@ -422,9 +481,9 @@ defmodule ZtripwireWeb.DashboardLiveTest do
        }}
     )
 
-    html = view |> element("#chain-map") |> render()
+    html = view |> element("#map") |> render()
 
-    assert has_element?(view, "#chain-map foreignobject", "Kariyo Astrien - Rifter")
+    assert has_element?(view, "#occupant-tips foreignobject", "Kariyo Astrien - Rifter")
     refute html =~ "u'ⁿ'"
   end
 
@@ -441,7 +500,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     render_click(view, "refresh-occupants", %{})
 
-    map_html = view |> element("#chain-map") |> render()
+    map_html = view |> element("#map") |> render()
     [_, width] = Regex.run(~r/<foreignobject[^>]*width="([\d.]+)"/, map_html)
     {width, _rest} = Float.parse(width)
 
@@ -461,7 +520,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     render_click(view, "refresh-occupants", %{})
 
-    html = view |> element("#chain-map") |> render()
+    html = view |> element("#map") |> render()
 
     assert html =~ "Kariyo Astrien"
     refute html =~ "Kariyo Astrien - /"
@@ -582,15 +641,16 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     |> element(~s|button[phx-click="switch-mask"][phx-value-id="#{corp_mask.id}"]|)
     |> render_click()
 
-    map_html = view |> element("#chain-map") |> render()
+    map_html = view |> element("#map") |> render()
     assert map_html =~ "Kariyo Astrien"
     refute map_html =~ "Other Corp Pilot"
   end
 
-  test "the occupant tooltip opens below a lone root node instead of flipping off the map", %{
-    conn: conn,
-    character: character
-  } do
+  test "the occupant tooltip renders below the node with the geometry the map hook places it from",
+       %{
+         conn: conn,
+         character: character
+       } do
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
     [map] = Repo.all(Mapping.Map)
@@ -605,9 +665,20 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     render_click(view, "refresh-occupants", %{})
 
-    map_html = view |> element("#chain-map") |> render()
+    map_html = view |> element("#map") |> render()
+    assert map_html =~ "data-occupant-tip"
+    {nodes_at, _} = :binary.match(map_html, ~s(id="map-nodes"))
+    {tips_at, _} = :binary.match(map_html, ~s(id="occupant-tips"))
+    assert tips_at > nodes_at
     [_, y] = Regex.run(~r/<foreignobject[^>]*y="([-\d.]+)"/, map_html)
     assert y == "96.0"
+    assert map_html =~ ~r/data-tip-node-x="[-\d.]+"/
+    assert map_html =~ ~r/data-tip-node-y="[-\d.]+"/
+    assert map_html =~ ~s(data-tip-node-w="156.0")
+    assert map_html =~ ~s(data-tip-node-h="88.0")
+    assert map_html =~ ~r/data-tip-w="\d+"/
+    assert map_html =~ ~r/data-tip-h="\d+"/
+    assert map_html =~ ~r/data-tip-badge-x="[-\d.]+"/
   end
 
   test "logged in characters get their own map instead of the demo map", %{
@@ -1103,20 +1174,20 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     refute view |> element("nav") |> render() =~ "Cenotaph"
     refute has_element?(view, "div[title='Characters tracked on chain']")
 
-    map_html = view |> element("#chain-map") |> render()
+    map_html = view |> element("#map") |> render()
     assert map_html =~ "characters/9000002/portrait"
-    assert has_element?(view, "#chain-map foreignobject", "Demo User - Cenotaph")
+    assert has_element?(view, "#occupant-tips foreignobject", "Demo User - Cenotaph")
   end
 
   test "untracking the demo user clears their occupancy badge", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/dashboard")
-    assert view |> element("#chain-map") |> render() =~ "Demo User"
+    assert view |> element("#map") |> render() =~ "Demo User"
 
     view
     |> element("button[phx-click='toggle-character-tracked']")
     |> render_click()
 
-    refute view |> element("#chain-map") |> render() =~ "Demo User"
+    refute view |> element("#map") |> render() =~ "Demo User"
   end
 
   test "demo mode provisions its own editable mask", %{conn: conn} do
@@ -2729,7 +2800,6 @@ defmodule ZtripwireWeb.DashboardLiveTest do
                line_weight: 4,
                show_row_guides: false,
                show_row_counts: false,
-               angled_lines: false,
                show_jump_lines: false,
                show_line_glow: false,
                show_node_badges: false,
@@ -2752,7 +2822,6 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert settings.line_weight == 2
     assert settings.show_row_guides
     assert settings.show_row_counts
-    assert settings.angled_lines
     assert settings.show_jump_lines
     assert settings.show_line_glow
     assert settings.show_node_badges
@@ -3354,13 +3423,19 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert has_element?(view, "#chainTabs button[title='Home']")
   end
 
-  test "deleting the only demo map reseeds it", %{conn: conn} do
+  test "deleting the last demo map reseeds it", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/dashboard")
 
     view |> element("#map-edit") |> render_click()
     view |> element("#map-modal #delete-map") |> render_click()
 
     assert render(view) =~ "Deleted Demo"
+    assert has_element?(view, "#chainTabs button[title='Trade Hub']")
+
+    view |> element("#map-edit") |> render_click()
+    view |> element("#map-modal #delete-map") |> render_click()
+
+    assert render(view) =~ "Deleted Trade Hub"
     assert has_element?(view, "#chainTabs button[title='Demo']")
 
     map_html = view |> element("#chain-map") |> render()
@@ -3430,14 +3505,63 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     |> element(~s|#settings-widget form[phx-change="map-layout"]|)
     |> render_change(%{layout: "bottom"})
 
-    {home_x, home_y} = view_pos(map, home.id)
+    {_home_x, home_y} = view_pos(map, home.id)
     {child_x, child_y} = view_pos(map, child.id)
 
     path = view |> element("#connection-#{link.id}") |> render()
     {node_w, node_h} = Mapping.node_size()
 
-    assert path =~ "M #{home_x + node_w / 2} #{home_y + node_h / 2}"
-    assert path =~ "L #{child_x + node_w / 2} #{child_y + node_h / 2}"
+    assert path =~ "M #{child_x + node_w / 2} #{child_y + node_h}"
+    assert path =~ "V #{home_y}"
+  end
+
+  test "vertical layouts always join the bottom edge to the top edge", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+
+    children =
+      for solar <- 2..6 do
+        {:ok, child} =
+          Mapping.add_system_to_map(map, %{solar_system_id: solar, name: "J1503#{solar}0"})
+
+        {:ok, link, _} = Mapping.upsert_connection(map.mask_id, home.id, child.id)
+        {child, link}
+      end
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    {home_x, home_y} = view_pos(map, home.id)
+    {far, link} = List.last(children)
+    {child_x, child_y} = view_pos(map, far.id)
+    {node_w, node_h} = Mapping.node_size()
+
+    assert abs(child_x - home_x) > node_w
+
+    path = view |> element("#connection-#{link.id}") |> render()
+
+    assert path =~ "M #{home_x + node_w / 2} #{home_y + node_h}"
+    assert path =~ "H #{child_x + node_w / 2}"
+    assert path =~ "V #{child_y}"
+  end
+
+  test "connection lines use the wormhole jump mass color", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+    {:ok, child} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+
+    {:ok, link, _} =
+      Mapping.upsert_connection(map.mask_id, home.id, child.id, %{hole_type: "V753"})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    path = view |> element("#connection-#{link.id}") |> render()
+
+    assert path =~ "--class-ink: #ffb060"
+    assert path =~ ~s(class="class-ink-stroke")
   end
 
   test "map-layout rearranges the tree", %{conn: conn, character: character} do
@@ -3605,21 +3729,32 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     refute Enum.any?(Masks.list_mask_corporations(mask.id), &(&1.corporation_id == 123_202))
   end
 
-  test "demo admin is scoped to demo masks", %{conn: conn} do
-    {:ok, outsider} = Accounts.upsert_character(%{eve_id: 888_001, name: "Outsider"})
-    {:ok, personal} = Masks.ensure_personal_mask(outsider)
-
+  test "demo admin manages mask members in memory", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/dashboard")
 
     view |> element("#settings-button") |> render_click()
+    render_click(view, "settings-tab", %{"tab" => "admin"})
+
+    assert has_element?(view, "#admin-mask-3")
+    assert has_element?(view, "#admin-mask-4")
 
     html =
       view
-      |> element(~s|#settings-widget form[phx-submit="add-mask-member"]|)
-      |> render_submit(%{"mask_id" => personal.id, "eve_id" => "555002", "name" => "Sneaky"})
+      |> element(~s|#admin-mask-3 form[phx-submit="add-mask-member"]|)
+      |> render_submit(%{"mask_id" => "3", "eve_id" => "555002", "name" => "Sneaky"})
 
-    assert html =~ "scoped to demo"
+    assert html =~ "Added Sneaky to Public"
+    assert html =~ "Sneaky"
     assert Accounts.get_character_by_eve_id(555_002) == nil
+
+    html =
+      render_click(view, "remove-mask-member", %{
+        "mask_id" => "3",
+        "character_id" => "555002"
+      })
+
+    assert html =~ "Removed Sneaky from Public"
+    refute html =~ "Sneaky (555002)"
   end
 
   test "the A button sits between the signature count and system badge", %{
@@ -4379,7 +4514,59 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     refute has_element?(view, "#mask-card-#{public.id}")
   end
 
-  test "demo mode cannot create masks", %{conn: conn} do
+  test "switching demo masks and map tabs recenters the map", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    render_click(view, "switch-mask", %{"id" => "3"})
+    assert_push_event(view, "reset-pan", %{x: _, y: _, zoom: _})
+
+    render_click(view, "switch-mask", %{"id" => "2"})
+    assert_push_event(view, "reset-pan", %{x: _, y: _, zoom: _})
+
+    render_click(view, "switch-map", %{"id" => "6"})
+    assert_push_event(view, "reset-pan", %{x: _, y: _, zoom: _})
+
+    state = Demo.fixture()
+    trade_hub = Enum.find(state.maps, &(&1.name == "Trade Hub"))
+    systems = Demo.list_chain_systems(state, trade_hub, true)
+    {x, y} = Mapping.home_center(systems, trade_hub)
+
+    html = view |> element("#chain-map") |> render()
+    assert html =~ "viewBox=\"#{x} #{y} "
+    assert has_element?(view, "#chain-map[data-map-id='6']")
+  end
+
+  test "demo masks and map tabs render the shared tree layout", %{conn: conn} do
+    state = Demo.fixture()
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    checks = [{"3", 7, "Thera"}, {"4", 8, "J150500"}, {"2", 6, "Jita"}]
+
+    Enum.each(checks, fn {mask_id, map_id, home_name} ->
+      render_click(view, "switch-mask", %{"id" => mask_id})
+
+      if map_id == 6 do
+        render_click(view, "switch-map", %{"id" => "6"})
+      end
+
+      map = Enum.find(state.maps, &(&1.id == map_id))
+      systems = Demo.list_chain_systems(state, map, false)
+      home = Enum.find(systems, &(&1.name == home_name))
+      leaf = Enum.find(systems, &(&1.id != home.id))
+
+      assert has_element?(
+               view,
+               ~s|#node-#{home.id}[transform="translate(#{home.x}, #{home.y})"]|
+             )
+
+      assert has_element?(
+               view,
+               ~s|#node-#{leaf.id}[transform="translate(#{leaf.x}, #{leaf.y})"]|
+             )
+    end)
+  end
+
+  test "demo mode creates and switches masks in memory", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/dashboard")
 
     view |> element("#settings-button") |> render_click()
@@ -4389,10 +4576,24 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     html =
       view
       |> element("#new-mask-form")
-      |> render_submit(%{"name" => "Nope", "corporation_id" => ""})
+      |> render_submit(%{"name" => "Staging", "corporation_id" => ""})
 
-    assert html =~ "Demo masks cannot be created"
-    refute Enum.any?(Masks.list_masks(), &(&1.name == "Nope"))
+    assert html =~ "Created Staging"
+    assert has_element?(view, "#mask-cards")
+    assert render(view) =~ "Staging"
+    refute Enum.any?(Masks.list_masks(), &(&1.name == "Staging"))
+
+    assert view |> element("#topbar-mask") |> render() =~ "Private"
+
+    render_click(view, "switch-mask", %{"id" => "3"})
+
+    assert view |> element("#topbar-mask") |> render() =~ "Public"
+    assert render(view) =~ "Thera"
+
+    render_click(view, "switch-mask", %{"id" => "4"})
+
+    assert view |> element("#topbar-mask") |> render() =~ "Demo Corporation"
+    assert render(view) =~ "J150500"
   end
 
   test "topbar mask dropdown shows the selected mask name", %{conn: conn, character: character} do

@@ -5,7 +5,6 @@ defmodule ZtripwireWeb.LiveComponents.Settings.MapLive do
   attr :map_layout, :string, default: "top"
   attr :show_row_guides, :boolean, default: true
   attr :show_row_counts, :boolean, default: true
-  attr :angled_lines, :boolean, default: true
   attr :show_jump_lines, :boolean, default: true
   attr :show_line_glow, :boolean, default: true
   attr :show_node_badges, :boolean, default: true
@@ -117,17 +116,6 @@ defmodule ZtripwireWeb.LiveComponents.Settings.MapLive do
             class="toggle toggle-primary toggle-sm"
           />
         </div>
-        <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Angled Lines</p>
-          <input
-            id="toggle-angled-lines"
-            type="checkbox"
-            checked={@angled_lines}
-            phx-click="toggle-angled-lines"
-            class="toggle toggle-primary toggle-sm"
-          />
-        </div>
-
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
           <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Map Scale</p>
           <form phx-change="map-scale" class="min-w-0 max-w-full flex-1 sm:max-w-64">

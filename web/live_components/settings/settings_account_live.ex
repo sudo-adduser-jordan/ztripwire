@@ -252,7 +252,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
                 </div>
               </div>
               <button
-                :if={admin?(@character)}
+                :if={admin?(@character) and entry.kind != "personal"}
                 type="button"
                 class="btn btn-ghost btn-xs pointer-events-auto shrink-0 p-1"
                 title={"Remove #{entry.name}"}

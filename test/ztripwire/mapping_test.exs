@@ -1082,6 +1082,17 @@ defmodule Ztripwire.MappingTest do
     assert Mapping.cycle_connection_ids(Enum.take(connections, 2), 10) == MapSet.new()
   end
 
+  test "drawn_connections/1 drops the edge that closes a loop" do
+    connections = [
+      {%Mapping.MapConnection{id: 1}, %Mapping.MapSystem{id: 10}, %Mapping.MapSystem{id: 11}},
+      {%Mapping.MapConnection{id: 2}, %Mapping.MapSystem{id: 11}, %Mapping.MapSystem{id: 12}},
+      {%Mapping.MapConnection{id: 3}, %Mapping.MapSystem{id: 10}, %Mapping.MapSystem{id: 12}}
+    ]
+
+    assert Enum.map(Mapping.drawn_connections(connections), fn {conn, _, _} -> conn.id end) ==
+             [1, 2]
+  end
+
   test "collapse_hidden_ids/4 hides the branch beyond a collapsed system" do
     systems = Enum.map(1..5, &%Mapping.MapSystem{id: &1})
     connections = collapse_chain()

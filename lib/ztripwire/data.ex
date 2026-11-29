@@ -4,6 +4,7 @@ defmodule Ztripwire.Data do
   alias Ztripwire.Demo.State
   alias Ztripwire.Layouts
   alias Ztripwire.Mapping
+  alias Ztripwire.Masks
   alias Ztripwire.Settings
 
   def list_maps_for_mask(:db, mask_id), do: Mapping.list_maps_for_mask(mask_id)
@@ -281,4 +282,37 @@ defmodule Ztripwire.Data do
 
   def delete_comment(%State{} = state, comment, character),
     do: Demo.delete_comment(state, comment, character)
+
+  def create_mask(:db, attrs, character) do
+    result =
+      with {:ok, mask} <- Masks.create_mask(attrs),
+           {:ok, _} <- Masks.add_membership(mask, character) do
+        {:ok, mask}
+      end
+
+    {result, :db}
+  end
+
+  def create_mask(%State{} = state, attrs, _character), do: Demo.create_mask(state, attrs)
+
+  def delete_mask_full(:db, mask), do: {Masks.delete_mask_full(mask), :db}
+
+  def delete_mask_full(%State{} = state, mask), do: Demo.delete_mask_full(state, mask)
+
+  def add_mask_corporation(:db, mask, corporation_id, name),
+    do: {Masks.add_mask_corporation(mask, corporation_id, name), :db}
+
+  def add_mask_corporation(%State{} = state, mask, corporation_id, name),
+    do: Demo.add_mask_corporation(state, mask, corporation_id, name)
+
+  def remove_mask_corporation(:db, mask, corporation_id),
+    do: {Masks.remove_mask_corporation(mask, corporation_id), :db}
+
+  def remove_mask_corporation(%State{} = state, mask, corporation_id),
+    do: Demo.remove_mask_corporation(state, mask, corporation_id)
+
+  def mask_corporation_ids(:db, mask), do: Masks.mask_corporation_ids(mask)
+
+  def mask_corporation_ids(%State{} = state, mask),
+    do: Demo.mask_corporation_ids(state, mask)
 end

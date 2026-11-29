@@ -36,7 +36,9 @@ const MapDrag = {
     this._bounds = null
     this._raf = 0
     this._pending = null
+    this._tipId = null
     this.zoom = DEFAULT_ZOOM
+    this.mapId = this.el.dataset.mapId
     const at = this.viewBox()
     this.ox = at.x
     this.oy = at.y
@@ -44,7 +46,10 @@ const MapDrag = {
     this._bounds = this.bounds()
     this.setView(this.ox, this.oy, this.zoom)
 
-    this._guideResize = new ResizeObserver(() => this.syncGuides())
+    this._guideResize = new ResizeObserver(() => {
+      this.syncGuides()
+      this.syncTooltips()
+    })
     this._guideResize.observe(this.svg)
 
     this.onPointerDown = (ev) => {
@@ -99,6 +104,20 @@ const MapDrag = {
       this.suppressed = false
       ev.stopPropagation()
       ev.preventDefault()
+    }
+
+    this.onTipOver = (ev) => {
+      const badge = this.tipBadge(ev.target)
+      if (!badge) return
+      if (ev.relatedTarget instanceof Node && badge.contains(ev.relatedTarget)) return
+      this.showTip(badge.dataset.occupantBadge)
+    }
+
+    this.onTipOut = (ev) => {
+      const badge = this.tipBadge(ev.target)
+      if (!badge) return
+      if (ev.relatedTarget instanceof Node && badge.contains(ev.relatedTarget)) return
+      this.hideTip(badge.dataset.occupantBadge)
     }
 
     this.onZoomIn = () => {
@@ -162,6 +181,8 @@ const MapDrag = {
 
     this.svg.addEventListener("pointerdown", this.onPointerDown)
     this.svg.addEventListener("click", this.onClick, true)
+    this.svg.addEventListener("pointerover", this.onTipOver)
+    this.svg.addEventListener("pointerout", this.onTipOut)
     this.svg.addEventListener("ztripwire:zoom-in", this.onZoomIn)
     this.svg.addEventListener("ztripwire:zoom-out", this.onZoomOut)
     this.svg.addEventListener("ztripwire:zoom-reset", this.onZoomReset)
@@ -172,8 +193,16 @@ const MapDrag = {
   },
 
   updated() {
+    if (this.el.dataset.mapId !== this.mapId) {
+      this.mapId = this.el.dataset.mapId
+      const at = this.viewBox()
+      this.ox = at.x
+      this.oy = at.y
+      if (at.w) this.zoom = clampZoom(VIEW_W / at.w)
+    }
     this._bounds = this.bounds()
     this.setView(this.ox, this.oy, this.zoom)
+    this.syncTip()
   },
 
   destroyed() {
@@ -182,6 +211,8 @@ const MapDrag = {
     if (!this.svg) return
     this.svg.removeEventListener("pointerdown", this.onPointerDown)
     this.svg.removeEventListener("click", this.onClick, true)
+    this.svg.removeEventListener("pointerover", this.onTipOver)
+    this.svg.removeEventListener("pointerout", this.onTipOut)
     this.svg.removeEventListener("ztripwire:zoom-in", this.onZoomIn)
     this.svg.removeEventListener("ztripwire:zoom-out", this.onZoomOut)
     this.svg.removeEventListener("ztripwire:zoom-reset", this.onZoomReset)
@@ -213,8 +244,117 @@ const MapDrag = {
     this.ox = next.x
     this.oy = next.y
     this.svg.setAttribute("viewBox", `${next.x} ${next.y} ${VIEW_W / z} ${VIEW_H / z}`)
+    this.syncTipsView()
     this.updateZoomLabel()
     this.syncGuides()
+    this.syncTooltips()
+  },
+
+  syncTipsView() {
+    const layer = document.getElementById("occupant-tips")
+    if (layer) layer.setAttribute("viewBox", this.svg.getAttribute("viewBox"))
+  },
+
+  syncTooltips() {
+    const layer = document.getElementById("occupant-tips")
+    if (!layer) return
+    const view = this.visibleBounds()
+    if (!view) return
+    layer.querySelectorAll("[data-occupant-tip-id]").forEach((tip) => this.placeTip(tip, view))
+  },
+
+  tipScale() {
+    return DEFAULT_ZOOM / this.zoom
+  },
+
+  visibleBounds() {
+    const layer = document.getElementById("occupant-tips")
+    if (!layer) return null
+    const ctm = layer.getScreenCTM()
+    const rect = layer.getBoundingClientRect()
+    if (!ctm || !ctm.a || !ctm.d || !rect.width || !rect.height) return this.viewBox()
+    return {
+      x: (rect.left - ctm.e) / ctm.a,
+      y: (rect.top - ctm.f) / ctm.d,
+      w: rect.width / ctm.a,
+      h: rect.height / ctm.d,
+    }
+  },
+
+  placeTip(tip, view) {
+    const box = tip.querySelector("[data-occupant-tip]")
+    const bounds = view || this.visibleBounds()
+    if (!box || !bounds) return
+    const scale = this.tipScale()
+    const width = (Number.parseFloat(tip.dataset.tipW) || 0) * scale
+    const height = (Number.parseFloat(tip.dataset.tipH) || 0) * scale
+    const nodeX = Number.parseFloat(tip.dataset.tipNodeX) || 0
+    const nodeY = Number.parseFloat(tip.dataset.tipNodeY) || 0
+    const nodeW = Number.parseFloat(tip.dataset.tipNodeW) || 0
+    const nodeH = Number.parseFloat(tip.dataset.tipNodeH) || 0
+    const badgeX = Number.parseFloat(tip.dataset.tipBadgeX) || 0
+    const gapX = 6 * scale
+    const gapY = 8 * scale
+    const pad = 4 * scale
+    const x = this.fitTip(
+      nodeX - gapX,
+      nodeX + nodeW - gapX - width,
+      width,
+      bounds.x + pad,
+      bounds.x + bounds.w - pad
+    )
+    const y = this.fitTip(
+      nodeY + nodeH + gapY,
+      nodeY - gapY - height,
+      height,
+      bounds.y + pad,
+      bounds.y + bounds.h - pad
+    )
+    const left = x - (nodeX + badgeX)
+    const top = y - nodeY
+    box.setAttribute("x", left)
+    box.setAttribute("y", top)
+    box.setAttribute(
+      "transform",
+      `translate(${left * (1 - scale)} ${top * (1 - scale)}) scale(${scale})`
+    )
+  },
+
+  fitTip(preferred, alternate, size, min, max) {
+    if (preferred >= min && preferred + size <= max) return preferred
+    if (alternate >= min && alternate + size <= max) return alternate
+    if (size > max - min) return min
+    return clampValue(preferred, min, max - size)
+  },
+
+  tipBadge(target) {
+    if (!target || !target.closest) return null
+    const badge = target.closest("[data-occupant-badge]")
+    return badge && this.svg.contains(badge) ? badge : null
+  },
+
+  showTip(id) {
+    this._tipId = String(id)
+    this.syncTip()
+  },
+
+  hideTip(id) {
+    if (this._tipId !== String(id)) return
+    this._tipId = null
+    this.syncTip()
+  },
+
+  syncTip() {
+    const layer = document.getElementById("occupant-tips")
+    if (!layer) return
+    let found = null
+    layer.querySelectorAll("[data-occupant-tip-id]").forEach((tip) => {
+      const active = tip.dataset.occupantTipId === this._tipId
+      if (active) found = tip
+      tip.classList.toggle("opacity-0", !active)
+    })
+    if (found) this.placeTip(found)
+    if (!found) this._tipId = null
   },
 
   syncGuides() {

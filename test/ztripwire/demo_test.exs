@@ -7,10 +7,12 @@ defmodule Ztripwire.DemoTest do
 
   test "the fixture builds the demo chain in memory" do
     state = Demo.fixture()
-    map = hd(state.maps)
+    mask = Demo.default_mask(state)
+    map = hd(Demo.list_maps_for_mask(state, mask.id))
 
     assert state.character.name == "Demo User"
-    assert state.mask.kind == "demo"
+    assert mask.kind == "personal"
+    assert mask.name == "Private"
     assert map.home_solar_system_id == 31_000_001
     assert map.home_name == "J150321"
 
@@ -23,6 +25,82 @@ defmodule Ztripwire.DemoTest do
     notes = Demo.list_comments(state, jita.id)
     assert Enum.any?(notes, &(&1.body == Fixture.paste()))
     assert Enum.map(notes, & &1.body) |> Enum.any?(&String.starts_with?(&1, "# Shortcuts"))
+  end
+
+  test "the fixture builds private, public and corporation masks with their own chains" do
+    state = Demo.fixture()
+    masks = Demo.list_masks_for_character(state)
+
+    assert Enum.map(masks, & &1.kind) == ["personal", "public", "corporation"]
+    assert Enum.map(masks, & &1.name) == ["Private", "Public", "Demo Corporation"]
+
+    for mask <- masks do
+      [map | _] = Demo.list_maps_for_mask(state, mask.id)
+      systems = Demo.list_systems(state, mask.id)
+      assert map.mask_id == mask.id
+      assert systems != []
+      assert Enum.all?(systems, &(&1.mask_id == mask.id))
+    end
+
+    [private, public, corporation] = masks
+    assert length(Demo.list_systems(state, private.id)) == 27
+    assert length(Demo.list_systems(state, public.id)) == 7
+    assert length(Demo.list_systems(state, corporation.id)) == 6
+  end
+
+  test "the private mask carries a second map view" do
+    state = Demo.fixture()
+    private = Demo.default_mask(state)
+    maps = Demo.list_maps_for_mask(state, private.id)
+
+    assert Enum.map(maps, & &1.name) == ["Demo", "Trade Hub"]
+    [primary, trade_hub] = maps
+    assert trade_hub.home_name == "Jita"
+
+    primary_systems = Demo.list_chain_systems(state, primary, false)
+    trade_systems = Demo.list_chain_systems(state, trade_hub, false)
+
+    primary_home = Enum.find(primary_systems, &(&1.alias == "Home"))
+    trade_home = Enum.find(trade_systems, &(&1.name == "Jita"))
+
+    assert primary_home.y == Enum.min_by(primary_systems, & &1.y).y
+    assert trade_home.y == Enum.min_by(trade_systems, & &1.y).y
+  end
+
+  test "every demo view derives its positions with the shared tree layout" do
+    state = Demo.fixture()
+
+    for view <- state.maps do
+      systems = Demo.list_chain_systems(state, view, false)
+      root = Enum.find(systems, &(&1.solar_system_id == view.home_solar_system_id))
+
+      assert root, "#{view.name} should have its home system"
+
+      assert root.y == Enum.min_by(systems, & &1.y).y,
+             "#{view.name} should put its home on the top row"
+
+      assert Enum.all?(systems, &(&1.y >= root.y)),
+             "#{view.name} should not place nodes above the home row"
+
+      fixture = Enum.find(state.systems, &(&1.id == root.id))
+
+      refute {root.x, root.y} == {fixture.x, fixture.y},
+             "#{view.name} should not use the fixture coordinates"
+    end
+  end
+
+  test "demo mask membership and corporation data are seeded" do
+    state = Demo.fixture()
+    [private, public, corporation] = Demo.list_masks_for_character(state)
+
+    assert Enum.map(Demo.members(state, private.id), & &1.name) == ["Demo User"]
+    assert Enum.any?(Demo.members(state, public.id), &(&1.name == "Demo User"))
+    assert Enum.count(Demo.members(state, corporation.id)) == 11
+    assert Demo.mask_corporation_ids(state, corporation) == [98_500_001]
+    assert [%{id: 98_500_001, name: "Demo Corporation"}] = Demo.corporations(state)
+
+    admin_masks = Demo.list_admin_masks(state)
+    assert Enum.map(admin_masks, & &1.kind) == ["public", "corporation"]
   end
 
   test "the fixture loops one hole between the C6 and Amarr" do
@@ -55,6 +133,24 @@ defmodule Ztripwire.DemoTest do
     c1 = Enum.find(systems, &(&1.name == "J150326"))
 
     assert positions[jita.id].y > positions[c1.id].y
+  end
+
+  test "the Trade Hub view lays out without the loop-closing edge" do
+    state = Demo.fixture()
+    trade = Enum.find(state.maps, &(&1.name == "Trade Hub"))
+    systems = Demo.list_chain_systems(state, trade, false)
+    connections = Demo.list_connections_with_endpoints(state, trade.mask_id)
+
+    refute Enum.any?(Ztripwire.Mapping.drawn_connections(connections), fn {conn, _, _} ->
+             conn.hole_type == "B520"
+           end)
+
+    amarr = Enum.find(systems, &(&1.name == "Amarr"))
+    j150325 = Enum.find(systems, &(&1.name == "J150325"))
+    j150330 = Enum.find(systems, &(&1.name == "J150330"))
+
+    assert amarr.y > j150325.y
+    assert amarr.y > j150330.y
   end
 
   test "demo occupants stack at home and the trade hubs and spread through the chain" do
@@ -101,7 +197,7 @@ defmodule Ztripwire.DemoTest do
     assert Demo.occupants(state, map.mask_id) == []
 
     {_result, state} = Demo.set_tracking(state, true)
-    assert Demo.occupants(state, map.mask_id + 1) == []
+    assert Demo.occupants(state, map.mask_id + 999) == []
   end
 
   test "demo occupants hide the demo character when it is untracked" do
@@ -159,18 +255,55 @@ defmodule Ztripwire.DemoTest do
     refute Enum.any?(state.signatures, &(&1.sig_id == "JKL-012"))
   end
 
-  test "deleting the only map reseeds it" do
+  test "deleting every map of a mask reseeds only that mask" do
     state = Demo.fixture()
-    map = hd(state.maps)
+    private = Demo.default_mask(state)
+    public = Enum.find(state.masks, &(&1.kind == "public"))
 
-    {{:ok, _}, state} = Demo.delete_map_full(state, map)
-    assert state.maps == []
+    state =
+      Enum.reduce(Demo.list_maps_for_mask(state, private.id), state, fn map, state ->
+        {{:ok, _}, state} = Demo.delete_map_full(state, map)
+        state
+      end)
 
-    state = Demo.reset_map(state)
-    [fresh] = state.maps
+    assert Demo.list_maps_for_mask(state, private.id) == []
+    assert length(Demo.list_systems(state, private.id)) == 0
+    assert length(Demo.list_systems(state, public.id)) == 7
 
-    assert fresh.name == "Demo"
+    {state, fresh} = Demo.reset_map(state, private.id)
+
+    assert fresh.mask_id == private.id
+    assert [%{name: "Demo"}] = Demo.list_maps_for_mask(state, private.id)
     assert length(Demo.list_systems(state, fresh.mask_id)) == 27
+    assert length(Demo.list_systems(state, public.id)) == 7
+  end
+
+  test "the fixture seeds a saved layout and signature life states" do
+    state = Demo.fixture()
+
+    assert Enum.any?(Demo.list_layouts(state), &(&1.name == "Scanning"))
+    assert state.character.login_count == 37
+    assert state.character.signatures_added == 128
+
+    statuses =
+      Enum.map(state.signatures, fn sig ->
+        seconds = DateTime.diff(sig.expires_at, DateTime.utc_now())
+        Ztripwire.Signatures.life_status(seconds)
+      end)
+
+    assert :eol in statuses
+    assert :critical in statuses
+    assert :expired in statuses
+  end
+
+  test "the fixture seeds node activity statistics" do
+    state = Demo.fixture()
+    private = Demo.default_mask(state)
+    stats = Demo.list_system_stats(state, private.id)
+
+    assert map_size(stats) > 0
+    assert Enum.any?(stats, fn {_id, stat} -> stat.jumps > 0 end)
+    assert Enum.any?(stats, fn {_id, stat} -> stat.kills > 0 end)
   end
 
   test "saved demo layouts apply and delete" do

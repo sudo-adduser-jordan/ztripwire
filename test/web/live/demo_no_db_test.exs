@@ -94,6 +94,36 @@ defmodule ZtripwireWeb.DemoNoDbTest do
     render_click(view, "settings-tab", %{"tab" => "account"})
     render_click(view, "settings-tab", %{"tab" => "admin"})
 
+    render_click(view, "switch-mask", %{"id" => "3"})
+    render_click(view, "switch-mask", %{"id" => "4"})
+    render_click(view, "switch-mask", %{"id" => "2"})
+
+    render_click(view, "create-mask", %{"name" => "In Memory", "corporation_id" => ""})
+
+    render_click(view, "add-mask-corporation", %{
+      "mask_id" => "3",
+      "corporation_id" => "98500299",
+      "name" => "Test Corp"
+    })
+
+    render_click(view, "remove-mask-corporation", %{
+      "mask_id" => "3",
+      "corporation_id" => "98500299"
+    })
+
+    render_click(view, "add-mask-member", %{
+      "mask_id" => "3",
+      "eve_id" => "555002",
+      "name" => "Sneaky"
+    })
+
+    render_click(view, "remove-mask-member", %{
+      "mask_id" => "3",
+      "character_id" => "555002"
+    })
+
+    render_click(view, "delete-mask", %{"id" => "3"})
+
     queries = collect_queries([])
     assert queries == []
   end

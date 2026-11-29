@@ -1303,6 +1303,14 @@ defmodule Ztripwire.Mapping do
     |> elem(1)
   end
 
+  def drawn_connections(connections) do
+    cycle = cycle_connection_ids(connections)
+
+    Enum.reject(connections, fn {conn, _from, _to} ->
+      Elixir.MapSet.member?(cycle, conn.id)
+    end)
+  end
+
   defp root_of(parents, id) do
     case Elixir.Map.get(parents, id, id) do
       ^id -> id

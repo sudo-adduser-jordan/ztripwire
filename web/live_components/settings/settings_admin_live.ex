@@ -26,7 +26,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
         <p class="text-sm font-semibold">Mask administration</p>
         <p class="text-xs opacity-60">
-          Manage mask corporations and membership. Create new masks from the Account tab. Demo admins are scoped to demo masks only.
+          Manage mask corporations and membership. Create new masks from the Account tab.
         </p>
         <div
           :for={mask <- @masks}
@@ -109,7 +109,6 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
             </li>
           </ul>
           <form
-            :if={mask.kind != "demo"}
             phx-submit="add-mask-corporation"
             class="mt-2 flex flex-wrap items-center gap-2"
           >

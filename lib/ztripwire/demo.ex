@@ -7,6 +7,7 @@ defmodule Ztripwire.Demo do
   alias Ztripwire.Mapping.{Comment, MapConnection, MapSystem, Signature}
   alias Ztripwire.Mapping.Links
   alias Ztripwire.Mapping.Map, as: ChainMap
+  alias Ztripwire.Masks.{Mask, MaskCorporation}
   alias Ztripwire.Settings
   alias Ztripwire.Signatures, as: SigParser
 
@@ -109,22 +110,201 @@ defmodule Ztripwire.Demo do
 
   def ship_type_id, do: @ship_type_id
 
+  def mates, do: @mates
+
   def fixture, do: Fixture.build()
 
-  def reset_map(%State{mask: mask} = state) do
-    fresh = Fixture.build()
-    map = hd(fresh.maps)
+  def reset_map(%State{} = state, mask_id) do
+    case get_mask(state, mask_id) do
+      nil ->
+        {state, nil}
 
-    %{
-      state
-      | maps: [%{map | mask_id: mask.id}],
-        systems: fresh.systems,
-        connections: fresh.connections,
-        signatures: fresh.signatures,
-        comments: fresh.comments,
-        positions: fresh.positions,
-        next_id: max(state.next_id, fresh.next_id)
-    }
+      mask ->
+        state = delete_chain(state, mask_id)
+        Fixture.build_chain(state, mask)
+    end
+  end
+
+  def default_mask(%State{masks: masks}) do
+    Enum.find(masks, &(&1.kind == "personal")) || List.first(masks)
+  end
+
+  def get_mask(%State{} = state, id),
+    do: Enum.find(state.masks, &(to_string(&1.id) == to_string(id)))
+
+  def list_masks(%State{} = state) do
+    state.masks
+    |> Enum.reject(&(&1.kind == "demo"))
+    |> Enum.sort_by(&{kind_rank(&1.kind), &1.name})
+  end
+
+  def list_masks_for_character(%State{mask_corporations: mask_corporations} = state) do
+    character = state.character
+
+    corporation_mask_ids =
+      mask_corporations
+      |> Enum.filter(fn {_mask_id, rows} ->
+        Enum.any?(rows, &(&1.corporation_id == character.corporation_id))
+      end)
+      |> Enum.map(&elem(&1, 0))
+
+    state.masks
+    |> Enum.reject(&(&1.kind == "demo"))
+    |> Enum.filter(fn mask ->
+      cond do
+        mask.kind in ["personal", "public"] ->
+          true
+
+        mask.kind == "corporation" ->
+          is_integer(character.corporation_id) and
+            (mask.eve_owner_id == character.corporation_id or mask.id in corporation_mask_ids)
+
+        mask.kind == "alliance" ->
+          is_integer(character.alliance_id) and mask.eve_owner_id == character.alliance_id
+
+        true ->
+          member?(state, mask.id, character.id)
+      end
+    end)
+    |> Enum.sort_by(&{kind_rank(&1.kind), &1.name})
+  end
+
+  def list_admin_masks(%State{} = state) do
+    state.masks
+    |> Enum.reject(&(&1.kind in ["personal", "demo"]))
+    |> Enum.sort_by(&{kind_rank(&1.kind), &1.name})
+  end
+
+  def members(%State{} = state, mask_id), do: Map.get(state.members, mask_id, [])
+
+  def member?(%State{} = state, mask_id, character_id) do
+    Enum.any?(members(state, mask_id), &(&1.id == character_id))
+  end
+
+  def create_mask(%State{} = state, attrs) do
+    case Ecto.Changeset.apply_action(Mask.changeset(%Mask{}, attrs), :insert) do
+      {:ok, mask} ->
+        {id, state} = State.take_id(state)
+        now = now()
+        mask = %{mask | id: id, inserted_at: now, updated_at: now}
+
+        members =
+          if state.character do
+            Map.put(state.members, mask.id, [state.character])
+          else
+            state.members
+          end
+
+        {{:ok, mask}, %{state | masks: state.masks ++ [mask], members: members}}
+
+      {:error, changeset} ->
+        {{:error, changeset}, state}
+    end
+  end
+
+  def delete_mask_full(%State{} = state, %Mask{} = mask) do
+    state = delete_chain(state, mask.id)
+
+    {{:ok, mask},
+     %{
+       state
+       | masks: Enum.reject(state.masks, &(&1.id == mask.id)),
+         members: Map.delete(state.members, mask.id),
+         mask_corporations: Map.delete(state.mask_corporations, mask.id)
+     }}
+  end
+
+  def add_mask_corporation(%State{} = state, %Mask{} = mask, corporation_id, name)
+      when is_integer(corporation_id) do
+    case Enum.find(state.masks, &(&1.id == mask.id)) do
+      nil ->
+        {{:error, :not_found}, state}
+
+      mask ->
+        if state
+           |> list_mask_corporations(mask.id)
+           |> Enum.any?(&(&1.corporation_id == corporation_id)) do
+          {{:ok, mask}, state}
+        else
+          {id, state} = State.take_id(state)
+          now = now()
+
+          row = %MaskCorporation{
+            id: id,
+            mask_id: mask.id,
+            corporation_id: corporation_id,
+            name: name,
+            inserted_at: now,
+            updated_at: now
+          }
+
+          rows = list_mask_corporations(state, mask.id) ++ [row]
+          state = put_mask_corporations(state, mask.id, rows)
+          mask = scope_mask_to_corporation(mask, corporation_id)
+          {{:ok, mask}, replace_mask(state, mask)}
+        end
+    end
+  end
+
+  def remove_mask_corporation(%State{} = state, %Mask{} = mask, corporation_id) do
+    case Enum.find(state.masks, &(&1.id == mask.id)) do
+      nil ->
+        {{:error, :not_found}, state}
+
+      mask ->
+        rows =
+          state
+          |> list_mask_corporations(mask.id)
+          |> Enum.reject(&(&1.corporation_id == corporation_id))
+
+        state = put_mask_corporations(state, mask.id, rows)
+
+        mask =
+          if mask.eve_owner_id in [nil, corporation_id] do
+            case rows do
+              [%MaskCorporation{corporation_id: primary} | _] ->
+                %{mask | kind: "corporation", eve_owner_id: primary, owner_type: "corporation"}
+
+              [] ->
+                %{mask | kind: "custom", eve_owner_id: nil, owner_type: nil}
+            end
+          else
+            mask
+          end
+
+        {{:ok, mask}, replace_mask(state, mask)}
+    end
+  end
+
+  def mask_corporation_ids(%State{} = state, %Mask{kind: "corporation"} = mask) do
+    rows = list_mask_corporations(state, mask.id)
+    Enum.uniq(List.wrap(mask.eve_owner_id) ++ Enum.map(rows, & &1.corporation_id))
+  end
+
+  def mask_corporation_ids(_state, _mask), do: []
+
+  def mask_corporations_for_masks(%State{} = state, mask_ids) when is_list(mask_ids) do
+    Map.new(mask_ids, &{&1, list_mask_corporations(state, &1)})
+  end
+
+  def corporations(%State{} = state) do
+    from_rows =
+      state.mask_corporations
+      |> Enum.flat_map(fn {_mask_id, rows} -> rows end)
+      |> Enum.map(&%{id: &1.corporation_id, name: &1.name})
+
+    from_character =
+      case state.character do
+        %Character{corporation_id: id, corporation_name: name} when is_integer(id) ->
+          [%{id: id, name: name || "Corporation #{id}"}]
+
+        _ ->
+          []
+      end
+
+    (from_rows ++ from_character)
+    |> Enum.uniq_by(& &1.id)
+    |> Enum.sort_by(& &1.name)
   end
 
   def list_maps_for_mask(%State{} = state, mask_id) do
@@ -149,28 +329,53 @@ defmodule Ztripwire.Demo do
     |> Enum.sort_by(& &1.id)
   end
 
-  def list_chain_systems(%State{} = state, %ChainMap{} = view, true) do
-    state
-    |> list_systems(view.mask_id)
-    |> with_positions(state, view)
+  def list_chain_systems(%State{} = state, %ChainMap{} = view, show_all) do
+    systems =
+      case show_all do
+        true ->
+          list_systems(state, view.mask_id)
+
+        _ ->
+          visible = list_visible_systems(state, view.mask_id)
+
+          case home_system_id(state, view) do
+            nil ->
+              visible
+
+            home_id ->
+              reachable = reachable_ids(state, view.mask_id, home_id)
+              Enum.filter(visible, &MapSet.member?(reachable, &1.id))
+          end
+      end
+
+    layout_systems(state, view, systems)
   end
 
-  def list_chain_systems(%State{} = state, %ChainMap{} = view, _show_all) do
-    systems = state |> list_visible_systems(view.mask_id) |> with_positions(state, view)
+  defp layout_systems(%State{} = state, %ChainMap{} = view, systems) do
+    ids = MapSet.new(systems, & &1.id)
 
-    case home_system_id(state, view) do
-      nil ->
-        systems
+    connections =
+      state.connections
+      |> Enum.filter(&(&1.mask_id == view.mask_id))
+      |> Enum.filter(fn conn ->
+        MapSet.member?(ids, conn.from_system_id) and MapSet.member?(ids, conn.to_system_id)
+      end)
+      |> Enum.map(fn conn ->
+        {conn, get_system(state, conn.from_system_id), get_system(state, conn.to_system_id)}
+      end)
+      |> Mapping.drawn_connections()
 
-      home_id ->
-        reachable = reachable_ids(state, view.mask_id, home_id)
-        Enum.filter(systems, &MapSet.member?(reachable, &1.id))
-    end
-  end
+    positions =
+      Mapping.tree_layout(
+        systems,
+        connections,
+        layout_orientation(state.settings),
+        layout_spacing(state.settings),
+        root_id: home_system_id(state, view)
+      )
 
-  defp with_positions(systems, %State{} = state, %ChainMap{} = view) do
     Enum.map(systems, fn system ->
-      case Map.get(state.positions, {view.id, system.id}) do
+      case positions[system.id] do
         %{x: x, y: y} -> %{system | x: x, y: y}
         _ -> system
       end
@@ -520,28 +725,44 @@ defmodule Ztripwire.Demo do
     end
   end
 
-  def members(%State{} = state, mask_id), do: Map.get(state.members, mask_id, [])
+  def add_member(%State{} = state, mask_id, eve_id, name)
+      when is_integer(eve_id) and is_binary(name) do
+    case get_mask(state, mask_id) do
+      nil ->
+        {{:error, :forbidden}, state}
 
-  def add_member(%State{mask: mask} = state, mask_id, eve_id, name)
-      when mask_id == mask.id and is_integer(eve_id) do
-    {id, state} = State.take_id(state)
-    now = now()
+      _mask ->
+        case find_character(state, eve_id) do
+          nil ->
+            character = %Character{
+              id: eve_id,
+              eve_id: eve_id,
+              name: name,
+              is_admin: false,
+              ship_on_chain: true,
+              character_on_chain: true,
+              automapper: false,
+              tracked: false,
+              inserted_at: now(),
+              updated_at: now()
+            }
 
-    character = %Character{
-      id: id,
-      eve_id: eve_id,
-      name: name,
-      is_admin: false,
-      ship_on_chain: true,
-      character_on_chain: true,
-      automapper: true,
-      tracked: true,
-      inserted_at: now,
-      updated_at: now
-    }
+            members =
+              Map.update(state.members, mask_id, [character], &(&1 ++ [character]))
 
-    members = Map.update(state.members, mask_id, [character], &(&1 ++ [character]))
-    {{:ok, character}, %{state | members: members}}
+            {{:ok, character}, %{state | members: members}}
+
+          character ->
+            members =
+              Map.update(state.members, mask_id, [character], fn current ->
+                if Enum.any?(current, &(&1.id == character.id)),
+                  do: current,
+                  else: current ++ [character]
+              end)
+
+            {{:ok, character}, %{state | members: members}}
+        end
+    end
   end
 
   def add_member(%State{} = state, _mask_id, _eve_id, _name), do: {{:error, :forbidden}, state}
@@ -608,24 +829,14 @@ defmodule Ztripwire.Demo do
             signatures:
               Enum.reject(state.signatures, &MapSet.member?(system_ids, &1.map_system_id)),
             comments: Enum.reject(state.comments, &MapSet.member?(system_ids, &1.map_system_id)),
-            stats: Enum.reject(state.stats, &MapSet.member?(system_ids, &1.map_system_id)),
-            positions:
-              Enum.reject(state.positions, fn {{view_id, _system_id}, _} ->
-                Enum.any?(state.maps, &(&1.id == view_id and &1.mask_id == map.mask_id))
-              end)
+            stats: Enum.reject(state.stats, &MapSet.member?(system_ids, &1.map_system_id))
         }
       else
-        %{state | positions: Map.drop(state.positions, positions_for(state, map.id))}
+        state
       end
 
     state = %{state | maps: Enum.reject(state.maps, &(&1.id == map.id))}
     {{:ok, map}, state}
-  end
-
-  defp positions_for(%State{} = state, view_id) do
-    state.positions
-    |> Map.keys()
-    |> Enum.filter(fn {id, _system_id} -> id == view_id end)
   end
 
   def add_system_to_map(%State{} = state, %ChainMap{} = map, attrs, opts \\ []) do
@@ -670,16 +881,7 @@ defmodule Ztripwire.Demo do
     end
   end
 
-  defp ensure_view_position(%State{} = state, %ChainMap{} = view, %MapSystem{} = system) do
-    key = {view.id, system.id}
-
-    if Map.has_key?(state.positions, key) do
-      {state, system}
-    else
-      positions = Map.put(state.positions, key, %{x: system.x, y: system.y})
-      {%{state | positions: positions}, system}
-    end
-  end
+  defp ensure_view_position(%State{} = state, _view, system), do: {state, system}
 
   def ensure_chain_system(%State{} = state, %ChainMap{} = map, attrs) do
     solar = attrs[:solar_system_id] || attrs["solar_system_id"]
@@ -807,35 +1009,17 @@ defmodule Ztripwire.Demo do
         end)
       end)
 
-    positions =
-      state.positions
-      |> Enum.reduce(%{}, fn
-        {{view_id, system_id}, position}, acc when system_id == source.id ->
-          Map.put_new(acc, {view_id, target.id}, position)
-
-        {key, position}, acc ->
-          Map.put(acc, key, position)
-      end)
-
     %{
       state
       | systems: Enum.reject(state.systems, &(&1.id == source.id)),
         signatures: signatures,
         comments: comments,
         connections: connections,
-        positions: positions,
         stats: Enum.reject(state.stats, &(&1.map_system_id == source.id))
     }
   end
 
-  def put_view_positions(%State{} = state, %ChainMap{} = view, positions) do
-    updated =
-      Enum.reduce(positions, state.positions, fn {system_id, %{x: x, y: y}}, acc ->
-        Map.put(acc, {view.id, system_id}, %{x: x, y: y})
-      end)
-
-    {{:ok, nil}, %{state | positions: updated}}
-  end
+  def put_view_positions(%State{} = state, %ChainMap{}, _positions), do: {{:ok, nil}, state}
 
   def unhide_systems(%State{} = state, ids) do
     id_set = MapSet.new(ids)
@@ -1087,6 +1271,7 @@ defmodule Ztripwire.Demo do
 
   def create_comment(%State{} = state, %MapSystem{} = system, attrs, character \\ nil) do
     character_id = if is_struct(character, Character), do: character.id, else: nil
+    mask = mask_for_system(state, system)
 
     attrs =
       attrs
@@ -1095,7 +1280,7 @@ defmodule Ztripwire.Demo do
         map_system_id: system.id,
         character_id: character_id,
         updated_by_id: character_id,
-        mask_id: state.mask.id
+        mask_id: mask && mask.id
       })
 
     case Ecto.Changeset.apply_action(Comment.changeset(%Comment{}, attrs), :insert) do
@@ -1108,7 +1293,7 @@ defmodule Ztripwire.Demo do
           | id: id,
             character: if(is_struct(character, Character), do: character),
             updated_by: if(is_struct(character, Character), do: character),
-            mask: state.mask,
+            mask: mask,
             inserted_at: now,
             updated_at: now
         }
@@ -1569,6 +1754,7 @@ defmodule Ztripwire.Demo do
 
       bodies = Mapping.welcome_notes() |> Enum.reject(&(&1 in existing))
       now = now()
+      mask = mask_for_system(state, system)
 
       {comments, state} =
         Enum.map_reduce(bodies, state, fn body, state ->
@@ -1579,8 +1765,8 @@ defmodule Ztripwire.Demo do
             map_system_id: system.id,
             character_id: state.character && state.character.id,
             character: state.character,
-            mask_id: state.mask.id,
-            mask: state.mask,
+            mask_id: mask && mask.id,
+            mask: mask,
             body: body,
             inserted_at: now,
             updated_at: now
@@ -1594,6 +1780,92 @@ defmodule Ztripwire.Demo do
       {state, system}
     end
   end
+
+  defp delete_chain(%State{} = state, mask_id) do
+    system_ids =
+      state.systems
+      |> Enum.filter(&(&1.mask_id == mask_id))
+      |> Enum.map(& &1.id)
+      |> MapSet.new()
+
+    %{
+      state
+      | maps: Enum.reject(state.maps, &(&1.mask_id == mask_id)),
+        systems: Enum.reject(state.systems, &MapSet.member?(system_ids, &1.id)),
+        connections: Enum.reject(state.connections, &(&1.mask_id == mask_id)),
+        signatures: Enum.reject(state.signatures, &MapSet.member?(system_ids, &1.map_system_id)),
+        comments: Enum.reject(state.comments, &MapSet.member?(system_ids, &1.map_system_id)),
+        stats: Enum.reject(state.stats, &MapSet.member?(system_ids, &1.map_system_id))
+    }
+  end
+
+  defp list_mask_corporations(%State{} = state, mask_id),
+    do: Map.get(state.mask_corporations, mask_id, [])
+
+  defp put_mask_corporations(%State{} = state, mask_id, rows),
+    do: %{state | mask_corporations: Map.put(state.mask_corporations, mask_id, rows)}
+
+  defp scope_mask_to_corporation(%Mask{kind: "custom"} = mask, corporation_id) do
+    %{mask | kind: "corporation", eve_owner_id: corporation_id, owner_type: "corporation"}
+  end
+
+  defp scope_mask_to_corporation(
+         %Mask{kind: "corporation", eve_owner_id: nil} = mask,
+         corporation_id
+       ) do
+    %{mask | eve_owner_id: corporation_id, owner_type: "corporation"}
+  end
+
+  defp scope_mask_to_corporation(mask, _corporation_id), do: mask
+
+  defp replace_mask(%State{} = state, %Mask{} = mask) do
+    %{state | masks: Enum.map(state.masks, &if(&1.id == mask.id, do: mask, else: &1))}
+  end
+
+  defp find_character(%State{} = state, eve_id) do
+    state.members
+    |> Map.values()
+    |> List.flatten()
+    |> Enum.find(&(&1.eve_id == eve_id))
+    |> case do
+      nil ->
+        case state.character do
+          %Character{eve_id: ^eve_id} = character -> character
+          _ -> nil
+        end
+
+      character ->
+        character
+    end
+  end
+
+  defp mask_for_system(%State{} = state, %MapSystem{mask_id: mask_id}) do
+    get_mask(state, mask_id) || default_mask(state)
+  end
+
+  defp kind_rank("personal"), do: 0
+  defp kind_rank("public"), do: 1
+  defp kind_rank("corporation"), do: 2
+  defp kind_rank("alliance"), do: 3
+  defp kind_rank("custom"), do: 4
+  defp kind_rank("demo"), do: 5
+  defp kind_rank(_), do: 6
+
+  defp layout_orientation(%Settings.UserSettings{map_layout: "top"}), do: "down"
+  defp layout_orientation(%Settings.UserSettings{map_layout: "bottom"}), do: "up"
+  defp layout_orientation(%Settings.UserSettings{map_layout: "left"}), do: "right"
+  defp layout_orientation(%Settings.UserSettings{map_layout: "right"}), do: "left"
+
+  defp layout_orientation(%Settings.UserSettings{map_layout: layout})
+       when layout in ["down", "up", "left", "right"],
+       do: layout
+
+  defp layout_orientation(_settings), do: "down"
+
+  defp layout_spacing(%Settings.UserSettings{node_spacing: spacing}) when is_number(spacing),
+    do: spacing / 100
+
+  defp layout_spacing(_settings), do: 1.0
 
   defp normalize_layout(%Layout{} = layout) do
     %{

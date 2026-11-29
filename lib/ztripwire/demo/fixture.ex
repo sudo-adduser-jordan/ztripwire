@@ -1,10 +1,30 @@
 defmodule Ztripwire.Demo.Fixture do
   alias Ztripwire.Accounts.Character
   alias Ztripwire.Demo.State
-  alias Ztripwire.Mapping.{Comment, MapConnection, MapSystem, Signature}
+  alias Ztripwire.Layouts
+  alias Ztripwire.Layouts.Layout
+  alias Ztripwire.Mapping.{Comment, MapConnection, MapSystem, Signature, SystemStat}
   alias Ztripwire.Mapping.Map, as: ChainMap
   alias Ztripwire.Masks.Mask
+  alias Ztripwire.Masks.MaskCorporation
   alias Ztripwire.Settings.UserSettings
+
+  @corporation_id 98_500_001
+  @corporation_name "Demo Corporation"
+  @alliance_id 99_000_001
+  @alliance_name "Nine Lives Coalition"
+
+  @masks [
+    %{id: 2, name: "Private", kind: "personal"},
+    %{id: 3, name: "Public", kind: "public"},
+    %{
+      id: 4,
+      name: @corporation_name,
+      kind: "corporation",
+      eve_owner_id: @corporation_id,
+      owner_type: "corporation"
+    }
+  ]
 
   @systems [
     %{
@@ -120,7 +140,8 @@ defmodule Ztripwire.Demo.Fixture do
         sig_id: "DEF-456",
         kind: "signature",
         site_type: "combat",
-        type_name: "Serpentis Frigate Den"
+        type_name: "Serpentis Frigate Den",
+        life_length: 1_800
       },
       %{sig_id: "GHI-789", kind: "signature", site_type: "data", type_name: "Ruined Data Site"}
     ],
@@ -268,6 +289,13 @@ defmodule Ztripwire.Demo.Fixture do
       },
       %{sig_id: "TUV-678", kind: "anomaly", site_type: "combat", type_name: "Forsaken Hub"},
       %{sig_id: "WXY-901", kind: "signature", site_type: "data", type_name: "Central Data Site"},
+      %{
+        sig_id: "GHI-789",
+        kind: "signature",
+        site_type: "data",
+        type_name: "Ruined Data Site",
+        life_length: 10_800
+      },
       %{sig_id: "AAA-111", kind: "signature", site_type: "unknown"},
       %{sig_id: "BBB-222", kind: "signature", site_type: "unknown"}
     ],
@@ -289,6 +317,13 @@ defmodule Ztripwire.Demo.Fixture do
         kind: "signature",
         site_type: "gas",
         type_name: "Vast Frontier Reservoir"
+      },
+      %{
+        sig_id: "ZZZ-001",
+        kind: "signature",
+        site_type: "relic",
+        type_name: "Ruined Relic Site",
+        expires_in: -3_600
       },
       %{sig_id: "CCC-333", kind: "signature", site_type: "unknown"}
     ],
@@ -499,6 +534,231 @@ defmodule Ztripwire.Demo.Fixture do
     ]
   }
 
+  @public_systems [
+    %{
+      solar_system_id: 31_000_005,
+      name: "Thera",
+      alias: "Home",
+      sys_class: "Thera",
+      x: 120.0,
+      y: 120.0
+    },
+    %{solar_system_id: 30_000_142, name: "Jita", security: 0.9, x: 360.0, y: 260.0},
+    %{solar_system_id: 30_002_187, name: "Amarr", security: 1.0, x: 620.0, y: 140.0},
+    %{solar_system_id: 31_000_003, name: "J150323", sys_class: "C5", x: 620.0, y: 340.0},
+    %{
+      solar_system_id: 31_000_018,
+      name: "J150334",
+      sys_class: "C1",
+      effect: "Pulsar",
+      x: 380.0,
+      y: 470.0
+    },
+    %{
+      solar_system_id: 31_000_040,
+      name: "J150400",
+      sys_class: "C4",
+      statics: ["C247"],
+      x: 860.0,
+      y: 260.0
+    },
+    %{unknown: true, solar_system_id: 0, name: "unknown", x: 860.0, y: 470.0}
+  ]
+
+  @public_links [
+    {0, 1, "R943", "stable", "stable"},
+    {0, 3, "U210", "stable", "stable"},
+    {1, 2, "B274", "stable", "stable"},
+    {3, 4, "N770", "stable", "stable"},
+    {3, 5, "Y790", "stable", "stable"},
+    {5, 6, "K162", "stable", "stable"}
+  ]
+
+  @public_signatures %{
+    0 => [
+      %{
+        sig_id: "THR-101",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (R943)"
+      },
+      %{
+        sig_id: "THR-102",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (U210)"
+      },
+      %{sig_id: "THR-103", kind: "signature", site_type: "relic", type_name: "Ruined Relic Site"}
+    ],
+    1 => [
+      %{
+        sig_id: "JIT-201",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (R943)"
+      },
+      %{
+        sig_id: "JIT-202",
+        kind: "signature",
+        site_type: "data",
+        type_name: "Central Data Site",
+        life_length: 7_200
+      }
+    ],
+    2 => [
+      %{
+        sig_id: "AMA-301",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (B274)"
+      }
+    ],
+    3 => [
+      %{
+        sig_id: "C5A-401",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (U210)"
+      },
+      %{
+        sig_id: "C5A-402",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (N770)"
+      },
+      %{
+        sig_id: "C5A-403",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (Y790)"
+      },
+      %{sig_id: "C5A-404", kind: "anomaly", site_type: "combat", type_name: "Sanctum"}
+    ],
+    4 => [
+      %{
+        sig_id: "C1B-501",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (N770)"
+      }
+    ],
+    5 => [
+      %{
+        sig_id: "C4C-601",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (Y790)"
+      },
+      %{
+        sig_id: "C4C-602",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (K162)"
+      },
+      %{
+        sig_id: "C4C-603",
+        kind: "signature",
+        site_type: "gas",
+        type_name: "Vast Frontier Reservoir"
+      }
+    ]
+  }
+
+  @corporation_systems [
+    %{
+      solar_system_id: 31_000_050,
+      name: "J150500",
+      alias: "Home",
+      sys_class: "C4",
+      effect: "Wolf Rayet",
+      statics: ["C247"],
+      x: 120.0,
+      y: 120.0
+    },
+    %{solar_system_id: 30_000_142, name: "Jita", security: 0.9, x: 380.0, y: 260.0},
+    %{solar_system_id: 30_002_537, name: "Rens", security: 0.9, x: 620.0, y: 140.0},
+    %{solar_system_id: 30_000_216, name: "Dodixie", security: 0.9, x: 620.0, y: 340.0},
+    %{solar_system_id: 31_000_051, name: "J150501", sys_class: "C3", x: 380.0, y: 470.0},
+    %{unknown: true, solar_system_id: 0, name: "unknown", x: 860.0, y: 260.0}
+  ]
+
+  @corporation_links [
+    {0, 1, "B520", "stable", "stable"},
+    {0, 2, "B274", "stable", "stable"},
+    {0, 3, "N110", "stable", "stable"},
+    {0, 4, "C247", "stable", "stable"},
+    {4, 5, "K162", "stable", "stable"}
+  ]
+
+  @corporation_signatures %{
+    0 => [
+      %{
+        sig_id: "CRP-101",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (B520)"
+      },
+      %{
+        sig_id: "CRP-102",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (B274)"
+      },
+      %{
+        sig_id: "CRP-103",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (N110)"
+      },
+      %{
+        sig_id: "CRP-104",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (C247)"
+      },
+      %{sig_id: "CRP-105", kind: "anomaly", site_type: "combat", type_name: "Forsaken Hub"}
+    ],
+    1 => [
+      %{
+        sig_id: "CRJ-201",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (B520)"
+      },
+      %{sig_id: "CRJ-202", kind: "signature", site_type: "relic", type_name: "Ruined Relic Site"}
+    ],
+    2 => [
+      %{
+        sig_id: "CRR-301",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (B274)"
+      }
+    ],
+    3 => [
+      %{
+        sig_id: "CRD-401",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (N110)"
+      }
+    ],
+    4 => [
+      %{
+        sig_id: "CRC-501",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (C247)"
+      },
+      %{
+        sig_id: "CRC-502",
+        kind: "signature",
+        site_type: "wormhole",
+        type_name: "Unstable Wormhole (K162)"
+      }
+    ]
+  }
+
   @paste Enum.join(
            [
              "TUV-679\tCosmic Signature\tUnstable Wormhole (M555)\t100.00%\t1.21 AU",
@@ -514,13 +774,83 @@ defmodule Ztripwire.Demo.Fixture do
 
   def paste, do: @paste
 
-  def build do
-    now = DateTime.utc_now() |> DateTime.truncate(:second)
+  def corporation_id, do: @corporation_id
 
-    character = %Character{
+  def corporation_name, do: @corporation_name
+
+  def alliance_id, do: @alliance_id
+
+  def alliance_name, do: @alliance_name
+
+  def build do
+    now = now()
+
+    state = %State{
+      character: build_character(now),
+      masks: [],
+      members: %{},
+      mask_corporations: %{},
+      settings: %UserSettings{},
+      layouts: [],
+      next_id: 10
+    }
+
+    {masks, state} = build_masks(state, now)
+    state = seed_memberships(state, masks, now)
+    state = seed_mask_corporations(state, masks, now)
+
+    [private, public, corporation] = masks
+    {state, private_map} = build_chain(state, private, now, 5)
+    state = add_extra_view(state, private_map, now)
+    {state, _map} = build_chain(state, public, now, 7)
+    {state, _map} = build_chain(state, corporation, now, 8)
+
+    state
+    |> seed_stats(now)
+    |> seed_layout(now)
+  end
+
+  def build_chain(%State{} = state, %Mask{} = mask, now \\ nil, map_id \\ nil) do
+    now = now || now()
+    {map_id, state} = if map_id, do: {map_id, state}, else: State.take_id(state)
+    template = template(mask)
+
+    map = %ChainMap{
+      id: map_id,
+      name: template.map.name,
+      mask_id: mask.id,
+      home_solar_system_id: template.map.home_solar_system_id,
+      home_name: template.map.home_name,
+      inserted_at: now,
+      updated_at: now
+    }
+
+    {systems, state} = build_systems(state, mask, template.systems, now)
+    {connections, state} = build_connections(state, mask, template.links, systems, now)
+    {signatures, state} = build_signatures(state, systems, template.signatures, now)
+    {comments, state} = build_comments(state, systems, mask, template.notes, now)
+
+    state = %{
+      state
+      | maps: state.maps ++ [map],
+        systems: state.systems ++ systems,
+        connections: state.connections ++ connections,
+        signatures: state.signatures ++ signatures,
+        comments: state.comments ++ comments
+    }
+
+    {state, map}
+  end
+
+  defp build_character(now) do
+    %Character{
       id: 1,
       eve_id: Ztripwire.Demo.character_eve_id(),
       name: Ztripwire.Demo.character_name(),
+      corporation_id: @corporation_id,
+      corporation_name: @corporation_name,
+      alliance_id: @alliance_id,
+      alliance_name: @alliance_name,
       is_admin: true,
       ship_on_chain: true,
       character_on_chain: true,
@@ -528,66 +858,138 @@ defmodule Ztripwire.Demo.Fixture do
       tracked: true,
       refresh_token: nil,
       last_login_at: now,
+      login_count: 37,
+      systems_visited: 84,
+      signatures_added: 128,
+      signatures_updated: 34,
+      signatures_deleted: 7,
+      wormholes_added: 46,
+      wormholes_updated: 12,
+      wormholes_deleted: 3,
+      comments_added: 19,
+      comments_updated: 4,
+      comments_deleted: 1,
       inserted_at: now,
       updated_at: now
-    }
-
-    mask = %Mask{
-      id: 2,
-      name: "Demo Mask",
-      kind: "demo",
-      owner_character_id: character.id,
-      inserted_at: now,
-      updated_at: now
-    }
-
-    map = %ChainMap{
-      id: 3,
-      name: "Demo",
-      mask_id: mask.id,
-      home_solar_system_id: 31_000_001,
-      home_name: "J150321",
-      inserted_at: now,
-      updated_at: now
-    }
-
-    state = %State{
-      character: character,
-      mask: mask,
-      maps: [map],
-      members: %{mask.id => [character]},
-      settings: %UserSettings{},
-      layouts: [],
-      next_id: 10
-    }
-
-    {systems, state} = build_systems(state, map, now)
-    {connections, state} = build_connections(state, map, systems, now)
-    {signatures, state} = build_signatures(state, systems, character, now)
-    {comments, state} = build_comments(state, systems, mask, character, now)
-
-    positions =
-      Map.new(systems, fn system ->
-        {{map.id, system.id}, %{x: system.x, y: system.y}}
-      end)
-
-    %{
-      state
-      | systems: systems,
-        connections: connections,
-        signatures: signatures,
-        comments: comments,
-        positions: positions
     }
   end
 
-  defp build_systems(state, map, now) do
-    Enum.map_reduce(@systems, state, fn attrs, state ->
+  defp build_masks(state, now) do
+    Enum.map_reduce(@masks, state, fn attrs, state ->
+      mask = %Mask{
+        id: attrs.id,
+        name: attrs.name,
+        kind: attrs.kind,
+        eve_owner_id: attrs[:eve_owner_id],
+        owner_type: attrs[:owner_type],
+        inserted_at: now,
+        updated_at: now
+      }
+
+      {mask, %{state | masks: state.masks ++ [mask]}}
+    end)
+  end
+
+  defp seed_memberships(state, masks, now) do
+    private = Enum.find(masks, &(&1.kind == "personal"))
+    public = Enum.find(masks, &(&1.kind == "public"))
+    corporation = Enum.find(masks, &(&1.kind == "corporation"))
+    mates = Enum.map(Ztripwire.Demo.mates(), &mate_character(&1, now))
+
+    members = %{
+      private.id => [state.character],
+      public.id => [state.character],
+      corporation.id => [state.character | mates]
+    }
+
+    %{state | members: members}
+  end
+
+  defp seed_mask_corporations(state, masks, now) do
+    corporation = Enum.find(masks, &(&1.kind == "corporation"))
+
+    row = %MaskCorporation{
+      id: 1,
+      mask_id: corporation.id,
+      corporation_id: @corporation_id,
+      name: @corporation_name,
+      inserted_at: now,
+      updated_at: now
+    }
+
+    %{state | mask_corporations: %{corporation.id => [row]}}
+  end
+
+  defp mate_character(mate, now) do
+    %Character{
+      id: mate.eve_id,
+      eve_id: mate.eve_id,
+      name: mate.name,
+      corporation_id: @corporation_id,
+      corporation_name: @corporation_name,
+      alliance_id: @alliance_id,
+      alliance_name: @alliance_name,
+      is_admin: false,
+      ship_on_chain: true,
+      character_on_chain: true,
+      automapper: false,
+      tracked: false,
+      inserted_at: now,
+      updated_at: now
+    }
+  end
+
+  defp template(%Mask{kind: "personal"}) do
+    %{
+      map: %{name: "Demo", home_solar_system_id: 31_000_001, home_name: "J150321"},
+      systems: @systems,
+      links: @links,
+      signatures: @signatures,
+      notes: [@paste]
+    }
+  end
+
+  defp template(%Mask{kind: "public"}) do
+    %{
+      map: %{name: "Thera Run", home_solar_system_id: 31_000_005, home_name: "Thera"},
+      systems: @public_systems,
+      links: @public_links,
+      signatures: @public_signatures,
+      notes: []
+    }
+  end
+
+  defp template(%Mask{kind: "corporation"}) do
+    %{
+      map: %{
+        name: "Demo Corporation",
+        home_solar_system_id: 31_000_050,
+        home_name: "J150500"
+      },
+      systems: @corporation_systems,
+      links: @corporation_links,
+      signatures: @corporation_signatures,
+      notes: []
+    }
+  end
+
+  defp template(%Mask{}) do
+    %{
+      map: %{name: "Home", home_solar_system_id: 30_000_142, home_name: "Jita"},
+      systems: [%{solar_system_id: 30_000_142, name: "Jita", security: 0.9, x: 880.0, y: 380.0}],
+      links: [],
+      signatures: %{},
+      notes: []
+    }
+  end
+
+  defp build_systems(state, mask, specs, now) do
+    Enum.map_reduce(specs, state, fn attrs, state ->
       {id, state} = State.take_id(state)
 
       system = %MapSystem{
         id: id,
-        mask_id: map.mask_id,
+        mask_id: mask.id,
         solar_system_id: attrs[:solar_system_id],
         name: attrs[:name],
         alias: attrs[:alias],
@@ -607,15 +1009,15 @@ defmodule Ztripwire.Demo.Fixture do
     end)
   end
 
-  defp build_connections(state, map, systems, now) do
-    Enum.map_reduce(@links, state, fn {from_idx, to_idx, hole_type, mass, time}, state ->
+  defp build_connections(state, mask, links, systems, now) do
+    Enum.map_reduce(links, state, fn {from_idx, to_idx, hole_type, mass, time}, state ->
       {id, state} = State.take_id(state)
       from = Enum.at(systems, from_idx)
       to = Enum.at(systems, to_idx)
 
       connection = %MapConnection{
         id: id,
-        mask_id: map.mask_id,
+        mask_id: mask.id,
         from_system_id: from.id,
         to_system_id: to.id,
         from_system: from,
@@ -631,16 +1033,24 @@ defmodule Ztripwire.Demo.Fixture do
     end)
   end
 
-  defp build_signatures(state, systems, character, now) do
+  defp build_signatures(state, systems, specs, now) do
+    character = state.character
+
     systems
     |> Enum.with_index()
     |> Enum.flat_map_reduce(state, fn {system, idx}, state ->
-      @signatures
+      specs
       |> Elixir.Map.get(idx, [])
       |> Enum.map_reduce(state, fn attrs, state ->
         {id, state} = State.take_id(state)
         life = attrs[:life_length] || 259_200
         inserted = DateTime.add(now, -idx * 37 - 5, :minute)
+
+        expires_at =
+          case attrs[:expires_in] do
+            nil -> DateTime.add(now, life, :second)
+            seconds -> DateTime.add(now, seconds, :second)
+          end
 
         signature = %Signature{
           id: id,
@@ -652,7 +1062,7 @@ defmodule Ztripwire.Demo.Fixture do
           site_type: attrs[:site_type] || "unknown",
           bookmark: attrs[:bookmark],
           life_length: life,
-          expires_at: DateTime.add(now, life, :second),
+          expires_at: expires_at,
           created_by_id: character.id,
           updated_by_id: character.id,
           created_by: character,
@@ -666,10 +1076,9 @@ defmodule Ztripwire.Demo.Fixture do
     end)
   end
 
-  defp build_comments(state, systems, mask, character, now) do
+  defp build_comments(state, systems, mask, extra, now) do
     jita = Enum.find(systems, &(&1.name == "Jita")) || List.first(systems)
-
-    bodies = Ztripwire.Mapping.welcome_notes() ++ [@paste]
+    bodies = Ztripwire.Mapping.welcome_notes() ++ extra
 
     Enum.map_reduce(bodies, state, fn body, state ->
       {id, state} = State.take_id(state)
@@ -677,8 +1086,8 @@ defmodule Ztripwire.Demo.Fixture do
       comment = %Comment{
         id: id,
         map_system_id: jita.id,
-        character_id: character.id,
-        character: character,
+        character_id: state.character.id,
+        character: state.character,
         mask_id: mask.id,
         mask: mask,
         body: body,
@@ -689,4 +1098,73 @@ defmodule Ztripwire.Demo.Fixture do
       {comment, state}
     end)
   end
+
+  defp add_extra_view(state, %ChainMap{} = primary, now) do
+    systems =
+      state.systems
+      |> Enum.filter(&(&1.mask_id == primary.mask_id))
+      |> Enum.sort_by(& &1.id)
+
+    jita = Enum.find(systems, &(&1.name == "Jita"))
+
+    if jita do
+      map = %ChainMap{
+        id: 6,
+        name: "Trade Hub",
+        mask_id: primary.mask_id,
+        home_solar_system_id: jita.solar_system_id,
+        home_name: jita.name,
+        inserted_at: now,
+        updated_at: now
+      }
+
+      %{state | maps: state.maps ++ [map]}
+    else
+      state
+    end
+  end
+
+  defp seed_stats(state, now) do
+    systems = Enum.filter(state.systems, &(&1.mask_id == hd(state.masks).id))
+
+    stats =
+      [
+        {Enum.find(systems, &(&1.name == "Jita")), 18, 4, 12},
+        {Enum.find(systems, &(&1.alias == "Home")), 7, 0, 9},
+        {Enum.find(systems, &(&1.name == "J150324")), 3, 2, 5},
+        {Enum.find(systems, &(&1.name == "J150325")), 0, 3, 2}
+      ]
+      |> Enum.reject(fn {system, _jumps, _kills, _visits} -> is_nil(system) end)
+      |> Enum.map(fn {system, jumps, kills, visits} ->
+        %SystemStat{
+          map_system_id: system.id,
+          jumps: jumps,
+          kills: kills,
+          visits: visits,
+          recorded_at: now
+        }
+      end)
+
+    %{state | stats: stats}
+  end
+
+  defp seed_layout(state, now) do
+    widgets =
+      Layouts.core_layouts()
+      |> Enum.find(&(&1.id == "core:signatures-focus"))
+      |> Map.fetch!(:widgets)
+
+    layout = %Layout{
+      id: 900,
+      name: "Scanning",
+      owner_character_id: state.character.id,
+      widgets: widgets,
+      inserted_at: now,
+      updated_at: now
+    }
+
+    %{state | layouts: [layout]}
+  end
+
+  defp now, do: DateTime.utc_now() |> DateTime.truncate(:second)
 end

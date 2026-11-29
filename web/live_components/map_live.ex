@@ -17,11 +17,12 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
   @occupant_row_gap 4
   @occupant_tip_pad 8
   @occupant_badge_inset 6
-  @map_width 1000.0
 
   def update(assigns, socket) do
     mask_id = Map.get(assigns, :mask_id)
     data = Map.get(assigns, :demo_state) || :db
+    map = Map.get(assigns, :map)
+    map_changed? = Map.get(socket.assigns, :pan_map_id) != (map && map.id)
     systems = Map.get_lazy(assigns, :systems, fn -> Data.list_visible_systems(data, mask_id) end)
 
     connections =
@@ -31,15 +32,19 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
       |> with_system_positions(systems)
 
     collapsed = collapse_set(assigns, systems)
-    root_id = Mapping.chain_home_id(systems, Map.get(assigns, :map))
-    hidden = Mapping.collapse_hidden_ids(systems, connections, collapsed, root_id: root_id)
-    counts = Mapping.collapse_hidden_counts(systems, connections, collapsed, root_id: root_id)
+    root_id = Mapping.chain_home_id(systems, map)
+    layout_connections = Mapping.drawn_connections(chain_connection_pairs(systems, connections))
+    hidden = Mapping.collapse_hidden_ids(systems, layout_connections, collapsed, root_id: root_id)
+
+    counts =
+      Mapping.collapse_hidden_counts(systems, layout_connections, collapsed, root_id: root_id)
+
     visible = Enum.reject(systems, &Elixir.MapSet.member?(hidden, &1.id))
 
     stats = Map.get_lazy(assigns, :stats, fn -> Data.list_system_stats(data, mask_id) end)
     occupants = Map.get(assigns, :occupants, [])
     zoom = map_zoom(Map.get(assigns, :map_scale))
-    {pan_x, pan_y} = Mapping.home_center(visible, Map.get(assigns, :map), zoom)
+    {pan_x, pan_y} = Mapping.home_center(visible, map, zoom)
     {view_w, view_h} = Mapping.view_size(zoom)
     {node_w, node_h} = Mapping.node_size()
 
@@ -58,14 +63,14 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
      |> assign(:node_h, node_h)
      |> assign(:node_radius, node_radius(Map.get(assigns, :node_roundness), node_h))
      |> assign(:wh_sigs, wormhole_sigs(data, mask_id))
-     |> assign_new(:pan_x, fn -> pan_x end)
-     |> assign_new(:pan_y, fn -> pan_y end)
+     |> assign(:pan_map_id, map && map.id)
+     |> assign_pan(pan_x, pan_y, map_changed?)
      |> assign_new(:view_w, fn -> view_w end)
      |> assign_new(:view_h, fn -> view_h end)
      |> assign_new(:map_locked, fn -> false end)
      |> assign_new(:show_row_guides, fn -> true end)
      |> assign_new(:show_row_counts, fn -> true end)
-     |> assign_new(:angled_lines, fn -> true end)
+     |> assign_new(:map_layout, fn -> "top" end)
      |> assign_new(:show_jump_lines, fn -> true end)
      |> assign_new(:show_line_glow, fn -> true end)
      |> assign_new(:show_node_badges, fn -> true end)
@@ -77,6 +82,14 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
   defp node_radius("square", _node_h), do: 0.0
   defp node_radius("rounded", node_h), do: node_h / 4
   defp node_radius(_roundness, node_h), do: node_h / 2
+
+  defp assign_pan(socket, x, y, true), do: assign(socket, pan_x: x, pan_y: y)
+
+  defp assign_pan(socket, x, y, false) do
+    socket
+    |> assign_new(:pan_x, fn -> x end)
+    |> assign_new(:pan_y, fn -> y end)
+  end
 
   defp node_icon_x(radius), do: 4.0 + Float.round(radius * 0.55, 1)
   defp node_icon_y(radius), do: 4.0 + Float.round(radius * 0.09, 1)
@@ -199,12 +212,11 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
 
   def render(assigns) do
     visible = visible_connections(assigns)
-    cycle = Mapping.cycle_connection_ids(visible)
+    cycle = Mapping.cycle_connection_ids(chain_connections(assigns))
 
     assigns =
       assigns
       |> assign(:visible_connections, visible)
-      |> assign(:map_bottom, map_bottom(assigns))
       |> assign(
         :drawn_connections,
         Enum.reject(visible, fn {conn, _from, _to} -> Elixir.MapSet.member?(cycle, conn.id) end)
@@ -402,7 +414,7 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
           </svg>
           <div :if={@show_row_counts} class="pointer-events-none absolute inset-0 z-20">
             <span
-              :for={{cy, level} <- row_levels(@systems)}
+              :for={{cy, level} <- row_levels(@systems, @map)}
               data-guide-y={cy}
               class="absolute left-[1%] ml-1.5 -translate-y-full pb-1 text-[10px] leading-none text-base-content/60 tabular-nums"
               style={"top: #{(cy - @pan_y) / @view_h * 100}%"}
@@ -416,6 +428,7 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
             preserveAspectRatio="xMidYMid meet"
             class="relative z-10 block size-full touch-none select-none"
             phx-hook="MapDrag"
+            data-map-id={@map && @map.id}
             data-selected={@selected_system_id}
             data-locked={to_string(@map_locked)}
             data-node-w={@node_w}
@@ -425,11 +438,12 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
               <path
                 :for={{conn, from, to} <- @drawn_connections}
                 id={"connection-#{conn.id}"}
-                d={edge_path(from, to, Map.get(assigns, :angled_lines, true))}
+                d={edge_path(from, to, @map_layout)}
                 fill="none"
                 stroke-dasharray={edge_dash(conn)}
                 stroke-width={edge_stroke(conn, from, to, Map.get(assigns, :line_weight, 2))}
-                class={edge_class(conn)}
+                style={"--class-ink: #{edge_ink(conn, from, to)}"}
+                class="class-ink-stroke"
               >
                 <title>{edge_title(conn, from, to)}</title>
               </path>
@@ -494,7 +508,7 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
                 <g
                   :if={tip = occupant_tip(@occupants, system, assigns)}
                   transform={"translate(#{tip.badge_x}, 0)"}
-                  class="group"
+                  data-occupant-badge={system.id}
                 >
                   <clipPath id={"occupant-clip-#{system.id}"}>
                     <rect x="-14" y="-14" width="28" height="28" rx="8" />
@@ -520,49 +534,6 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
                     class="fill-none stroke-primary"
                     stroke-width="2"
                   />
-                  <foreignObject
-                    x={tip.x}
-                    y={tip.y}
-                    width={tip.width}
-                    height={tip.height}
-                    class="pointer-events-none opacity-0 transition-opacity duration-150 group-hover:opacity-100"
-                  >
-                    <div
-                      xmlns="http://www.w3.org/1999/xhtml"
-                      class="space-y-1 rounded-box border border-base-content/20 bg-base-300 p-2 shadow-xl"
-                    >
-                      <div
-                        :for={occupant <- tip.members}
-                        class="flex items-center gap-2"
-                      >
-                        <img
-                          :if={occupant.ship_type_id}
-                          src={EveImages.type_render(occupant.ship_type_id, 64)}
-                          alt=""
-                          class="size-7 shrink-0 rounded object-cover"
-                          onerror={ship_fallback(occupant.ship_type_id)}
-                        />
-                        <.icon
-                          :if={is_nil(occupant.ship_type_id)}
-                          name="hero-cube"
-                          class="size-7 shrink-0 rounded bg-base-200 p-1 opacity-50"
-                        />
-                        <img
-                          src={EveImages.character_portrait(occupant.eve_id, 64)}
-                          alt=""
-                          class="size-7 shrink-0 rounded border border-primary"
-                          onerror={
-                            "this.onerror=null;this.src='#{EveImages.unknown_character_portrait(64)}'"
-                          }
-                        />
-                        <span class="min-w-0 truncate text-xs leading-tight">
-                          <span class="font-semibold">{occupant.character_name}</span><span :if={
-                            ship_label(occupant)
-                          }>{" - " <> ship_label(occupant)}</span>
-                        </span>
-                      </div>
-                    </div>
-                  </foreignObject>
                 </g>
                 <g
                   :if={occupied_count(@occupants, system.id) > 1}
@@ -655,6 +626,72 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
               </g>
             </g>
           </svg>
+          <svg
+            id="occupant-tips"
+            viewBox={"#{@pan_x} #{@pan_y} #{@view_w} #{@view_h}"}
+            preserveAspectRatio="xMidYMid meet"
+            class="pointer-events-none absolute inset-0 z-30 size-full"
+          >
+            <g
+              :for={system <- @systems}
+              :if={tip = occupant_tip(@occupants, system, assigns)}
+              id={"occupant-tip-#{system.id}"}
+              data-occupant-tip-id={system.id}
+              data-tip-node-x={system.x}
+              data-tip-node-y={system.y}
+              data-tip-node-w={@node_w}
+              data-tip-node-h={@node_h}
+              data-tip-w={tip.width}
+              data-tip-h={tip.height}
+              data-tip-badge-x={tip.badge_x}
+              transform={"translate(#{system.x + tip.badge_x}, #{system.y})"}
+              class="opacity-0 transition-opacity duration-150"
+            >
+              <foreignObject
+                x={tip.x}
+                y={tip.y}
+                width={tip.width}
+                height={tip.height}
+                data-occupant-tip
+              >
+                <div
+                  xmlns="http://www.w3.org/1999/xhtml"
+                  class="space-y-1 rounded-box border border-base-content/20 bg-base-300 p-2 shadow-xl"
+                >
+                  <div
+                    :for={occupant <- tip.members}
+                    class="flex items-center gap-2"
+                  >
+                    <img
+                      :if={occupant.ship_type_id}
+                      src={EveImages.type_render(occupant.ship_type_id, 64)}
+                      alt=""
+                      class="size-7 shrink-0 rounded object-cover"
+                      onerror={ship_fallback(occupant.ship_type_id)}
+                    />
+                    <.icon
+                      :if={is_nil(occupant.ship_type_id)}
+                      name="hero-cube"
+                      class="size-7 shrink-0 rounded bg-base-200 p-1 opacity-50"
+                    />
+                    <img
+                      src={EveImages.character_portrait(occupant.eve_id, 64)}
+                      alt=""
+                      class="size-7 shrink-0 rounded border border-primary"
+                      onerror={
+                        "this.onerror=null;this.src='#{EveImages.unknown_character_portrait(64)}'"
+                      }
+                    />
+                    <span class="min-w-0 truncate text-xs leading-tight">
+                      <span class="font-semibold">{occupant.character_name}</span><span :if={
+                        ship_label(occupant)
+                      }>{" - " <> ship_label(occupant)}</span>
+                    </span>
+                  </div>
+                </div>
+              </foreignObject>
+            </g>
+          </svg>
         </div>
       </div>
     </div>
@@ -682,16 +719,38 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
     end
   end
 
-  defp edge_class(%{time_status: "critical"}), do: "stroke-error"
-  defp edge_class(%{time_status: "<1h"}), do: "stroke-error"
-  defp edge_class(%{mass_status: "critical"}), do: "stroke-warning"
-  defp edge_class(_), do: "stroke-base-content/60"
+  defp edge_ink(conn, from, to) do
+    cond do
+      conn.time_status in ["critical", "<1h"] -> "#ff4747"
+      conn.mass_status == "critical" -> "#ff4747"
+      conn.mass_status == "destab" -> "#f5b544"
+      true -> Ztripwire.Systems.mass_color(jump_for(conn, from, to))
+    end
+  end
 
   defp edge_dash(%{time_status: "critical"}), do: "4"
   defp edge_dash(%{time_status: "<1h"}), do: "2 2"
   defp edge_dash(_), do: nil
 
-  defp edge_path(from, to, angled?) do
+  defp edge_path(from, to, layout) when layout in ["left", "right"] do
+    if same_lane?(from.x, to.x) do
+      vertical_edge_path(from, to)
+    else
+      horizontal_edge_path(from, to)
+    end
+  end
+
+  defp edge_path(from, to, _layout) do
+    if same_lane?(from.y, to.y) do
+      horizontal_edge_path(from, to)
+    else
+      vertical_edge_path(from, to)
+    end
+  end
+
+  defp same_lane?(a, b), do: abs(a - b) < 0.5
+
+  defp vertical_edge_path(from, to) do
     {node_w, node_h} = Mapping.node_size()
     x1 = from.x + node_w / 2
     y1 = from.y + node_h / 2
@@ -701,16 +760,38 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
     if x1 == x2 and y1 == y2 do
       "M #{x1} #{y1} C #{x1 - 40} #{y1 - 50}, #{x1 + 40} #{y1 - 50}, #{x1} #{y1}"
     else
-      if angled? do
-        "M #{x1} #{y1} L #{x2} #{y2}"
-      else
-        {tx, ty, bx, by} = if y1 <= y2, do: {x1, y1, x2, y2}, else: {x2, y2, x1, y1}
+      {top_x, top_y, bottom_x, bottom_y} =
+        if y1 <= y2,
+          do: {x1, from.y + node_h, x2, to.y},
+          else: {x2, to.y + node_h, x1, from.y}
 
-        if abs(by - ty) >= abs(bx - tx) do
-          "M #{tx} #{ty} V #{(ty + by) / 2} H #{bx} V #{by}"
-        else
-          "M #{tx} #{ty} H #{(tx + bx) / 2} V #{by} H #{bx}"
-        end
+      if top_x == bottom_x do
+        "M #{top_x} #{top_y} V #{bottom_y}"
+      else
+        "M #{top_x} #{top_y} V #{(top_y + bottom_y) / 2} H #{bottom_x} V #{bottom_y}"
+      end
+    end
+  end
+
+  defp horizontal_edge_path(from, to) do
+    {node_w, node_h} = Mapping.node_size()
+    x1 = from.x + node_w / 2
+    y1 = from.y + node_h / 2
+    x2 = to.x + node_w / 2
+    y2 = to.y + node_h / 2
+
+    if x1 == x2 and y1 == y2 do
+      "M #{x1} #{y1} C #{x1 - 40} #{y1 - 50}, #{x1 + 40} #{y1 - 50}, #{x1} #{y1}"
+    else
+      {left_x, left_y, right_x, right_y} =
+        if x1 <= x2,
+          do: {from.x + node_w, y1, to.x, y2},
+          else: {to.x + node_w, y2, from.x, y1}
+
+      if left_y == right_y do
+        "M #{left_x} #{left_y} H #{right_x}"
+      else
+        "M #{left_x} #{left_y} H #{(left_x + right_x) / 2} V #{right_y} H #{right_x}"
       end
     end
   end
@@ -720,11 +801,29 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
     systems |> Enum.group_by(&(&1.y + node_h / 2)) |> Enum.sort_by(&elem(&1, 0))
   end
 
-  defp row_levels(systems) do
-    systems
-    |> row_groups()
-    |> Enum.with_index(fn {cy, _members}, level -> {cy, level} end)
+  defp row_levels(systems, map) do
+    groups = row_groups(systems)
+    home_row = home_row_index(groups, systems, map)
+
+    groups
+    |> Enum.with_index(fn {cy, _members}, level ->
+      {cy, if(is_nil(home_row), do: level, else: abs(level - home_row))}
+    end)
   end
+
+  defp home_row_index(groups, systems, %{home_solar_system_id: solar}) when is_integer(solar) do
+    case Enum.find(systems, &(&1.solar_system_id == solar)) do
+      %{y: y} ->
+        {_node_w, node_h} = Mapping.node_size()
+        row_y = y + node_h / 2
+        Enum.find_index(groups, fn {cy, _members} -> cy == row_y end)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp home_row_index(_groups, _systems, _map), do: nil
 
   defp node_class(system), do: Ztripwire.Systems.display_class(system)
 
@@ -736,6 +835,21 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
   defp visible_connections(assigns) do
     connections = Map.get(assigns, :connections, [])
     ids = Elixir.MapSet.new(Map.get(assigns, :systems, []), & &1.id)
+
+    Enum.filter(connections, fn {_conn, from, to} ->
+      Elixir.MapSet.member?(ids, from.id) and Elixir.MapSet.member?(ids, to.id)
+    end)
+  end
+
+  defp chain_connections(assigns) do
+    chain_connection_pairs(
+      Map.get(assigns, :chain_systems, []),
+      Map.get(assigns, :connections, [])
+    )
+  end
+
+  defp chain_connection_pairs(systems, connections) do
+    ids = Elixir.MapSet.new(systems, & &1.id)
 
     Enum.filter(connections, fn {_conn, from, to} ->
       Elixir.MapSet.member?(ids, from.id) and Elixir.MapSet.member?(ids, to.id)
@@ -853,19 +967,6 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
     "Likely #{size} wormhole (#{class1 || "?"} ➔ #{class2 || "?"})"
   end
 
-  defp map_bottom(assigns) do
-    assigns
-    |> Map.get(:systems, [])
-    |> Enum.reduce(0, &max(&1.y, &2))
-  end
-
-  defp flips_above?(system, height, map_bottom) do
-    passes_bottom? = system.y + height + 8 > map_bottom
-    room_above? = system.y >= height + 22
-
-    passes_bottom? and room_above?
-  end
-
   defp system_occupants(occupants, system_id) do
     occupants
     |> Enum.filter(&(&1.system_id == system_id))
@@ -893,15 +994,8 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
         height =
           rows * @occupant_row_h + (rows - 1) * @occupant_row_gap + 2 * @occupant_tip_pad
 
-        x =
-          if system.x + width <= @map_width,
-            do: 14 - node_w,
-            else: 14 - width
-
-        y =
-          if flips_above?(system, height, Map.get(assigns, :map_bottom, 0.0)),
-            do: -(height + 22),
-            else: node_h + 8
+        x = 14 - node_w
+        y = node_h + 8
 
         %{
           members: members,

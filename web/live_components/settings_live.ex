@@ -11,7 +11,6 @@ defmodule ZtripwireWeb.LiveComponents.SettingsLive do
   attr :map_layout, :string, default: "top"
   attr :show_row_guides, :boolean, default: true
   attr :show_row_counts, :boolean, default: true
-  attr :angled_lines, :boolean, default: true
   attr :show_jump_lines, :boolean, default: true
   attr :show_line_glow, :boolean, default: true
   attr :show_node_badges, :boolean, default: true
@@ -81,7 +80,6 @@ defmodule ZtripwireWeb.LiveComponents.SettingsLive do
             settings_tab={@settings_tab}
             show_row_guides={@show_row_guides}
             show_row_counts={@show_row_counts}
-            angled_lines={@angled_lines}
             show_jump_lines={@show_jump_lines}
             show_line_glow={@show_line_glow}
             show_node_badges={@show_node_badges}

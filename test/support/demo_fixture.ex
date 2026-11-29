@@ -11,6 +11,14 @@ defmodule Ztripwire.TestFixtures do
 
   def seed_demo_map(mask) do
     state = Ztripwire.Demo.fixture()
+    primary_mask_id = hd(state.maps).mask_id
+
+    systems = Enum.filter(state.systems, &(&1.mask_id == primary_mask_id))
+    system_ids = MapSet.new(systems, & &1.id)
+
+    connections = Enum.filter(state.connections, &(&1.mask_id == primary_mask_id))
+    signatures = Enum.filter(state.signatures, &MapSet.member?(system_ids, &1.map_system_id))
+    comments = Enum.filter(state.comments, &MapSet.member?(system_ids, &1.map_system_id))
 
     {:ok, map} =
       Mapping.create_map(%{
@@ -21,7 +29,7 @@ defmodule Ztripwire.TestFixtures do
       })
 
     ids =
-      Enum.reduce(state.systems, %{}, fn system, acc ->
+      Enum.reduce(systems, %{}, fn system, acc ->
         attrs = %{
           solar_system_id: system.solar_system_id,
           name: system.name,
@@ -40,7 +48,7 @@ defmodule Ztripwire.TestFixtures do
         Map.put(acc, system.id, inserted.id)
       end)
 
-    Enum.each(state.connections, fn conn ->
+    Enum.each(connections, fn conn ->
       {:ok, _, _} =
         Mapping.upsert_connection(
           map.mask_id,
@@ -54,7 +62,7 @@ defmodule Ztripwire.TestFixtures do
         )
     end)
 
-    Enum.each(state.signatures, fn signature ->
+    Enum.each(signatures, fn signature ->
       attrs = %{
         map_system_id: Map.fetch!(ids, signature.map_system_id),
         sig_id: signature.sig_id,
@@ -70,7 +78,7 @@ defmodule Ztripwire.TestFixtures do
       |> Repo.insert!()
     end)
 
-    Enum.each(state.comments, fn comment ->
+    Enum.each(comments, fn comment ->
       attrs = %{
         map_system_id: Map.fetch!(ids, comment.map_system_id),
         mask_id: mask.id,
