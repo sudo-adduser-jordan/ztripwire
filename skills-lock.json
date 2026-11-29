@@ -1,6 +1,13 @@
 {
   "version": 2,
   "skills": {
+    "dockerfile": {
+      "source": "petr-korobeinikov/skills",
+      "commit": "69609d08464a5608cb78ef343e21b3920a923789",
+      "sourceType": "github",
+      "skillPath": "skills/dockerfile/SKILL.md",
+      "computedHash": "2aebf98c3c5bdcad8ed6fae35ac7fe2b9202969173b9ada057dea1756ffa855a"
+    },
     "elixir": {
       "source": "Mindrally/skills",
       "commit": "7682ca77710e0971eab4e0ae5dddfa281aea0ba5",
