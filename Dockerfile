@@ -18,9 +18,15 @@ RUN apt-get update \
       tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && arch="$(dpkg --print-architecture)" \
+    && case "$arch" in \
+         amd64) task_sha=680859dbb4d881a9c72d4d9a8f510825450849af8567deacd7302c01124416fb ;; \
+         arm64) task_sha=d7189d439d4a6058e39e1b2acd7c8b27acd4856691b408f23b242e4294e1df5b ;; \
+         *) echo "unsupported architecture: $arch" >&2; exit 1 ;; \
+       esac \
     && curl --fail --location --silent --show-error \
        --output /tmp/task.tar.gz \
        "https://github.com/go-task/task/releases/download/v3.54.0/task_linux_${arch}.tar.gz" \
+    && echo "${task_sha}  /tmp/task.tar.gz" | sha256sum --check --strict - \
     && tar --extract --gzip --file /tmp/task.tar.gz --directory /usr/local/bin task \
     && chmod 0755 /usr/local/bin/task \
     && rm /tmp/task.tar.gz

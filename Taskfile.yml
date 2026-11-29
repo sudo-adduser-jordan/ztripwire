@@ -149,6 +149,9 @@ tasks:
       - task: install
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mkdir -p priv/sde logs/test logs/errors{{.RESET}}"
       - mkdir -p priv/sde logs/test logs/errors
+      - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}chmod 600 .env priv/db/*.db{{.RESET}}"
+      - '[ -f .env ] && chmod 600 .env || true'
+      - 'chmod 600 priv/db/*.db 2>/dev/null || true'
       - task: sde
         vars: {TAG: setup, MODE: strict}
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix ztripwire.build_wormhole_systems{{.RESET}}"
@@ -360,3 +363,13 @@ tasks:
       - echo -e "{{.BLUE}}[diagram]{{.RESET}} {{.CYAN}}mix ztripwire.diagrams{{.RESET}}"
       - mix ztripwire.diagrams
       - echo -e "{{.GREEN}}[diagram]{{.RESET}} docs/db-schema.md docs/architecture.md"
+
+  audit:
+    desc: Audit dependencies and scan the code for security issues
+    deps: [check]
+    cmds:
+      - echo -e "{{.BLUE}}[audit]{{.RESET}} {{.CYAN}}mix hex.audit{{.RESET}}"
+      - mix hex.audit
+      - echo -e "{{.BLUE}}[audit]{{.RESET}} {{.CYAN}}mix sobelow --skip{{.RESET}}"
+      - mix sobelow --skip
+      - echo -e "{{.GREEN}}[audit]{{.RESET}} review any sobelow findings above"

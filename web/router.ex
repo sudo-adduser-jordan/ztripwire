@@ -48,7 +48,8 @@ defmodule ZtripwireWeb.Router do
     |> put_secure_browser_headers(%{
       "content-security-policy" => csp,
       "cross-origin-opener-policy" => "same-origin",
-      "permissions-policy" => "camera=(), microphone=(), geolocation=()"
+      "permissions-policy" => "camera=(), microphone=(), geolocation=()",
+      "x-frame-options" => "DENY"
     })
   end
 

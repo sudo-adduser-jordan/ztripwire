@@ -104,6 +104,11 @@ defmodule ZtripwireWeb.PageControllerTest do
     refute csp =~ "unsafe-eval"
 
     assert get_resp_header(conn, "cross-origin-opener-policy") == ["same-origin"]
+    assert get_resp_header(conn, "x-frame-options") == ["DENY"]
+    assert get_resp_header(conn, "x-content-type-options") == ["nosniff"]
+    assert get_resp_header(conn, "x-permitted-cross-domain-policies") == ["none"]
+
+    assert get_resp_header(conn, "referrer-policy") == ["strict-origin-when-cross-origin"]
 
     assert get_resp_header(conn, "permissions-policy") == [
              "camera=(), microphone=(), geolocation=()"

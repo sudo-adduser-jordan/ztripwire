@@ -91,7 +91,7 @@ Deploys run the server in `MIX_ENV=prod` and are driven by the `start` and `stop
    | `ZTRIPWIRE_CLOAK_KEY` | yes | Base64 32-byte key encrypting ESI refresh tokens at rest; generate with `openssl rand -base64 32`. Changing it makes stored tokens unreadable |
    | `PORT` | no | HTTP port, defaults to `4000` |
    | `POOL_SIZE` | no | Database pool size, defaults to `10` |
-   | `PHX_HOST` | no | Public host used for generated URLs, defaults to `example.com` |
+   | `PHX_HOST` | yes | Public host used for generated URLs and the LiveView origin check, e.g. `tripwire.example.com`. The server refuses to boot without it |
    | `EVESSO_CLIENT_ID` | no | EVE SSO client ID; login stays in demo mode when unset |
    | `EVESSO_CLIENT_SECRET` | no | EVE SSO client secret; login stays in demo mode when unset |
    | `EVESSO_CALLBACK_URL` | no | Public SSO callback URL, e.g. `https://example.com/auth/evesso/callback`; defaults to the request URL |
@@ -101,6 +101,8 @@ Deploys run the server in `MIX_ENV=prod` and are driven by the `start` and `stop
    | `ZTRIPWIRE_ADMIN_CHARACTER_IDS` | no | Comma-separated EVE character ids promoted to admin at login; set it before deploying an upgrade so the current admin stays admin |
    | `ZTRIPWIRE_ADMIN_CORPORATION_IDS` | no | Comma-separated EVE corporation ids whose characters are promoted to admin at login |
    | `TRIPWIRE_API` | no | Shared token for the read-only `/api` endpoints, sent in the `x-api-token` header; the endpoints answer 403 while unset |
+   | `ZTRIPWIRE_API_MASKS` | no | Comma-separated mask ids the API may serve; unknown or unlisted masks answer 404. Unset serves every stored mask |
+   | `ZTRIPWIRE_CSP_CONNECT_SRC` | no | Extra `connect-src` sources, space or comma separated; only needed when the LiveView socket is served from a different host than `PHX_HOST` |
 
 3. Start the server:
 
