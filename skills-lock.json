@@ -15,6 +15,13 @@
       "skillPath": "elixir/SKILL.md",
       "computedHash": "557f244d0246964191eed73730eda2660f5388967c259f083bc377f557ff518d"
     },
+    "security-best-practices": {
+      "source": "openai/skills",
+      "commit": "49f948faa9258a0c61caceaf225e179651397431",
+      "sourceType": "github",
+      "skillPath": "skills/.curated/security-best-practices/SKILL.md",
+      "computedHash": "f3a018deca655724357a5576d36026b78f174a97094d42d3ef5f7ff08c9c1f27"
+    },
     "taskfile": {
       "source": "aaronflorey/agent-skills",
       "commit": "0014c3be5ab8c0b9fed9f96823b3019d0bda1bd0",
