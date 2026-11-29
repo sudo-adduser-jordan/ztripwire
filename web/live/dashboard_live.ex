@@ -17,8 +17,6 @@ defmodule ZtripwireWeb.DashboardLive do
   import ZtripwireWeb.FormHelpers, only: [changeset_errors: 1, changeset_message: 1]
 
   @demo_character_eve_id Ztripwire.Demo.character_eve_id()
-  @demo_ship_name Ztripwire.Demo.ship_name()
-  @demo_ship_type_id Ztripwire.Demo.ship_type_id()
   @topbar_refresh_ms 60_000
   @chart_refresh_ms 60_000
   @chart_ranges ~w(24h 48h week)
@@ -212,33 +210,68 @@ defmodule ZtripwireWeb.DashboardLive do
   defp put_data(socket, :db), do: socket
   defp put_data(socket, %Ztripwire.Demo.State{} = state), do: assign(socket, :demo_state, state)
 
+  defp refresh_demo_account(socket, %Ztripwire.Demo.State{} = state) do
+    admin_masks = Demo.list_admin_masks(state)
+    masks = Demo.list_masks_for_characters(state)
+
+    socket =
+      socket
+      |> put_data(state)
+      |> assign(:characters, Demo.characters(state))
+      |> assign(:character, state.character)
+      |> assign(:masks, masks)
+      |> assign(:admin_masks, admin_masks)
+      |> assign(
+        :mask_corporations,
+        Demo.mask_corporations_for_masks(state, Enum.map(admin_masks, & &1.id))
+      )
+      |> assign(:corporations, Demo.corporations(state))
+      |> assign_demo_presence()
+      |> refresh_occupants()
+
+    if socket.assigns[:mask] && Enum.any?(masks, &(&1.id == socket.assigns.mask.id)) do
+      socket
+    else
+      case masks do
+        [mask | _] ->
+          {:noreply, socket} = switch_to_mask(socket, mask.id)
+          socket
+
+        [] ->
+          socket
+      end
+    end
+  end
+
   defp assign_demo_presence(socket) do
-    presence = demo_presence()
-    presences = Map.new(socket.assigns.characters, &{&1.eve_id, presence})
+    state = socket.assigns.demo_state
+    presences = Demo.presences(state)
+    tracked = tracked_character(socket) || socket.assigns.character
+    presence = tracked && Map.get(presences, tracked.eve_id, %{})
 
     socket
-    |> assign(:current_system_name, presence.system_name)
-    |> assign(:character_online, presence.online)
     |> assign(:presences, presences)
+    |> assign(:current_system_name, presence[:system_name])
+    |> assign(:character_online, presence[:online])
+    |> assign(:tq_online, true)
+    |> assign(:tq_players, Demo.topbar_players())
+    |> assign(:topbar_now, DateTime.utc_now())
   end
 
-  defp demo_presence do
-    %{
-      system_name: "J150321",
-      online: true,
-      ship_name: @demo_ship_name,
-      ship_type_id: @demo_ship_type_id,
-      ship_type_name: @demo_ship_name
-    }
-  end
+  defp refresh_demo_presence(%{assigns: %{demo?: true}} = socket),
+    do: assign_demo_presence(socket)
+
+  defp refresh_demo_presence(socket), do: socket
 
   defp mount_demo(socket) do
     state = Demo.fixture()
-    character = state.character
+    characters = Demo.characters(state)
+    character = state.character || List.first(characters)
     mask = Demo.default_mask(state)
     map = state |> Demo.list_maps_for_mask(mask.id) |> List.first()
     settings = Demo.settings_assigns(state)
     admin_masks = Demo.list_admin_masks(state)
+    branding = Demo.branding(state)
 
     socket =
       socket
@@ -246,9 +279,9 @@ defmodule ZtripwireWeb.DashboardLive do
       |> assign(:demo_state, state)
       |> assign(:current_user, nil)
       |> assign(:character, character)
-      |> assign(:characters, [character])
+      |> assign(:characters, characters)
       |> assign(:mask, mask)
-      |> assign(:masks, Demo.list_masks_for_character(state))
+      |> assign(:masks, Demo.list_masks_for_characters(state))
       |> assign(:admin_masks, admin_masks)
       |> assign(
         :mask_corporations,
@@ -272,7 +305,8 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign_blank_view()
     |> assign(:claim_admin?, false)
     |> assign(:claim_admin_modal?, false)
-    |> assign(:branding, nil)
+    |> assign(:branding, branding)
+    |> assign(:page_title, if(branding, do: branding.name, else: "zTripwire"))
     |> assign_demo_presence()
     |> assign(:sso_configured?, Ztripwire.SSO.configured?())
     |> schedule_topbar_load()
@@ -404,6 +438,11 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
+  def handle_info({:set_destination, solar_system_id}, %{assigns: %{demo?: true}} = socket)
+      when is_integer(solar_system_id) do
+    {:noreply, put_flash(socket, :info, "Autopilot destination set (demo)")}
+  end
+
   def handle_info({:set_destination, solar_system_id}, socket)
       when is_integer(solar_system_id) and solar_system_id >= 31_000_000 do
     {:noreply, put_flash(socket, :error, "Autopilot is available for k-space systems only")}
@@ -423,6 +462,11 @@ defmodule ZtripwireWeb.DashboardLive do
       _ ->
         {:noreply, put_flash(socket, :error, "EVE SSO is required for autopilot")}
     end
+  end
+
+  def handle_info({:open_window, solar_system_id}, %{assigns: %{demo?: true}} = socket)
+      when is_integer(solar_system_id) do
+    {:noreply, put_flash(socket, :info, "Opened in the EVE client (demo)")}
   end
 
   def handle_info({:open_window, solar_system_id}, socket) do
@@ -584,9 +628,19 @@ defmodule ZtripwireWeb.DashboardLive do
     {:noreply, refresh_occupants(socket)}
   end
 
+  def handle_info(:load_topbar, %{assigns: %{demo?: true}} = socket) do
+    schedule_topbar_refresh()
+    {:noreply, socket |> assign_demo_presence() |> refresh_occupants()}
+  end
+
   def handle_info(:load_topbar, socket) do
     schedule_topbar_refresh()
     {:noreply, socket |> request_topbar_data() |> refresh_occupants()}
+  end
+
+  def handle_info(:refresh_topbar, %{assigns: %{demo?: true}} = socket) do
+    schedule_topbar_refresh()
+    {:noreply, socket |> assign_demo_presence() |> refresh_occupants()}
   end
 
   def handle_info(:refresh_topbar, socket) do
@@ -1127,12 +1181,35 @@ defmodule ZtripwireWeb.DashboardLive do
     {:noreply, assign(socket, :claim_admin_modal?, false)}
   end
 
+  def handle_event("add-character", _params, %{assigns: %{demo?: true}} = socket) do
+    case Demo.add_character(data(socket)) do
+      {{:ok, character}, state} ->
+        socket = refresh_demo_account(socket, state)
+        {:noreply, put_flash(socket, :info, "Added #{character.name} (demo)")}
+
+      {{:error, _reason}, _state} ->
+        {:noreply, put_flash(socket, :info, "Every demo character is already on the account")}
+    end
+  end
+
   def handle_event("add-character", _params, socket) do
     {:noreply, put_flash(socket, :error, "EVE SSO is not configured, demo mode is active")}
   end
 
-  def handle_event("remove-character", %{"id" => _id}, %{assigns: %{demo?: true}} = socket) do
-    {:noreply, put_flash(socket, :error, "Demo characters cannot be removed")}
+  def handle_event("remove-character", %{"id" => id}, %{assigns: %{demo?: true}} = socket) do
+    with {character_id, ""} <- Integer.parse(to_string(id)),
+         {{:ok, character}, state} <- Demo.remove_character(data(socket), character_id) do
+      if state.characters == [] do
+        {:noreply, push_navigate(socket, to: "/dashboard")}
+      else
+        {:noreply,
+         socket
+         |> refresh_demo_account(state)
+         |> put_flash(:info, "Removed #{character.name} (demo)")}
+      end
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Character not found")}
+    end
   end
 
   def handle_event("remove-character", %{"id" => id}, socket) do
@@ -1197,6 +1274,7 @@ defmodule ZtripwireWeb.DashboardLive do
         end)
         |> sync_tracked_characters(updates)
         |> refresh_occupants()
+        |> refresh_demo_presence()
 
       {:noreply, socket}
     else
@@ -1502,8 +1580,34 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
-  def handle_event("set-branding", _params, %{assigns: %{demo?: true}} = socket) do
-    {:noreply, put_flash(socket, :error, "Branding is unavailable in demo mode")}
+  def handle_event("set-branding", params, %{assigns: %{demo?: true}} = socket) do
+    case params["corporation_id"] do
+      value when value in [nil, ""] ->
+        state = Demo.set_branding(data(socket), nil)
+
+        {:noreply,
+         socket
+         |> put_data(state)
+         |> assign(:branding, nil)
+         |> assign(:page_title, "zTripwire")
+         |> put_flash(:info, "Branding reset to zTripwire (demo)")}
+
+      value ->
+        with {id, ""} <- Integer.parse(to_string(value)),
+             %{} = corporation <- Enum.find(Demo.corporations(data(socket)), &(&1.id == id)) do
+          state = Demo.set_branding(data(socket), corporation)
+          branding = Demo.branding(state)
+
+          {:noreply,
+           socket
+           |> put_data(state)
+           |> assign(:branding, branding)
+           |> assign(:page_title, branding.name)
+           |> put_flash(:info, "Branding set to #{corporation.name} (demo)")}
+        else
+          _ -> {:noreply, put_flash(socket, :error, "Corporation is invalid")}
+        end
+    end
   end
 
   def handle_event("set-branding", params, socket) do
@@ -2039,7 +2143,28 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_event("add-viewing", _params, %{assigns: %{demo?: true}} = socket) do
-    {:noreply, put_flash(socket, :error, "ESI location unavailable")}
+    if socket.assigns[:map_locked] do
+      {:noreply, put_flash(socket, :error, "Map is locked")}
+    else
+      with %{} = map <- socket.assigns[:map],
+           %{} = character <- tracked_character(socket) || socket.assigns.character,
+           {{:ok, system}, state} <- Demo.add_viewing(data(socket), map, character) do
+        socket =
+          socket
+          |> put_data(state)
+          |> assign(:characters, Demo.characters(state))
+          |> assign(:character, state.character)
+          |> assign(:systems, chain_systems(socket, map))
+          |> assign(:connections, Demo.list_connections_with_endpoints(state, map.mask_id))
+          |> assign_demo_presence()
+          |> refresh_occupants()
+          |> select_system_and_patch(system.id)
+
+        {:noreply, put_flash(socket, :info, "Added viewing system #{system.name} (demo)")}
+      else
+        _ -> {:noreply, put_flash(socket, :error, "Could not add a viewing system")}
+      end
+    end
   end
 
   def handle_event("add-viewing", _params, socket) do
@@ -2141,7 +2266,7 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp mask_options(%{assigns: %{demo?: true, demo_state: state}}) do
-    Demo.list_masks_for_character(state)
+    Demo.list_masks_for_characters(state)
   end
 
   defp mask_options(socket), do: Masks.list_masks_for_characters(socket.assigns.characters)
@@ -3108,6 +3233,40 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp resolve_home_input(_socket, ""), do: {:ok, nil, nil}
 
+  defp resolve_home_input(%{assigns: %{demo?: true}} = socket, input) do
+    state = data(socket)
+    systems = Demo.list_systems(state, socket.assigns.mask.id)
+
+    case Integer.parse(input) do
+      {solar, ""} ->
+        case Enum.find(systems, &(&1.solar_system_id == solar)) do
+          %{name: name} ->
+            {:ok, solar, name}
+
+          nil ->
+            case Systems.Catalog.get(solar) do
+              %{name: name} -> {:ok, solar, name}
+              _ -> {:error, "Home system not found: #{input}"}
+            end
+        end
+
+      _ ->
+        case Enum.find(systems, fn system ->
+               String.downcase(system.name || "") == String.downcase(input) or
+                 String.downcase(system.alias || "") == String.downcase(input)
+             end) do
+          %{name: name, solar_system_id: solar} ->
+            {:ok, solar, name}
+
+          nil ->
+            case Systems.Catalog.find(input) do
+              %{solar_system_id: solar} -> {:ok, solar, input}
+              nil -> {:error, "Home system not found: #{input}"}
+            end
+        end
+    end
+  end
+
   defp resolve_home_input(socket, input) do
     case Integer.parse(input) do
       {solar, ""} ->
@@ -3169,6 +3328,19 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
+  defp create_home_node(%{assigns: %{demo?: true}} = socket, map, solar, name) do
+    attrs = %{solar_system_id: solar, name: name || "System #{solar}"}
+
+    case Data.ensure_chain_system(data(socket), map, attrs) do
+      {{:ok, system, _}, data} ->
+        {{:ok, _}, data} = Data.unhide_systems(data, [system.id])
+        put_data(socket, data)
+
+      {_error, data} ->
+        put_data(socket, data)
+    end
+  end
+
   defp create_home_node(socket, map, solar, name) do
     resolved_name = name || "System #{solar}"
 
@@ -3196,10 +3368,24 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp sync_thera_links(%{assigns: %{demo?: true}} = socket, map, true) do
-    ensure_thera_node(socket, map)
+    {{:ok, %{imported: imported}}, state} =
+      Ztripwire.Demo.EVEScout.import(data(socket), map, socket.assigns.character)
+
+    socket = put_data(socket, state)
+    socket = assign(socket, :systems, chain_systems(socket, map))
+
+    socket
+    |> assign(:connections, Demo.list_connections_with_endpoints(state, map.mask_id))
+    |> put_flash(:info, "Imported #{imported} EVE-Scout Thera links (demo)")
   end
 
-  defp sync_thera_links(%{assigns: %{demo?: true}} = socket, _map, false), do: socket
+  defp sync_thera_links(%{assigns: %{demo?: true}} = socket, map, false) do
+    state = Ztripwire.Demo.EVEScout.clear_links(data(socket), map.mask_id)
+    socket = put_data(socket, state)
+    socket = assign(socket, :systems, chain_systems(socket, map))
+
+    assign(socket, :connections, Demo.list_connections_with_endpoints(state, map.mask_id))
+  end
 
   defp sync_thera_links(socket, map, true) do
     case Ztripwire.EVEScout.signatures() do
@@ -4264,6 +4450,8 @@ defmodule ZtripwireWeb.DashboardLive do
     Process.send_after(self(), :refresh_topbar, @topbar_refresh_ms)
   end
 
+  defp request_topbar_data(%{assigns: %{demo?: true}} = socket), do: socket
+
   defp request_topbar_data(socket) do
     if topbar_esi_enabled?() do
       pid = self()
@@ -4324,37 +4512,47 @@ defmodule ZtripwireWeb.DashboardLive do
       range = socket.assigns[:chart_range] || "24h"
       view = chart_view(socket)
 
-      sde_info =
-        if socket.assigns[:demo?] == true do
-          :error
-        else
-          Ztripwire.Systems.sde_info(system)
-        end
+      if demo?(socket) do
+        state = data(socket)
 
-      Task.start(fn ->
-        send(
-          pid,
-          {:system_info_loaded, solar_system_id,
-           Ztripwire.Systems.fetch_info(system, sde_info: sde_info)}
-        )
-      end)
-
-      demo? = Map.get(socket.assigns, :demo?, false)
-
-      if view == "graph" do
         Task.start(fn ->
-          data = if demo?, do: empty_chart_data(range), else: chart_data_for(system, range)
-          send(pid, {:chart_data_loaded, solar_system_id, range, data})
-        end)
-      end
+          send(pid, {:system_info_loaded, solar_system_id, Demo.system_info(system)})
 
-      if not demo? and view == "feed" do
+          if view == "graph" do
+            send(
+              pid,
+              {:chart_data_loaded, solar_system_id, range, Demo.chart_data(state, system, range)}
+            )
+          end
+
+          if view == "feed" do
+            send(pid, {:kill_stream_loaded, solar_system_id, Demo.kill_stream(system)})
+          end
+        end)
+      else
         Task.start(fn ->
           send(
             pid,
-            {:kill_stream_loaded, solar_system_id, Ztripwire.ZKill.recent_kills(solar_system_id)}
+            {:system_info_loaded, solar_system_id,
+             Ztripwire.Systems.fetch_info(system, sde_info: Ztripwire.Systems.sde_info(system))}
           )
         end)
+
+        if view == "graph" do
+          Task.start(fn ->
+            send(pid, {:chart_data_loaded, solar_system_id, range, chart_data_for(system, range)})
+          end)
+        end
+
+        if view == "feed" do
+          Task.start(fn ->
+            send(
+              pid,
+              {:kill_stream_loaded, solar_system_id,
+               Ztripwire.ZKill.recent_kills(solar_system_id)}
+            )
+          end)
+        end
       end
     end
 
@@ -4363,33 +4561,44 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp schedule_chart_reload(socket) do
     if connected?(socket) and socket.assigns[:chart_system] do
-      pid = self()
       system = socket.assigns.chart_system
       solar_system_id = system.solar_system_id
       range = socket.assigns[:chart_range] || "24h"
 
-      demo? = Map.get(socket.assigns, :demo?, false)
-
-      Task.start(fn ->
-        data = if demo?, do: empty_chart_data(range), else: chart_data_for(system, range)
-        send(pid, {:chart_data_loaded, solar_system_id, range, data})
-      end)
+      if demo?(socket) do
+        send(
+          self(),
+          {:chart_data_loaded, solar_system_id, range,
+           Demo.chart_data(data(socket), system, range)}
+        )
+      else
+        Task.start(fn ->
+          send(
+            self(),
+            {:chart_data_loaded, solar_system_id, range, chart_data_for(system, range)}
+          )
+        end)
+      end
     end
 
     socket
   end
 
   defp schedule_kill_reload(socket) do
-    if connected?(socket) and not demo?(socket) and socket.assigns[:chart_system] do
-      pid = self()
-      solar_system_id = socket.assigns.chart_system.solar_system_id
+    if connected?(socket) and socket.assigns[:chart_system] do
+      system = socket.assigns.chart_system
+      solar_system_id = system.solar_system_id
 
-      Task.start(fn ->
-        send(
-          pid,
-          {:kill_stream_loaded, solar_system_id, Ztripwire.ZKill.recent_kills(solar_system_id)}
-        )
-      end)
+      if demo?(socket) do
+        send(self(), {:kill_stream_loaded, solar_system_id, Demo.kill_stream(system)})
+      else
+        Task.start(fn ->
+          send(
+            self(),
+            {:kill_stream_loaded, solar_system_id, Ztripwire.ZKill.recent_kills(solar_system_id)}
+          )
+        end)
+      end
     end
 
     socket

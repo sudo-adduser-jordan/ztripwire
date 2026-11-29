@@ -26,7 +26,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
     />
     <div :if={admin?(@character)} class="tab-content w-full max-w-full p-3 sm:p-4">
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
-        <div :if={!@demo?} class="settings-card border border-base-300">
+        <div class="settings-card border border-base-300">
           <p class="text-sm font-semibold">Branding</p>
           <p class="mt-1 text-xs opacity-60">
             Use a corporation registered to the account as the site logo and name.

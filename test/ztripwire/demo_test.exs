@@ -93,9 +93,15 @@ defmodule Ztripwire.DemoTest do
     state = Demo.fixture()
     [private, public, corporation] = Demo.list_masks_for_character(state)
 
-    assert Enum.map(Demo.members(state, private.id), & &1.name) == ["Demo User"]
+    assert Enum.map(Demo.members(state, private.id), & &1.name) == [
+             "Demo User",
+             "Nova Kess",
+             "Iris Vale"
+           ]
+
     assert Enum.any?(Demo.members(state, public.id), &(&1.name == "Demo User"))
-    assert Enum.count(Demo.members(state, corporation.id)) == 11
+    assert Enum.count(Demo.members(state, corporation.id)) == 14
+    assert Enum.any?(Demo.members(state, corporation.id), &(&1.name == "Guest Pilot"))
     assert Demo.mask_corporation_ids(state, corporation) == [98_500_001]
     assert [%{id: 98_500_001, name: "Demo Corporation"}] = Demo.corporations(state)
 
@@ -354,5 +360,118 @@ defmodule Ztripwire.DemoTest do
     assert converted.effect == "Magnetar"
     assert converted.statics == ["C247", "H900"]
     assert length(Demo.list_systems(state, unknown.mask_id)) == 27
+  end
+
+  test "the demo account carries multiple characters with presence and aggregate statistics" do
+    state = Demo.fixture()
+
+    assert Enum.map(Demo.characters(state), & &1.name) == ["Demo User", "Nova Kess", "Iris Vale"]
+    assert Enum.all?(Demo.characters(state), & &1.is_admin)
+    assert Enum.all?(Demo.characters(state), &(&1.refresh_token == "demo"))
+
+    presences = Demo.presences(state)
+    assert presences[9_000_003].system_name == "Jita"
+    assert presences[9_000_003].ship_type_name == "Tengu"
+
+    stats = Demo.account_statistics(state)
+    assert stats.logins == 64
+    assert stats.signatures_added == 191
+    assert stats.systems_visited == 167
+  end
+
+  test "demo adds and removes account characters" do
+    state = Demo.fixture()
+
+    {{:ok, added}, state} = Demo.add_character(state)
+    assert added.name == "Rook Mercer"
+    assert state.character.id == added.id
+    assert Enum.map(Demo.characters(state), & &1.name) |> Enum.member?("Rook Mercer")
+    assert Enum.any?(Demo.members(state, Demo.default_mask(state).id), &(&1.id == added.id))
+
+    {{:ok, removed}, state} = Demo.remove_character(state, added.id)
+    assert removed.id == added.id
+    refute Enum.any?(Demo.characters(state), &(&1.id == added.id))
+    assert state.character.id == 1
+
+    {{:ok, _}, state} = Demo.add_character(state)
+    {{:error, :empty}, _state} = Demo.add_character(state)
+  end
+
+  test "demo charts, kill feeds and system info stay in memory" do
+    state = Demo.fixture()
+    jita = Enum.find(state.systems, &(&1.name == "Jita"))
+    home = Enum.find(state.systems, &(&1.name == "J150321"))
+
+    chart = Demo.chart_data(state, jita, "week")
+    assert length(chart.labels) == 8
+    assert Enum.any?(chart.jumps, &(&1 > 0))
+    assert Enum.any?(chart.ship_kills, &(&1 > 0))
+
+    wormhole = Demo.chart_data(state, home, "24h")
+    assert wormhole.jumps == List.duplicate(0, 9)
+    assert Enum.any?(wormhole.ship_kills, &(&1 > 0))
+
+    kills = Demo.kill_stream(jita)
+    assert length(kills) == 5
+    assert Enum.all?(kills, &(&1.url =~ "zkillboard.com/system"))
+    assert %DateTime{} = hd(kills).time
+
+    assert {:ok, %{region: "The Forge", constellation: "Kimotoro"}} = Demo.system_info(jita)
+    assert {:error, :wormhole} = Demo.system_info(home)
+  end
+
+  test "demo branding selects an account corporation" do
+    state = Demo.fixture()
+    assert Demo.branding(state) == nil
+
+    corporation = hd(Demo.corporations(state))
+    state = Demo.set_branding(state, corporation)
+
+    assert %{corporation_id: 98_500_001, name: "Demo Corporation"} = Demo.branding(state)
+    assert Demo.set_branding(state, nil).branding == nil
+  end
+
+  test "demo EVE-Scout import links Thera and clears its own rows" do
+    state = Demo.fixture()
+    map = hd(state.maps)
+
+    {{:ok, %{imported: imported}}, state} =
+      Ztripwire.Demo.EVEScout.import(state, map, state.character)
+
+    assert imported == 4
+    assert Enum.any?(Demo.list_systems(state, map.mask_id), &(&1.name == "Thera"))
+
+    tagged = Enum.filter(state.connections, &(&1.source == "eve-scout"))
+    assert length(tagged) == 5
+    assert Enum.any?(tagged, &is_nil(&1.hole_type))
+
+    signatures = Enum.filter(state.signatures, &(&1.source == "eve-scout"))
+    assert length(signatures) == 8
+
+    state = Ztripwire.Demo.EVEScout.clear_links(state, map.mask_id)
+    refute Enum.any?(state.connections, &(&1.source == "eve-scout"))
+    refute Enum.any?(state.signatures, &(&1.source == "eve-scout"))
+  end
+
+  test "demo viewing moves the tracked character into a new chain system" do
+    state = Demo.fixture()
+    map = hd(state.maps)
+    character = state.character
+
+    {{:ok, system}, state} = Demo.add_viewing(state, map, character)
+
+    assert system.name == "J150339"
+    assert Demo.list_systems(state, map.mask_id) |> Enum.any?(&(&1.id == system.id))
+
+    assert Enum.any?(state.connections, fn connection ->
+             connection.mask_id == map.mask_id and
+               (connection.from_system_id == system.id or connection.to_system_id == system.id)
+           end)
+
+    assert state.locations[character.eve_id].solar_system_id == system.solar_system_id
+    assert Demo.get_system(state, system.id).sys_class == "C3"
+
+    updated = Enum.find(Demo.characters(state), &(&1.id == character.id))
+    assert updated.systems_visited == 85
   end
 end

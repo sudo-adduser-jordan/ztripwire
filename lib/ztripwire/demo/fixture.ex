@@ -3,7 +3,16 @@ defmodule Ztripwire.Demo.Fixture do
   alias Ztripwire.Demo.State
   alias Ztripwire.Layouts
   alias Ztripwire.Layouts.Layout
-  alias Ztripwire.Mapping.{Comment, MapConnection, MapSystem, Signature, SystemStat}
+
+  alias Ztripwire.Mapping.{
+    Comment,
+    MapConnection,
+    MapSystem,
+    Signature,
+    SystemActivity,
+    SystemStat
+  }
+
   alias Ztripwire.Mapping.Map, as: ChainMap
   alias Ztripwire.Masks.Mask
   alias Ztripwire.Masks.MaskCorporation
@@ -13,6 +22,131 @@ defmodule Ztripwire.Demo.Fixture do
   @corporation_name "Demo Corporation"
   @alliance_id 99_000_001
   @alliance_name "Nine Lives Coalition"
+  @demo_token "demo"
+  @demo_scopes ["esi-ui.write_waypoint.v1", "esi-ui.open_window.v1"]
+
+  @account_characters [
+    %{
+      id: 1,
+      eve_id: 9_000_002,
+      name: "Demo User",
+      system_solar: 31_000_001,
+      system_name: "J150321",
+      ship_name: "Cenotaph",
+      ship_type_id: 85_086,
+      ship_type_name: "Cenotaph",
+      tracked: true,
+      initial: true,
+      automapper: true,
+      login_count: 37,
+      systems_visited: 84,
+      signatures_added: 128,
+      signatures_updated: 34,
+      signatures_deleted: 7,
+      wormholes_added: 46,
+      wormholes_updated: 12,
+      wormholes_deleted: 3,
+      comments_added: 19,
+      comments_updated: 4,
+      comments_deleted: 1
+    },
+    %{
+      id: 2,
+      eve_id: 9_000_003,
+      name: "Nova Kess",
+      system_solar: 30_000_142,
+      system_name: "Jita",
+      ship_name: "Undertow",
+      ship_type_id: 29_984,
+      ship_type_name: "Tengu",
+      tracked: false,
+      initial: true,
+      automapper: false,
+      login_count: 18,
+      systems_visited: 52,
+      signatures_added: 41,
+      signatures_updated: 11,
+      signatures_deleted: 2,
+      wormholes_added: 17,
+      wormholes_updated: 6,
+      wormholes_deleted: 1,
+      comments_added: 7,
+      comments_updated: 2,
+      comments_deleted: 0
+    },
+    %{
+      id: 3,
+      eve_id: 9_000_004,
+      name: "Iris Vale",
+      system_solar: 30_002_187,
+      system_name: "Amarr",
+      ship_name: "Quiet Field",
+      ship_type_id: 33_468,
+      ship_type_name: "Astero",
+      tracked: false,
+      initial: true,
+      automapper: false,
+      login_count: 9,
+      systems_visited: 31,
+      signatures_added: 22,
+      signatures_updated: 5,
+      signatures_deleted: 1,
+      wormholes_added: 8,
+      wormholes_updated: 3,
+      wormholes_deleted: 0,
+      comments_added: 4,
+      comments_updated: 1,
+      comments_deleted: 0
+    },
+    %{
+      id: 4,
+      eve_id: 9_000_005,
+      name: "Rook Mercer",
+      system_solar: 30_000_142,
+      system_name: "Jita",
+      ship_name: "Long Odds",
+      ship_type_id: 22_456,
+      ship_type_name: "Sabre",
+      tracked: false,
+      initial: false,
+      automapper: false,
+      login_count: 2,
+      systems_visited: 12,
+      signatures_added: 6,
+      signatures_updated: 2,
+      signatures_deleted: 0,
+      wormholes_added: 2,
+      wormholes_updated: 1,
+      wormholes_deleted: 0,
+      comments_added: 1,
+      comments_updated: 0,
+      comments_deleted: 0
+    },
+    %{
+      id: 5,
+      eve_id: 9_000_006,
+      name: "Sena Rho",
+      system_solar: 30_002_187,
+      system_name: "Amarr",
+      ship_name: "Good Company",
+      ship_type_id: 33_470,
+      ship_type_name: "Stratios",
+      tracked: false,
+      initial: false,
+      automapper: false,
+      login_count: 1,
+      systems_visited: 7,
+      signatures_added: 3,
+      signatures_updated: 1,
+      signatures_deleted: 0,
+      wormholes_added: 1,
+      wormholes_updated: 0,
+      wormholes_deleted: 0,
+      comments_added: 0,
+      comments_updated: 0,
+      comments_deleted: 0
+    }
+  ]
 
   @masks [
     %{id: 2, name: "Private", kind: "personal"},
@@ -47,7 +181,7 @@ defmodule Ztripwire.Demo.Fixture do
       effect: "Magnetar",
       statics: ["C247", "H900"]
     },
-    %{solar_system_id: 31_000_005, name: "J150325", sys_class: "C6", x: 480.0, y: 470.0},
+    %{solar_system_id: 31_000_099, name: "J150325", sys_class: "C6", x: 480.0, y: 470.0},
     %{solar_system_id: 31_000_006, name: "J150326", sys_class: "C1", x: 880.0, y: 200.0},
     %{solar_system_id: 30_000_142, name: "Jita", security: 0.9, x: 880.0, y: 380.0},
     %{solar_system_id: 30_000_201, name: "Tama", security: 0.2, x: 700.0, y: 540.0},
@@ -784,9 +918,13 @@ defmodule Ztripwire.Demo.Fixture do
 
   def build do
     now = now()
+    {characters, character_pool} = build_account_characters(now)
 
     state = %State{
-      character: build_character(now),
+      character: hd(characters),
+      characters: characters,
+      character_pool: character_pool,
+      locations: seed_locations(),
       masks: [],
       members: %{},
       mask_corporations: %{},
@@ -807,6 +945,7 @@ defmodule Ztripwire.Demo.Fixture do
 
     state
     |> seed_stats(now)
+    |> seed_activities(now)
     |> seed_layout(now)
   end
 
@@ -842,11 +981,22 @@ defmodule Ztripwire.Demo.Fixture do
     {state, map}
   end
 
-  defp build_character(now) do
+  defp build_account_characters(now) do
+    characters = Enum.map(@account_characters, &build_character(&1, now))
+
+    {Enum.filter(characters, &initial_character?/1),
+     Enum.reject(characters, &initial_character?/1)}
+  end
+
+  defp initial_character?(character) do
+    Enum.any?(@account_characters, &(&1.eve_id == character.eve_id and &1.initial))
+  end
+
+  defp build_character(spec, now) do
     %Character{
-      id: 1,
-      eve_id: Ztripwire.Demo.character_eve_id(),
-      name: Ztripwire.Demo.character_name(),
+      id: spec.id,
+      eve_id: spec.eve_id,
+      name: spec.name,
       corporation_id: @corporation_id,
       corporation_name: @corporation_name,
       alliance_id: @alliance_id,
@@ -854,24 +1004,39 @@ defmodule Ztripwire.Demo.Fixture do
       is_admin: true,
       ship_on_chain: true,
       character_on_chain: true,
-      automapper: true,
-      tracked: true,
-      refresh_token: nil,
+      automapper: spec.automapper,
+      tracked: spec.tracked,
+      refresh_token: @demo_token,
+      scopes: @demo_scopes,
       last_login_at: now,
-      login_count: 37,
-      systems_visited: 84,
-      signatures_added: 128,
-      signatures_updated: 34,
-      signatures_deleted: 7,
-      wormholes_added: 46,
-      wormholes_updated: 12,
-      wormholes_deleted: 3,
-      comments_added: 19,
-      comments_updated: 4,
-      comments_deleted: 1,
+      login_count: spec.login_count,
+      systems_visited: spec.systems_visited,
+      signatures_added: spec.signatures_added,
+      signatures_updated: spec.signatures_updated,
+      signatures_deleted: spec.signatures_deleted,
+      wormholes_added: spec.wormholes_added,
+      wormholes_updated: spec.wormholes_updated,
+      wormholes_deleted: spec.wormholes_deleted,
+      comments_added: spec.comments_added,
+      comments_updated: spec.comments_updated,
+      comments_deleted: spec.comments_deleted,
       inserted_at: now,
       updated_at: now
     }
+  end
+
+  defp seed_locations do
+    Map.new(@account_characters, fn spec ->
+      {spec.eve_id,
+       %{
+         solar_system_id: spec.system_solar,
+         system_name: spec.system_name,
+         ship_name: spec.ship_name,
+         ship_type_id: spec.ship_type_id,
+         ship_type_name: spec.ship_type_name,
+         online: true
+       }}
+    end)
   end
 
   defp build_masks(state, now) do
@@ -897,12 +1062,29 @@ defmodule Ztripwire.Demo.Fixture do
     mates = Enum.map(Ztripwire.Demo.mates(), &mate_character(&1, now))
 
     members = %{
-      private.id => [state.character],
-      public.id => [state.character],
-      corporation.id => [state.character | mates]
+      private.id => state.characters,
+      public.id => state.characters,
+      corporation.id => state.characters ++ mates ++ [guest_character(now)]
     }
 
     %{state | members: members}
+  end
+
+  defp guest_character(now) do
+    %Character{
+      id: 9_600_001,
+      eve_id: 9_600_001,
+      name: "Guest Pilot",
+      corporation_id: 98_500_099,
+      corporation_name: "Guest Holdings",
+      is_admin: false,
+      ship_on_chain: true,
+      character_on_chain: true,
+      automapper: false,
+      tracked: false,
+      inserted_at: now,
+      updated_at: now
+    }
   end
 
   defp seed_mask_corporations(state, masks, now) do
@@ -1146,6 +1328,28 @@ defmodule Ztripwire.Demo.Fixture do
       end)
 
     %{state | stats: stats}
+  end
+
+  defp seed_activities(state, now) do
+    activities =
+      for solar_system_id <- [30_000_142, 30_002_187, 30_000_301],
+          index <- 0..55 do
+        recorded_at = DateTime.add(now, -index * 3 * 3600, :second)
+        seed = :erlang.phash2({solar_system_id, index}, 100)
+
+        %SystemActivity{
+          solar_system_id: solar_system_id,
+          recorded_at: recorded_at,
+          ship_jumps: 25 + seed,
+          ship_kills: rem(seed, 9),
+          pod_kills: rem(seed, 3),
+          npc_kills: 10 + rem(seed, 70),
+          inserted_at: recorded_at,
+          updated_at: recorded_at
+        }
+      end
+
+    %{state | activities: activities}
   end
 
   defp seed_layout(state, now) do

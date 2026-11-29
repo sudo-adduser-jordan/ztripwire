@@ -15,7 +15,6 @@ defmodule Ztripwire.Demo do
   @character_name "Demo User"
   @ship_name "Cenotaph"
   @ship_type_id 85_086
-  @home_alias "Home"
   @mate_corporation_id 98_500_001
   @mate_alliance_id 99_000_001
 
@@ -114,6 +113,30 @@ defmodule Ztripwire.Demo do
 
   def fixture, do: Fixture.build()
 
+  def characters(%State{} = state) do
+    case state.characters do
+      [] -> List.wrap(state.character)
+      characters -> characters
+    end
+  end
+
+  def presences(%State{} = state) do
+    Map.new(characters(state), fn character ->
+      location = Map.get(state.locations, character.eve_id, %{})
+
+      {character.eve_id,
+       %{
+         system_name: location[:system_name],
+         online: Map.get(location, :online, true),
+         ship_name: location[:ship_name],
+         ship_type_id: location[:ship_type_id],
+         ship_type_name: location[:ship_type_name]
+       }}
+    end)
+  end
+
+  def topbar_players, do: 24_317
+
   def reset_map(%State{} = state, mask_id) do
     case get_mask(state, mask_id) do
       nil ->
@@ -138,13 +161,18 @@ defmodule Ztripwire.Demo do
     |> Enum.sort_by(&{kind_rank(&1.kind), &1.name})
   end
 
-  def list_masks_for_character(%State{mask_corporations: mask_corporations} = state) do
-    character = state.character
+  def list_masks_for_character(%State{} = state), do: list_masks_for_characters(state)
+
+  def list_masks_for_characters(%State{} = state, characters_list \\ nil) do
+    characters = characters_list || characters(state)
+    corporation_ids = characters |> Enum.map(& &1.corporation_id) |> MapSet.new()
+    alliance_ids = characters |> Enum.map(& &1.alliance_id) |> MapSet.new()
+    character_ids = characters |> Enum.map(& &1.id) |> MapSet.new()
 
     corporation_mask_ids =
-      mask_corporations
+      state.mask_corporations
       |> Enum.filter(fn {_mask_id, rows} ->
-        Enum.any?(rows, &(&1.corporation_id == character.corporation_id))
+        Enum.any?(rows, &MapSet.member?(corporation_ids, &1.corporation_id))
       end)
       |> Enum.map(&elem(&1, 0))
 
@@ -156,14 +184,15 @@ defmodule Ztripwire.Demo do
           true
 
         mask.kind == "corporation" ->
-          is_integer(character.corporation_id) and
-            (mask.eve_owner_id == character.corporation_id or mask.id in corporation_mask_ids)
+          is_integer(mask.eve_owner_id) and
+            (MapSet.member?(corporation_ids, mask.eve_owner_id) or
+               mask.id in corporation_mask_ids)
 
         mask.kind == "alliance" ->
-          is_integer(character.alliance_id) and mask.eve_owner_id == character.alliance_id
+          is_integer(mask.eve_owner_id) and MapSet.member?(alliance_ids, mask.eve_owner_id)
 
         true ->
-          member?(state, mask.id, character.id)
+          members(state, mask.id) |> Enum.any?(&MapSet.member?(character_ids, &1.id))
       end
     end)
     |> Enum.sort_by(&{kind_rank(&1.kind), &1.name})
@@ -293,16 +322,18 @@ defmodule Ztripwire.Demo do
       |> Enum.flat_map(fn {_mask_id, rows} -> rows end)
       |> Enum.map(&%{id: &1.corporation_id, name: &1.name})
 
-    from_character =
-      case state.character do
+    from_characters =
+      state
+      |> characters()
+      |> Enum.flat_map(fn
         %Character{corporation_id: id, corporation_name: name} when is_integer(id) ->
           [%{id: id, name: name || "Corporation #{id}"}]
 
         _ ->
           []
-      end
+      end)
 
-    (from_rows ++ from_character)
+    (from_rows ++ from_characters)
     |> Enum.uniq_by(& &1.id)
     |> Enum.sort_by(& &1.name)
   end
@@ -458,25 +489,37 @@ defmodule Ztripwire.Demo do
     |> Map.new(&{&1.map_system_id, &1})
   end
 
-  def account_statistics(%State{character: nil}) do
-    account_statistics(%State{character: %Character{}})
-  end
+  @stat_fields [
+    :signatures_added,
+    :signatures_updated,
+    :signatures_deleted,
+    :wormholes_added,
+    :wormholes_updated,
+    :wormholes_deleted,
+    :comments_added,
+    :comments_updated,
+    :comments_deleted,
+    :systems_visited
+  ]
 
-  def account_statistics(%State{character: character}) do
-    %{
-      signatures_added: character.signatures_added || 0,
-      signatures_updated: character.signatures_updated || 0,
-      signatures_deleted: character.signatures_deleted || 0,
-      wormholes_added: character.wormholes_added || 0,
-      wormholes_updated: character.wormholes_updated || 0,
-      wormholes_deleted: character.wormholes_deleted || 0,
-      comments_added: character.comments_added || 0,
-      comments_updated: character.comments_updated || 0,
-      comments_deleted: character.comments_deleted || 0,
-      systems_visited: character.systems_visited || 0,
-      logins: character.login_count || 0,
-      last_login: character.last_login_at
-    }
+  def account_statistics(%State{} = state) do
+    characters = characters(state)
+
+    totals =
+      Enum.reduce(@stat_fields, %{}, fn field, acc ->
+        Map.put(acc, field, Enum.reduce(characters, 0, &((Map.get(&1, field) || 0) + &2)))
+      end)
+
+    last_login =
+      characters
+      |> Enum.map(& &1.last_login_at)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.max(fn -> nil end)
+
+    Map.merge(totals, %{
+      logins: Enum.reduce(characters, 0, &((&1.login_count || 0) + &2)),
+      last_login: last_login
+    })
   end
 
   def list_favorite_candidates(%State{} = state, mask_id) do
@@ -510,37 +553,42 @@ defmodule Ztripwire.Demo do
 
   def occupants(%State{} = state, mask_id) do
     if state.tracking? do
-      demo_occupant(state, mask_id) ++ Enum.flat_map(@mates, &mate_occupant(state, mask_id, &1))
+      character_occupants(state, mask_id) ++
+        Enum.flat_map(@mates, &mate_occupant(state, mask_id, &1))
     else
       []
     end
   end
 
-  defp demo_occupant(%State{character: %Character{} = character} = state, mask_id) do
-    case character.tracked != false && character.character_on_chain &&
-           system_by_alias(state, mask_id, @home_alias) do
-      %MapSystem{} = home ->
-        ship? = character.ship_on_chain
+  defp character_occupants(%State{} = state, mask_id) do
+    state
+    |> characters()
+    |> Enum.filter(&(&1.tracked != false and &1.character_on_chain))
+    |> Enum.flat_map(fn character ->
+      location = Map.get(state.locations, character.eve_id, %{})
 
-        [
-          presence(
-            character.name,
-            character.eve_id,
-            character.corporation_id,
-            character.alliance_id,
-            home,
-            if(ship?, do: @ship_name),
-            nil,
-            if(ship?, do: @ship_type_id)
-          )
-        ]
+      case get_system_by_solar(state, mask_id, location[:solar_system_id]) do
+        %MapSystem{} = system ->
+          ship? = character.ship_on_chain
 
-      _ ->
-        []
-    end
+          [
+            presence(
+              character.name,
+              character.eve_id,
+              character.corporation_id,
+              character.alliance_id,
+              system,
+              if(ship?, do: location[:ship_name]),
+              if(ship?, do: location[:ship_type_name]),
+              if(ship?, do: location[:ship_type_id])
+            )
+          ]
+
+        _ ->
+          []
+      end
+    end)
   end
-
-  defp demo_occupant(%State{}, _mask_id), do: []
 
   defp mate_occupant(state, mask_id, mate) do
     case mate_system(state, mask_id, mate) do
@@ -601,8 +649,66 @@ defmodule Ztripwire.Demo do
     Enum.find(state.systems, &(&1.mask_id == mask_id and &1.name == name))
   end
 
+  @viewing_targets [
+    %{solar_system_id: 34_900_001, name: "J150339", sys_class: "C3"},
+    %{solar_system_id: 34_900_002, name: "J150340", sys_class: "C5"},
+    %{solar_system_id: 34_900_003, name: "J150341", sys_class: "C2"},
+    %{solar_system_id: 34_900_004, name: "J150342", sys_class: "C4", effect: "Pulsar"},
+    %{solar_system_id: 34_900_005, name: "J150343", sys_class: "C1"}
+  ]
+
   def set_tracking(%State{} = state, tracking?),
     do: {{:ok, state}, %{state | tracking?: tracking?}}
+
+  def branding(%State{branding: branding}), do: branding
+
+  def set_branding(%State{} = state, nil), do: %{state | branding: nil}
+
+  def set_branding(%State{} = state, %{id: id, name: name}) do
+    %{
+      state
+      | branding: %{corporation_id: id, name: name, image_url: "/images/alliance-default.png"}
+    }
+  end
+
+  def system_info(system), do: Ztripwire.Demo.Chart.info(system)
+
+  def chart_data(%State{} = state, system, range),
+    do: Ztripwire.Demo.Chart.data(state, system, range)
+
+  def kill_stream(system), do: Ztripwire.Demo.Chart.kills(system)
+
+  def add_viewing(%State{} = state, %ChainMap{} = map, %Character{} = character) do
+    current = current_map_system(state, map, character)
+
+    target =
+      Enum.find(@viewing_targets, fn target ->
+        is_nil(get_system_by_solar(state, map.mask_id, target.solar_system_id))
+      end)
+
+    case {current, target} do
+      {nil, _target} ->
+        {{:error, :no_system}, state}
+
+      {current, nil} ->
+        {{:ok, current}, state}
+
+      {current, target} ->
+        {{:ok, system}, state} = add_system_to_map(state, map, target)
+
+        {{:ok, _connection, _created?}, state} =
+          upsert_connection(state, map.mask_id, current.id, system.id, %{jumps: 1})
+
+        move_character(state, character, system)
+    end
+  end
+
+  defp current_map_system(%State{} = state, %ChainMap{} = map, %Character{} = character) do
+    location = Map.get(state.locations, character.eve_id, %{})
+
+    get_system_by_solar(state, map.mask_id, location[:solar_system_id]) ||
+      get_system_by_solar(state, map.mask_id, map.home_solar_system_id)
+  end
 
   def settings_assigns(%State{settings: settings}), do: Settings.assigns(settings)
 
@@ -708,7 +814,7 @@ defmodule Ztripwire.Demo do
   def delete_layout(%State{} = state, _id), do: {{:error, :not_found}, state}
 
   def update_character(%State{} = state, id, attrs_fn) do
-    case Enum.find(state.members |> Map.values() |> List.flatten(), &(&1.id == id)) do
+    case find_account_character(state, id) do
       nil ->
         {{:error, :not_found}, state}
 
@@ -723,6 +829,73 @@ defmodule Ztripwire.Demo do
             {{:error, changeset}, state}
         end
     end
+  end
+
+  def add_character(%State{character_pool: [character | rest]} = state) do
+    state = %{
+      state
+      | character: character,
+        characters: state.characters ++ [character],
+        character_pool: rest
+    }
+
+    state = add_character_to_masks(state, character)
+    state = set_tracked_character(state, character.id)
+    {{:ok, character}, state}
+  end
+
+  def add_character(%State{} = state), do: {{:error, :empty}, state}
+
+  def remove_character(%State{} = state, id) do
+    case Enum.find(state.characters, &(&1.id == id)) do
+      nil ->
+        {{:error, :not_found}, state}
+
+      character ->
+        characters = Enum.reject(state.characters, &(&1.id == id))
+
+        members =
+          Map.new(state.members, fn {mask_id, list} ->
+            {mask_id, Enum.reject(list, &(&1.id == id))}
+          end)
+
+        state = %{
+          state
+          | characters: characters,
+            members: members,
+            locations: Map.delete(state.locations, character.eve_id)
+        }
+
+        state =
+          if state.character && state.character.id == id do
+            %{state | character: List.first(characters)}
+          else
+            state
+          end
+
+        state = ensure_single_tracked(state)
+        {{:ok, character}, state}
+    end
+  end
+
+  def move_character(%State{} = state, character, system) do
+    location =
+      state.locations
+      |> Map.get(character.eve_id, %{})
+      |> Map.merge(%{
+        solar_system_id: system.solar_system_id,
+        system_name: system.name,
+        online: true
+      })
+
+    state = %{state | locations: Map.put(state.locations, character.eve_id, location)}
+
+    {_result, state} =
+      update_character(state, character.id, fn current ->
+        %{systems_visited: (current.systems_visited || 0) + 1}
+      end)
+
+    {{:ok, system}, state}
   end
 
   def add_member(%State{} = state, mask_id, eve_id, name)
@@ -1393,11 +1566,85 @@ defmodule Ztripwire.Demo do
         {mask_id, Enum.map(members, &if(&1.id == character.id, do: character, else: &1))}
       end)
 
+    characters =
+      Enum.map(state.characters, &if(&1.id == character.id, do: character, else: &1))
+
+    current =
+      if state.character && state.character.id == character.id,
+        do: character,
+        else: state.character
+
     %{
       state
-      | character: if(state.character && state.character.id == character.id, do: character),
+      | characters: characters,
+        character: current,
         members: members
     }
+  end
+
+  defp find_account_character(%State{} = state, id) do
+    Enum.find(state.characters, &(&1.id == id)) || find_character(state, id)
+  end
+
+  defp add_character_to_masks(%State{} = state, %Character{} = character) do
+    members =
+      Enum.reduce(state.masks, state.members, fn mask, members ->
+        if character_belongs_to_mask?(mask, character) do
+          Map.update(members, mask.id, [character], fn current ->
+            if Enum.any?(current, &(&1.id == character.id)),
+              do: current,
+              else: current ++ [character]
+          end)
+        else
+          members
+        end
+      end)
+
+    %{state | members: members}
+  end
+
+  defp character_belongs_to_mask?(%Mask{kind: kind}, _character)
+       when kind in ["personal", "public"], do: true
+
+  defp character_belongs_to_mask?(%Mask{kind: "corporation", eve_owner_id: owner}, character) do
+    character.corporation_id == owner
+  end
+
+  defp character_belongs_to_mask?(%Mask{kind: "alliance", eve_owner_id: owner}, character) do
+    character.alliance_id == owner
+  end
+
+  defp character_belongs_to_mask?(_mask, _character), do: false
+
+  defp ensure_single_tracked(%State{} = state) do
+    case Enum.filter(state.characters, &tracked_character?/1) do
+      [] ->
+        case List.first(state.characters) do
+          nil -> state
+          first -> set_tracked_character(state, first.id)
+        end
+
+      [_one] ->
+        state
+
+      tracked ->
+        keep =
+          Enum.find(tracked, &(state.character && &1.id == state.character.id)) || hd(tracked)
+
+        set_tracked_character(state, keep.id)
+    end
+  end
+
+  defp tracked_character?(%Character{tracked: false}), do: false
+  defp tracked_character?(%Character{}), do: true
+
+  defp set_tracked_character(%State{} = state, id) do
+    Enum.reduce(state.characters, state, fn character, state ->
+      {_result, state} =
+        update_character(state, character.id, fn _ -> %{tracked: character.id == id} end)
+
+      state
+    end)
   end
 
   defp paired_signatures(%Signature{site_type: "wormhole"} = signature, state) do
@@ -1826,17 +2073,9 @@ defmodule Ztripwire.Demo do
     state.members
     |> Map.values()
     |> List.flatten()
+    |> Kernel.++(characters(state))
+    |> Kernel.++(state.character_pool)
     |> Enum.find(&(&1.eve_id == eve_id))
-    |> case do
-      nil ->
-        case state.character do
-          %Character{eve_id: ^eve_id} = character -> character
-          _ -> nil
-        end
-
-      character ->
-        character
-    end
   end
 
   defp mask_for_system(%State{} = state, %MapSystem{mask_id: mask_id}) do

@@ -21,7 +21,12 @@ defmodule ZtripwireWeb.DemoNoDbTest do
   end
 
   test "anonymous demo never queries the repo", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/dashboard")
+    {:ok, view, html} = live(conn, ~p"/dashboard")
+
+    assert html =~ "Nova Kess"
+    assert html =~ "Iris Vale"
+    assert html =~ "Demo User"
+    assert html =~ "24317"
 
     view |> element("#settings-button") |> render_click()
     view |> element("#toggle-row-guides") |> render_click()
@@ -86,6 +91,39 @@ defmodule ZtripwireWeb.DemoNoDbTest do
 
     view |> element("#map-edit") |> render_click()
     render_submit(view, "save-map-settings", %{"map" => %{"name" => "Demo", "home" => "Home"}})
+
+    view
+    |> element("#system-search-form")
+    |> render_submit(%{"search" => "Jita"})
+
+    view |> element("#system-feed-toggle") |> render_click()
+    assert render(view) =~ "Recent kills"
+    view |> element("#system-feed-toggle") |> render_click()
+    render_click(view, "chart-range", %{"range" => "week"})
+    view |> element("#system-open-window") |> render_click()
+    assert render(view) =~ "Opened in the EVE client (demo)"
+    view |> element("#system-set-destination") |> render_click()
+    assert render(view) =~ "Autopilot destination set (demo)"
+
+    render_click(view, "add-viewing", %{})
+    assert render(view) =~ "Added viewing system"
+
+    render_click(view, "add-character", %{})
+    assert render(view) =~ "Rook Mercer"
+
+    render_click(view, "toggle-character-tracked", %{"id" => "4"})
+    render_click(view, "remove-character", %{"id" => "4"})
+
+    render_click(view, "set-branding", %{"corporation_id" => "98500001"})
+    assert render(view) =~ "Branding set to Demo Corporation (demo)"
+    render_click(view, "set-branding", %{"corporation_id" => ""})
+
+    view |> element("#map-edit") |> render_click()
+    view |> element("#refresh-thera") |> render_click()
+
+    render_submit(view, "save-map-settings", %{
+      "map" => %{"name" => "Demo", "home" => "Home", "include_thera" => "false"}
+    })
 
     render_click(view, "apply-layout", %{"id" => "core:compact"})
     render_click(view, "reset-layout", %{})

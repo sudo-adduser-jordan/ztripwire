@@ -1184,7 +1184,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert view |> element("#map") |> render() =~ "Demo User"
 
     view
-    |> element("button[phx-click='toggle-character-tracked']")
+    |> element("button[phx-click='toggle-character-tracked'][phx-value-id='1']")
     |> render_click()
 
     refute view |> element("#map") |> render() =~ "Demo User"
@@ -2867,7 +2867,8 @@ defmodule ZtripwireWeb.DashboardLiveTest do
   test "top bar renders ESI fallbacks and grid lock toggles", %{conn: conn} do
     {:ok, view, html} = live(conn, ~p"/dashboard")
 
-    assert html =~ "Down"
+    assert html =~ "24317"
+    refute html =~ "Down"
     assert html =~ "sticky"
     assert html =~ ~s|id="lock-button"|
     assert html =~ ~s|data-grid-locked="true"|
@@ -3913,7 +3914,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     assert has_element?(view, "#admin-mask-3")
     assert has_element?(view, "#admin-mask-4")
-    refute has_element?(view, "#branding-form")
+    assert has_element?(view, "#branding-form")
 
     html =
       view
@@ -5120,10 +5121,22 @@ defmodule ZtripwireWeb.DashboardLiveTest do
   end
 
   test "demo dropdowns dot the tracked user and mask green", %{conn: conn} do
-    {:ok, _view, html} = live(conn, ~p"/dashboard")
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
 
-    assert html =~ "avatar avatar-online"
-    refute html =~ "avatar avatar-offline"
+    assert has_element?(
+             view,
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='1'] .avatar-online"
+           )
+
+    assert has_element?(
+             view,
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='2'] .avatar-offline"
+           )
+
+    assert has_element?(
+             view,
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='3'] .avatar-offline"
+           )
   end
 
   test "only one character dot is tracked and the topbar name follows it", %{

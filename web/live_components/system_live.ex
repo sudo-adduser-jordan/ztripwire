@@ -347,7 +347,7 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
       <div :if={@kills != []} class="grid grid-cols-5 gap-1.5">
         <a
           :for={kill <- @kills}
-          href={"https://zkillboard.com/kill/#{kill.id}/"}
+          href={kill_url(kill)}
           target="_blank"
           rel="noopener noreferrer"
           class="flex min-w-0 flex-col items-center gap-1 rounded border border-base-content/20 bg-base-200 p-1 hover:border-primary"
@@ -369,6 +369,8 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
     </div>
     """
   end
+
+  defp kill_url(kill), do: Map.get(kill, :url) || "https://zkillboard.com/kill/#{kill.id}/"
 
   defp format_isk(value) when is_number(value) do
     cond do

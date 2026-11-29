@@ -46,6 +46,7 @@ defmodule ZtripwireWeb.LiveComponents.NavigationLive do
           class="hidden min-[400px]:block size-7 rounded"
           src={@branding.image_url}
           alt={@branding.name}
+          onerror="this.onerror=null;this.src='/images/alliance-default.png'"
         />
         <span :if={@demo?} class="hidden sm:block text-xs font-semibold">zTripwire</span>
       </a>
