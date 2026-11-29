@@ -46,6 +46,26 @@ defmodule ZtripwireWeb.PageControllerTest do
     )
   end
 
+  test "GET / renders the selected corporation branding", %{conn: conn} do
+    {:ok, _} =
+      Ztripwire.Accounts.set_branding(%{corporation_id: 98_000_501, name: "Landing Corp"})
+
+    with_env(
+      %{
+        "EVESSO_CLIENT_ID" => "client-id",
+        "EVESSO_SECRET_KEY" => "secret-key",
+        "EVESSO_CLIENT_SECRET" => "client-secret"
+      },
+      fn ->
+        html = conn |> get(~p"/") |> html_response(200)
+
+        assert html =~ "Landing Corp"
+        assert html =~ "https://images.evetech.net/corporations/98000501/logo?size=64"
+        assert html =~ ~r|<title[^>]*>\s*Landing Corp\s*</title>|
+      end
+    )
+  end
+
   test "GET / redirects a logged-in character to the dashboard", %{conn: conn} do
     {:ok, character} =
       Ztripwire.Accounts.upsert_character(%{eve_id: 77_100, name: "Landing Pilot"})

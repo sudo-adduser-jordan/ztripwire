@@ -1112,7 +1112,7 @@ defmodule ZtripwireWeb.DashboardLive do
        |> assign(:characters, replace_character(socket.assigns.characters, character))
        |> assign(:claim_admin?, false)
        |> assign(:claim_admin_modal?, false)
-       |> assign(:branding, Accounts.branding())
+       |> assign_branding()
        |> put_flash(:info, "You are now an admin")}
     else
       {:error, :admin_exists} ->
@@ -1499,6 +1499,47 @@ defmodule ZtripwireWeb.DashboardLive do
 
       _ ->
         {:noreply, put_flash(socket, :error, "Corporation not found")}
+    end
+  end
+
+  def handle_event("set-branding", _params, %{assigns: %{demo?: true}} = socket) do
+    {:noreply, put_flash(socket, :error, "Branding is unavailable in demo mode")}
+  end
+
+  def handle_event("set-branding", params, socket) do
+    with true <- admin?(socket) do
+      case branding_selection(params["corporation_id"]) do
+        :default ->
+          case Accounts.set_branding(nil) do
+            {:ok, _branding} ->
+              {:noreply,
+               socket
+               |> assign_branding()
+               |> put_flash(:info, "Branding reset to zTripwire")}
+
+            _ ->
+              {:noreply, put_flash(socket, :error, "Could not update branding")}
+          end
+
+        {:ok, corporation} ->
+          branding = %{corporation_id: corporation.id, name: corporation.name}
+
+          case Accounts.set_branding(branding) do
+            {:ok, _branding} ->
+              {:noreply,
+               socket
+               |> assign_branding()
+               |> put_flash(:info, "Branding set to #{corporation.name}")}
+
+            _ ->
+              {:noreply, put_flash(socket, :error, "Could not update branding")}
+          end
+
+        :invalid ->
+          {:noreply, put_flash(socket, :error, "Corporation is invalid")}
+      end
+    else
+      false -> {:noreply, put_flash(socket, :error, "Admin access required")}
     end
   end
 
@@ -2044,6 +2085,27 @@ defmodule ZtripwireWeb.DashboardLive do
   defp admin?(%{assigns: %{character: character}}), do: Accounts.admin?(character)
   defp admin?(_), do: false
 
+  defp assign_branding(socket) do
+    branding = Accounts.branding()
+
+    socket
+    |> assign(:branding, branding)
+    |> assign(:page_title, if(branding, do: branding.name, else: "zTripwire"))
+  end
+
+  defp branding_selection(""), do: :default
+
+  defp branding_selection(value) when is_binary(value) do
+    with {id, ""} <- Integer.parse(value),
+         %{id: ^id} = corporation <- Enum.find(Accounts.list_corporations(), &(&1.id == id)) do
+      {:ok, corporation}
+    else
+      _ -> :invalid
+    end
+  end
+
+  defp branding_selection(_), do: :invalid
+
   defp session_characters(_session, current) do
     case current do
       %{} = character -> Accounts.list_account_characters(character)
@@ -2457,7 +2519,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign_blank_view()
     |> assign(:demo?, false)
     |> assign_claim_admin(character)
-    |> assign(:branding, Accounts.branding())
+    |> assign_branding()
     |> assign(:sso_configured?, Ztripwire.SSO.configured?())
     |> subscribe_to_mask(map.mask_id)
     |> schedule_topbar_load()

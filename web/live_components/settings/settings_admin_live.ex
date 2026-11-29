@@ -9,6 +9,8 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
   attr :corporations, :list, default: []
   attr :mask_members, :map, default: nil
   attr :mask_corporations, :map, default: nil
+  attr :branding, :map, default: nil
+  attr :demo?, :boolean, default: false
 
   def settings_admin_live(assigns) do
     ~H"""
@@ -24,6 +26,53 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
     />
     <div :if={admin?(@character)} class="tab-content w-full max-w-full p-3 sm:p-4">
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
+        <div :if={!@demo?} class="settings-card border border-base-300">
+          <p class="text-sm font-semibold">Branding</p>
+          <p class="mt-1 text-xs opacity-60">
+            Use a corporation registered to the account as the site logo and name.
+          </p>
+          <div class="mt-2 flex flex-wrap items-center gap-2">
+            <img
+              :if={@branding}
+              src={@branding.image_url}
+              alt={@branding.name}
+              class="size-8 rounded"
+            />
+            <img
+              :if={is_nil(@branding)}
+              src="/images/logo.svg"
+              alt="zTripwire"
+              class="h-8 w-auto"
+            />
+            <span class="text-sm">{if @branding, do: @branding.name, else: "zTripwire"}</span>
+          </div>
+          <form
+            id="branding-form"
+            phx-change="set-branding"
+            class="mt-2 flex flex-wrap items-center gap-2"
+          >
+            <select name="corporation_id" class="select select-bordered select-sm w-64">
+              <option value="" selected={is_nil(@branding)}>zTripwire default</option>
+              <option
+                :if={@branding && !Enum.any?(@corporations, &(&1.id == @branding.corporation_id))}
+                value={@branding.corporation_id}
+                selected
+              >
+                {@branding.name}
+              </option>
+              <option
+                :for={corporation <- @corporations}
+                value={corporation.id}
+                selected={@branding && @branding.corporation_id == corporation.id}
+              >
+                {corporation.name}
+              </option>
+            </select>
+          </form>
+          <p :if={@corporations == []} class="mt-1 text-xs opacity-60">
+            No corporations yet. Log in with an EVE character to add one.
+          </p>
+        </div>
         <p class="text-sm font-semibold">Mask administration</p>
         <p class="text-xs opacity-60">
           Manage mask corporations and membership. Create new masks from the Account tab.

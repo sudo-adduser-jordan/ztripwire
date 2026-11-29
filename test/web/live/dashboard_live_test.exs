@@ -3694,10 +3694,53 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     view |> element("#settings-button") |> render_click()
 
     refute render(view) =~ "Mask administration"
+    refute render(view) =~ "Branding"
 
     html = render_click(view, "settings-tab", %{"tab" => "admin"})
 
     assert html =~ "Admin access required"
+
+    html = render_click(view, "set-branding", %{"corporation_id" => ""})
+
+    assert html =~ "Admin access required"
+  end
+
+  test "admin selects the branding corporation", %{conn: conn, character: character} do
+    {:ok, admin} =
+      Accounts.update_character(character, %{
+        is_admin: true,
+        corporation_id: 98_000_311,
+        corporation_name: "Branding Corp"
+      })
+
+    {:ok, _alt} =
+      Accounts.upsert_character(%{
+        eve_id: 42_311,
+        name: "Branding Alt",
+        corporation_id: 98_000_312,
+        corporation_name: "Alt Branding Corp"
+      })
+
+    {:ok, view, _html} = live(login(conn, admin), ~p"/dashboard")
+
+    assert page_title(view) == "Branding Corp"
+
+    view |> element("#settings-button") |> render_click()
+    render_click(view, "settings-tab", %{"tab" => "admin"})
+
+    assert has_element?(view, "#branding-form option[value='98000312']", "Alt Branding Corp")
+
+    html = view |> element("#branding-form") |> render_change(%{"corporation_id" => "98000312"})
+
+    assert html =~ "Branding set to Alt Branding Corp"
+    assert page_title(view) == "Alt Branding Corp"
+    assert Accounts.branding().corporation_id == 98_000_312
+
+    html = view |> element("#branding-form") |> render_change(%{"corporation_id" => ""})
+
+    assert html =~ "Branding reset to zTripwire"
+    assert page_title(view) == "zTripwire"
+    assert Accounts.branding() == nil
   end
 
   test "admin can add and remove mask members", %{conn: conn, character: character} do
@@ -3870,6 +3913,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     assert has_element?(view, "#admin-mask-3")
     assert has_element?(view, "#admin-mask-4")
+    refute has_element?(view, "#branding-form")
 
     html =
       view

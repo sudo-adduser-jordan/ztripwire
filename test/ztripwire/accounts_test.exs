@@ -278,4 +278,44 @@ defmodule Ztripwire.AccountsTest do
     assert {:ok, updated} = Accounts.revoke_admin(character)
     refute updated.is_admin
   end
+
+  test "branding/0 falls back to the first admin corporation" do
+    {:ok, _} =
+      Accounts.upsert_character(%{
+        eve_id: 7101,
+        name: "Branding Admin",
+        is_admin: true,
+        corporation_id: 98_000_401,
+        corporation_name: "Fallback Corp"
+      })
+
+    assert %{corporation_id: 98_000_401, name: "Fallback Corp", image_url: image_url} =
+             Accounts.branding()
+
+    assert image_url == Ztripwire.EveImages.corporation_logo(98_000_401, 64)
+  end
+
+  test "set_branding/1 persists the selection and nil restores the default" do
+    {:ok, _} =
+      Accounts.upsert_character(%{
+        eve_id: 7102,
+        name: "Branding Admin",
+        is_admin: true,
+        corporation_id: 98_000_402,
+        corporation_name: "Fallback Corp"
+      })
+
+    assert {:ok, _} =
+             Accounts.set_branding(%{corporation_id: 98_000_403, name: "Selected Corp"})
+
+    assert %{corporation_id: 98_000_403, name: "Selected Corp"} = Accounts.branding()
+
+    assert {:ok, _} = Accounts.set_branding(nil)
+    assert Accounts.branding() == nil
+  end
+
+  test "set_branding/1 rejects invalid selections" do
+    assert {:error, :invalid} = Accounts.set_branding(%{})
+    assert {:error, :invalid} = Accounts.set_branding("98000404")
+  end
 end

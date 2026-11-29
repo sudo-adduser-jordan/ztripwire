@@ -1,6 +1,7 @@
 defmodule Ztripwire.Accounts do
   import Ecto.Query
 
+  alias Ztripwire.Accounts.Branding
   alias Ztripwire.Accounts.Character
   alias Ztripwire.Masks.MaskMembership
   alias Ztripwire.Repo
@@ -195,6 +196,40 @@ defmodule Ztripwire.Accounts do
   end
 
   def branding do
+    case Repo.get(Branding, 1) do
+      %Branding{corporation_id: id, name: name} when is_integer(id) ->
+        %{
+          corporation_id: id,
+          name: name || "Corporation #{id}",
+          image_url: Ztripwire.EveImages.corporation_logo(id, 64)
+        }
+
+      %Branding{} ->
+        nil
+
+      nil ->
+        legacy_branding()
+    end
+  end
+
+  def set_branding(nil) do
+    put_branding(%{corporation_id: nil, name: nil})
+  end
+
+  def set_branding(%{corporation_id: id, name: name}) when is_integer(id) do
+    put_branding(%{corporation_id: id, name: name || "Corporation #{id}"})
+  end
+
+  def set_branding(_), do: {:error, :invalid}
+
+  defp put_branding(attrs) do
+    case Repo.get(Branding, 1) do
+      nil -> %Branding{id: 1} |> Branding.changeset(attrs) |> Repo.insert()
+      branding -> branding |> Branding.changeset(attrs) |> Repo.update()
+    end
+  end
+
+  defp legacy_branding do
     query =
       from(c in Character,
         where: c.is_admin == true and not is_nil(c.corporation_id),

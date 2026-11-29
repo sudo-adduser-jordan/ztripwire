@@ -80,7 +80,7 @@ flowchart TD
   demo["<b>Demo</b><br/>3 files"]:::violet
   background["<b>Background</b><br/>4 files"]:::orange
   contexts["<b>Contexts</b><br/>22 files"]:::cyan
-  persistence["<b>Persistence</b><br/>26 files"]:::yellow
+  persistence["<b>Persistence</b><br/>27 files"]:::yellow
   integrations["<b>Integrations</b><br/>9 files"]:::green
   presentation -->|2| data_access
   presentation -->|2| demo
@@ -99,7 +99,7 @@ flowchart TD
   background -->|7| integrations
   contexts -.->|1| demo
   contexts -.->|2| background
-  contexts -->|46| persistence
+  contexts -->|47| persistence
   contexts -->|7| integrations
   persistence -.->|2| contexts
   persistence -->|1| integrations
@@ -122,7 +122,7 @@ flowchart TD
 | Demo | 3 | `lib/ztripwire/demo.ex`, `lib/ztripwire/demo/` |
 | Background | 4 | `lib/application.ex`, `lib/ztripwire/sync_server.ex`, `lib/ztripwire/tracking/poller.ex`, `lib/ztripwire/tracking/poller_supervisor.ex` |
 | Contexts | 22 | `lib/` |
-| Persistence | 26 | `lib/repo.ex`, `lib/ztripwire/ecto_types/` |
+| Persistence | 27 | `lib/repo.ex`, `lib/ztripwire/ecto_types/` |
 | Integrations | 9 | `lib/mailer.ex`, `lib/ztripwire/esi.ex`, `lib/ztripwire/esi/`, `lib/ztripwire/sso.ex`, `lib/ztripwire/systems/catalog.ex`, `lib/ztripwire/systems/gates.ex`, `lib/ztripwire/vault.ex`, `lib/ztripwire/zkill.ex` |
 
 ## External services
