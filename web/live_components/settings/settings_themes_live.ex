@@ -64,7 +64,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.ThemesLive do
     <div
       id="theme-settings"
       phx-hook="ThemeSelect"
-      class="tab-content w-full max-w-full overflow-hidden p-3 sm:p-4"
+      class="tab-content w-full max-w-full p-3 sm:p-4"
     >
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3">
         <p class="text-sm font-semibold">Themes</p>

@@ -48,6 +48,23 @@ defmodule Ztripwire.SettingsTest do
     assert Repo.aggregate(UserSettings, :count) == before + 2
   end
 
+  test "map_defaults/0 returns the map tab defaults" do
+    assert Settings.map_defaults() == %{
+             map_layout: "top",
+             show_row_guides: true,
+             show_row_counts: true,
+             angled_lines: true,
+             show_jump_lines: true,
+             show_line_glow: true,
+             show_node_badges: true,
+             line_weight: 2,
+             node_spacing: 100,
+             node_roundness: "oval",
+             map_scale: 100,
+             map_background: nil
+           }
+  end
+
   test "update/2 persists preferences for one character only", %{
     character: character,
     other: other

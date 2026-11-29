@@ -7,6 +7,7 @@ defmodule Ztripwire.Tracking.Poller do
   @default_interval 5_000
   @default_online_interval 60_000
   @default_idle_interval 300_000
+  @default_ship_interval 60_000
   @default_jitter 2_000
 
   def start_link(opts) do
@@ -37,11 +38,13 @@ defmodule Ztripwire.Tracking.Poller do
       interval: Keyword.get(opts, :interval, @default_interval),
       online_interval: Keyword.get(opts, :online_interval, @default_online_interval),
       idle_interval: Keyword.get(opts, :idle_interval, @default_idle_interval),
+      ship_interval: Keyword.get(opts, :ship_interval, @default_ship_interval),
       jitter: Keyword.get(opts, :jitter, @default_jitter),
       online: nil,
       ship_name: nil,
       ship_type_id: nil,
       ship_type_name: nil,
+      last_ship_ms: 0,
       last_solar_system_id: nil,
       last_system_row: nil,
       last_rows: %{},
@@ -113,9 +116,27 @@ defmodule Ztripwire.Tracking.Poller do
 
   defp maybe_follow(state, viewers) do
     cond do
-      viewers == 0 -> state
-      state.reauth? -> state
-      true -> state |> follow_location() |> follow_ship()
+      state.reauth? ->
+        state
+
+      viewers > 0 ->
+        state |> follow_location() |> follow_ship()
+
+      true ->
+        maybe_follow_ship(state)
+    end
+  end
+
+  defp maybe_follow_ship(state) do
+    cond do
+      state.online == false ->
+        state
+
+      now_ms() - state.last_ship_ms >= state.ship_interval ->
+        follow_ship(state)
+
+      true ->
+        state
     end
   end
 
@@ -130,6 +151,8 @@ defmodule Ztripwire.Tracking.Poller do
   end
 
   defp follow_ship(state) do
+    state = %{state | last_ship_ms: now_ms()}
+
     case fetch_ship(state.character) do
       {ship_name, type_id} when is_integer(type_id) ->
         if type_id == state.ship_type_id do

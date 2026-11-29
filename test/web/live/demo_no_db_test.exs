@@ -25,6 +25,7 @@ defmodule ZtripwireWeb.DemoNoDbTest do
 
     view |> element("#settings-button") |> render_click()
     view |> element("#toggle-row-guides") |> render_click()
+    view |> element("#reset-map-settings") |> render_click()
     view |> element("#lock-button") |> render_click()
 
     render_click(view, "toggle-collapse", %{"id" => "10"})

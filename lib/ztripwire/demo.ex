@@ -401,8 +401,11 @@ defmodule Ztripwire.Demo do
 
   def settings_assigns(%State{settings: settings}), do: Settings.assigns(settings)
 
-  def put_setting(%State{} = state, key, value) do
-    case Settings.change(state.settings, %{key => value}) do
+  def put_setting(%State{} = state, key, value),
+    do: put_settings(state, %{key => value})
+
+  def put_settings(%State{} = state, attrs) do
+    case Settings.change(state.settings, attrs) do
       {:ok, settings} -> {{:ok, settings}, %{state | settings: settings}}
       {:error, changeset} -> {{:error, changeset}, state}
     end

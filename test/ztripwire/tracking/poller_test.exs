@@ -65,7 +65,7 @@ defmodule Ztripwire.Tracking.PollerTest do
     assert_receive {:esi, :ship}, 1_000
   end
 
-  test "does not follow location without a dashboard viewer", %{
+  test "follows the ship but not the location without a dashboard viewer", %{
     character: character,
     map: map
   } do
@@ -74,8 +74,8 @@ defmodule Ztripwire.Tracking.PollerTest do
     {:ok, _pid} = start_poller(character, map)
 
     assert_receive {:esi, :online}, 1_000
+    assert_receive {:esi, :ship}, 1_000
     refute_receive {:esi, :location}, 200
-    refute_receive {:esi, :ship}, 200
   end
 
   defp stub(pid, opts) do

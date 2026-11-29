@@ -7,8 +7,8 @@ defmodule ZtripwireWeb.LiveComponents.SignaturesLive do
   @columns [
     %{key: "status", label: ""},
     %{key: "id", label: "ID"},
-    %{key: "age", label: "Age"},
     %{key: "type", label: "Type"},
+    %{key: "age", label: "Age"},
     %{key: "name", label: "Name"},
     %{key: "life", label: "Life"},
     %{key: "mass", label: "Mass"}
@@ -183,6 +183,19 @@ defmodule ZtripwireWeb.LiveComponents.SignaturesLive do
     end
   end
 
+  def handle_event("delete-signature", %{"id" => id}, socket) do
+    id = to_string(id)
+    selected = socket.assigns.selected_signature_ids
+
+    ids =
+      if MapSet.size(selected) > 1 and MapSet.member?(selected, id),
+        do: MapSet.to_list(selected),
+        else: [id]
+
+    send(self(), {:delete_selected, ids})
+    {:noreply, assign(socket, :selected_signature_ids, MapSet.new())}
+  end
+
   defp selected_signatures(socket) do
     selected = socket.assigns.selected_signature_ids
 
@@ -260,17 +273,6 @@ defmodule ZtripwireWeb.LiveComponents.SignaturesLive do
                 disabled={MapSet.size(@selected_signature_ids) == 0}
               >
                 <.icon name="hero-clipboard" class="size-4" />
-              </button>
-              <button
-                id="delete-selected-signatures"
-                class="btn btn-ghost btn-xs"
-                title="Delete selected signatures"
-                phx-click="delete-selected"
-                phx-target={@myself}
-                data-confirm="Delete selected signatures?"
-                disabled={MapSet.size(@selected_signature_ids) == 0}
-              >
-                <.icon name="hero-trash" class="size-4" />
               </button>
               <span class="ml-auto text-xs tabular-nums opacity-60">
                 {length(@signatures)} signatures
@@ -409,10 +411,11 @@ defmodule ZtripwireWeb.LiveComponents.SignaturesLive do
                   </button>
                   <button
                     class="btn btn-ghost btn-xs"
-                    title="Delete signature"
+                    title={delete_title(@selected_signature_ids, sig)}
                     phx-click="delete-signature"
                     phx-value-id={sig.id}
-                    data-confirm="Delete this signature?"
+                    phx-target={@myself}
+                    data-confirm={delete_confirm(@selected_signature_ids, sig)}
                   >
                     <.icon name="hero-trash" class="size-4" />
                   </button>
@@ -532,6 +535,20 @@ defmodule ZtripwireWeb.LiveComponents.SignaturesLive do
 
   defp selected_signature?(selected_ids, sig),
     do: MapSet.member?(selected_ids, to_string(sig.id))
+
+  defp bulk_delete?(selected_ids, sig) do
+    MapSet.size(selected_ids) > 1 and selected_signature?(selected_ids, sig)
+  end
+
+  defp delete_title(selected_ids, sig) do
+    if bulk_delete?(selected_ids, sig), do: "Delete selected signatures", else: "Delete signature"
+  end
+
+  defp delete_confirm(selected_ids, sig) do
+    if bulk_delete?(selected_ids, sig),
+      do: "Delete selected signatures?",
+      else: "Delete this signature?"
+  end
 
   defp sort_title(%{label: ""}), do: "Click to sort by scan status · drag to reorder"
   defp sort_title(%{label: label}), do: "Click to sort by #{label} · drag to reorder"

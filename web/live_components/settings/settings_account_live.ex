@@ -35,7 +35,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
       phx-click="settings-tab"
       phx-value-tab="account"
     />
-    <div class="tab-content w-full max-w-full overflow-hidden p-3 sm:p-4">
+    <div class="tab-content w-full max-w-full p-3 sm:p-4">
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
         <div class="flex items-center justify-between gap-3">
           <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -60,7 +60,6 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
         <div class="flex items-center justify-between gap-2">
           <p class="text-xs font-medium opacity-70">Characters</p>
           <div class="flex items-center gap-2">
-            <span class="badge badge-ghost badge-xs tabular-nums">{length(@characters)}</span>
             <a
               :if={@sso_configured?}
               href="/auth/evesso"
@@ -78,6 +77,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
             >
               Add
             </button>
+            <span class="badge badge-ghost badge-xs tabular-nums">{length(@characters)}</span>
           </div>
         </div>
         <div
@@ -164,7 +164,6 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
         <div class="flex items-center justify-between gap-2">
           <p class="text-xs font-medium opacity-70">Masks</p>
           <div class="flex items-center gap-2">
-            <span class="badge badge-ghost badge-xs tabular-nums">{length(@masks)}</span>
             <button
               :if={admin?(@character)}
               type="button"
@@ -174,6 +173,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AccountLive do
             >
               Add
             </button>
+            <span class="badge badge-ghost badge-xs tabular-nums">{length(@masks)}</span>
           </div>
         </div>
         <form

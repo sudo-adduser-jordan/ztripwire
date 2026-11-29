@@ -82,7 +82,7 @@ defmodule ZtripwireWeb.DashboardLive do
     socket = enforce_single_tracked(socket)
 
     socket.assigns[:characters]
-    |> tracked_characters()
+    |> List.wrap()
     |> Enum.reject(&(&1.eve_id == @demo_character_eve_id))
     |> Enum.reject(&is_nil(&1.refresh_token))
     |> Enum.each(&Tracking.ensure_poller/1)
@@ -248,6 +248,7 @@ defmodule ZtripwireWeb.DashboardLive do
       |> assign(:mask, mask)
       |> assign(:masks, [mask])
       |> assign(:admin_masks, [mask])
+      |> assign_mask_corporations()
       |> assign(:corporations, [])
       |> assign(:new_mask_open, false)
       |> assign(:mask_errors, [])
@@ -466,7 +467,7 @@ defmodule ZtripwireWeb.DashboardLive do
          |> push_signature_history(system.id, {:batch, ops})
          |> reload_map_from_sync(dropped, linked, hidden)
          |> reload_signatures()
-         |> put_flash(:info, "Deleted #{length(deleted)} signatures")}
+         |> put_flash(:info, deleted_flash(deleted))}
     end
   end
 
@@ -1237,6 +1238,13 @@ defmodule ZtripwireWeb.DashboardLive do
     {:noreply, toggle_favorite(socket)}
   end
 
+  def handle_event("reset-map-settings", _params, socket) do
+    socket = socket |> put_settings(Settings.map_defaults()) |> apply_tree_layout("top")
+    zoom = map_zoom(socket)
+    {x, y} = Mapping.home_center(socket.assigns.systems, socket.assigns.map, zoom)
+    {:noreply, push_event(socket, "reset-pan", %{x: x, y: y, zoom: zoom, force: true})}
+  end
+
   def handle_event("map-layout", %{"layout" => "default"}, socket) do
     if socket.assigns[:map_locked] do
       {:noreply, put_flash(socket, :error, "Map is locked")}
@@ -1365,21 +1373,21 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
-  def handle_event("attach-mask-corporation", _params, %{assigns: %{demo?: true}} = socket) do
+  def handle_event("add-mask-corporation", _params, %{assigns: %{demo?: true}} = socket) do
     {:noreply, put_flash(socket, :error, "Demo masks are scoped to demo masks")}
   end
 
-  def handle_event("attach-mask-corporation", params, socket) do
+  def handle_event("add-mask-corporation", params, socket) do
     with true <- admin?(socket),
          {:ok, mask} <- scoped_admin_mask(socket, params["mask_id"]),
-         {:ok, mask} <-
-           Masks.set_mask_corporation(mask, parse_corporation_id(params["corporation_id"])),
-         {:ok, _} <- Masks.add_membership(mask, socket.assigns.character) do
+         {corporation_id, ""} <- Integer.parse(to_string(params["corporation_id"] || "")),
+         name when name != "" <- String.trim(to_string(params["name"] || "")),
+         {:ok, _} <- Masks.add_mask_corporation(mask, corporation_id, name) do
       {:noreply,
        socket
        |> assign_masks()
        |> ensure_active_mask_visible()
-       |> put_flash(:info, "Updated #{mask.name}")}
+       |> put_flash(:info, "Added #{name} to #{mask.name}")}
     else
       false ->
         {:noreply, put_flash(socket, :error, "Admin access required")}
@@ -1395,6 +1403,46 @@ defmodule ZtripwireWeb.DashboardLive do
 
       {:error, changeset} ->
         {:noreply, flash_changeset_errors(socket, changeset)}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Corporation is invalid")}
+    end
+  end
+
+  def handle_event(
+        "remove-mask-corporation",
+        _params,
+        %{assigns: %{demo?: true}} = socket
+      ) do
+    {:noreply, put_flash(socket, :error, "Demo masks are scoped to demo masks")}
+  end
+
+  def handle_event("remove-mask-corporation", params, socket) do
+    with true <- admin?(socket),
+         {:ok, mask} <- scoped_admin_mask(socket, params["mask_id"] || params["mask-id"]),
+         {corporation_id, ""} <-
+           Integer.parse(to_string(params["corporation_id"] || params["corporation-id"] || "")),
+         {:ok, _} <- Masks.remove_mask_corporation(mask, corporation_id) do
+      {:noreply,
+       socket
+       |> assign_masks()
+       |> ensure_active_mask_visible()
+       |> put_flash(:info, "Removed corporation from #{mask.name}")}
+    else
+      false ->
+        {:noreply, put_flash(socket, :error, "Admin access required")}
+
+      {:error, :forbidden} ->
+        {:noreply, put_flash(socket, :error, "Demo admins are scoped to demo masks")}
+
+      {:error, :personal} ->
+        {:noreply, put_flash(socket, :error, "The personal mask cannot be administered")}
+
+      {:error, :not_found} ->
+        {:noreply, put_flash(socket, :error, "Mask not found")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Corporation not found")}
     end
   end
 
@@ -1985,7 +2033,17 @@ defmodule ZtripwireWeb.DashboardLive do
     socket
     |> assign(:masks, mask_options(socket))
     |> assign(:admin_masks, masks_for_admin(socket))
+    |> assign_mask_corporations()
     |> assign(:corporations, corporation_options(socket))
+  end
+
+  defp assign_mask_corporations(%{assigns: %{demo?: true, mask: mask}} = socket) do
+    assign(socket, :mask_corporations, %{mask.id => []})
+  end
+
+  defp assign_mask_corporations(socket) do
+    mask_ids = Enum.map(socket.assigns.admin_masks, & &1.id)
+    assign(socket, :mask_corporations, Masks.mask_corporations_for_masks(mask_ids))
   end
 
   defp corporation_options(%{assigns: %{demo?: true}}), do: []
@@ -2056,9 +2114,8 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
-  defp scoped_member?(_socket, %{kind: "corporation", eve_owner_id: owner}, member)
-       when is_integer(owner),
-       do: member.corporation_id in [nil, owner]
+  defp scoped_member?(_socket, %{kind: "corporation"} = mask, member),
+    do: member.corporation_id in [nil | Masks.mask_corporation_ids(mask)]
 
   defp scoped_member?(_socket, %{kind: "alliance", eve_owner_id: owner}, member)
        when is_integer(owner),
@@ -2288,6 +2345,23 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
+  defp put_settings(socket, attrs) do
+    case Data.put_settings(data(socket), socket.assigns.character, attrs) do
+      {{:ok, _}, data} ->
+        put_data(socket, data) |> assign(attrs)
+
+      {{:error, changeset}, _data} ->
+        Ztripwire.Log.emit(:warning, %{
+          event: "user_settings_update_failed",
+          key: attrs |> Map.keys() |> Enum.join(","),
+          value: inspect(attrs),
+          errors: changeset_errors(changeset)
+        })
+
+        assign(socket, attrs)
+    end
+  end
+
   defp map_zoom(socket) do
     case socket.assigns[:map_scale] do
       scale when is_number(scale) -> Mapping.default_zoom() * scale / 100
@@ -2304,7 +2378,7 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp provision(socket, character, session) do
     characters = session_characters(session, character)
-    default_mask = ensure_character_masks(character)
+    default_mask = ensure_character_masks(character, characters)
     masks = Masks.list_masks_for_characters(characters)
     mask = restore_mask(default_mask, session, masks)
     {map, socket} = personal_map(socket, mask)
@@ -2321,6 +2395,7 @@ defmodule ZtripwireWeb.DashboardLive do
       |> assign(:mask, mask)
       |> assign(:masks, masks)
       |> assign(:admin_masks, admin_masks)
+      |> assign_mask_corporations()
       |> assign(:corporations, Accounts.list_corporations())
       |> assign(:new_mask_open, false)
       |> assign(:mask_errors, [])
@@ -2385,21 +2460,23 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
-  defp ensure_character_masks(character) do
+  defp ensure_character_masks(character, characters) do
     {:ok, mask} = Masks.ensure_personal_mask(character)
     _ = Masks.add_membership(mask, character)
 
-    _ =
-      case Masks.ensure_corporation_mask(character) do
-        {:ok, m} -> Masks.add_membership(m, character)
-        _ -> :ok
-      end
+    Enum.each(Enum.uniq_by([character | characters], & &1.id), fn entry ->
+      _ =
+        case Masks.ensure_corporation_mask(entry) do
+          {:ok, corporation_mask} -> Masks.add_membership(corporation_mask, entry)
+          _ -> :ok
+        end
 
-    _ =
-      case Masks.ensure_alliance_mask(character) do
-        {:ok, m} -> Masks.add_membership(m, character)
-        _ -> :ok
-      end
+      _ =
+        case Masks.ensure_alliance_mask(entry) do
+          {:ok, alliance_mask} -> Masks.add_membership(alliance_mask, entry)
+          _ -> :ok
+        end
+    end)
 
     mask
   end
@@ -2484,7 +2561,7 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp switch_character(socket, character) do
-    mask = ensure_character_masks(character)
+    mask = ensure_character_masks(character, socket.assigns.characters)
     {map, socket} = personal_map(socket, mask)
     socket = ensure_jita_system(socket, map)
     settings = Settings.assigns(character)
@@ -2504,6 +2581,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:mask, mask)
     |> assign(:masks, Masks.list_masks_for_characters(socket.assigns.characters))
     |> assign(:admin_masks, admin_masks_for(character))
+    |> assign_mask_corporations()
     |> assign(:corporations, Accounts.list_corporations())
     |> ensure_favorites()
     |> assign(:map, map)
@@ -3155,6 +3233,10 @@ defmodule ZtripwireWeb.DashboardLive do
       SigParser.expires_at_for(params["life_status"], attrs[:life_length], inserted_at)
     )
   end
+
+  defp deleted_flash([]), do: "No signatures deleted"
+  defp deleted_flash([_]), do: "Deleted 1 signature"
+  defp deleted_flash(deleted), do: "Deleted #{length(deleted)} signatures"
 
   defp signature_history_attrs(sig) do
     %{
@@ -4007,7 +4089,6 @@ defmodule ZtripwireWeb.DashboardLive do
         Enum.each(updates, fn {_id, character} ->
           unless tracked?(character) do
             Tracking.remove_viewer(character)
-            Tracking.stop_poller(character)
           end
         end)
 
@@ -4069,19 +4150,7 @@ defmodule ZtripwireWeb.DashboardLive do
 
       true ->
         Tracking.remove_viewer(character)
-        Tracking.stop_poller(character)
-
-        socket
-        |> update(:presences, &Map.delete(&1, character.eve_id))
-        |> then(fn socket ->
-          if socket.assigns.character && socket.assigns.character.id == character.id do
-            socket
-            |> assign(:current_system_name, nil)
-            |> assign(:character_online, false)
-          else
-            socket
-          end
-        end)
+        request_topbar_data(socket)
     end
   end
 

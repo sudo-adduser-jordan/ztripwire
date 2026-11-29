@@ -26,9 +26,20 @@ defmodule ZtripwireWeb.LiveComponents.Settings.MapLive do
       phx-click="settings-tab"
       phx-value-tab="map"
     />
-    <div class="tab-content w-full max-w-full overflow-hidden p-3 sm:p-4">
+    <div class="tab-content w-full max-w-full p-3 sm:p-4">
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
-        <p class="text-sm font-semibold">Map Settings</p>
+        <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <p class="text-sm font-semibold">Map Settings</p>
+          <button
+            id="reset-map-settings"
+            type="button"
+            class="btn btn-sm"
+            phx-click="reset-map-settings"
+            title="Restore the default map layout and display settings"
+          >
+            Restore defaults
+          </button>
+        </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
           <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Map Layout</p>
           <form phx-change="map-layout" class="min-w-0">

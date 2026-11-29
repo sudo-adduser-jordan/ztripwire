@@ -8,6 +8,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
   attr :masks, :list, default: []
   attr :corporations, :list, default: []
   attr :mask_members, :map, default: nil
+  attr :mask_corporations, :map, default: nil
 
   def settings_admin_live(assigns) do
     ~H"""
@@ -21,15 +22,19 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
       phx-click="settings-tab"
       phx-value-tab="admin"
     />
-    <div :if={admin?(@character)} class="tab-content w-full max-w-full overflow-hidden p-3 sm:p-4">
+    <div :if={admin?(@character)} class="tab-content w-full max-w-full p-3 sm:p-4">
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
         <p class="text-sm font-semibold">Mask administration</p>
         <p class="text-xs opacity-60">
           Manage mask corporations and membership. Create new masks from the Account tab. Demo admins are scoped to demo masks only.
         </p>
-        <div :for={mask <- @masks} class="settings-card border border-base-300">
+        <div
+          :for={mask <- @masks}
+          id={"admin-mask-#{mask.id}"}
+          class="settings-card border border-base-300"
+        >
           <div class="flex flex-wrap items-center gap-2">
-            <p class="text-sm font-semibold">{mask.name} ({mask.kind})</p>
+            <p class="text-sm font-semibold">{mask.name}</p>
             <button
               :if={mask.kind != "personal"}
               type="button"
@@ -41,13 +46,13 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
               Delete mask
             </button>
           </div>
+          <p class="mt-2 text-[11px] font-medium uppercase opacity-60">Characters</p>
           <ul class="mt-1 space-y-1">
             <li
               :for={member <- members(@mask_members, mask)}
               class="flex items-center gap-2 text-sm"
             >
               <span>{member.name} ({member.eve_id})</span>
-              <span :if={admin?(member)} class="badge badge-warning badge-xs">admin</span>
               <button
                 type="button"
                 class="btn btn-ghost btn-xs ml-auto"
@@ -59,33 +64,10 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
                 Remove
               </button>
             </li>
+            <li :if={members(@mask_members, mask) == []} class="text-xs opacity-60">
+              No characters yet.
+            </li>
           </ul>
-          <form
-            :if={mask.kind != "personal"}
-            id={"attach-corp-form-#{mask.id}"}
-            phx-submit="attach-mask-corporation"
-            class="mt-2 flex flex-wrap items-center gap-2"
-          >
-            <input type="hidden" name="mask_id" value={mask.id} />
-            <select name="corporation_id" class="select select-bordered select-xs w-48">
-              <option value="" selected={is_nil(mask.eve_owner_id)}>Members only</option>
-              <option
-                :if={mask.eve_owner_id && not Enum.any?(@corporations, &(&1.id == mask.eve_owner_id))}
-                value={mask.eve_owner_id}
-                selected
-              >
-                Corporation {mask.eve_owner_id}
-              </option>
-              <option
-                :for={corporation <- @corporations}
-                value={corporation.id}
-                selected={mask.eve_owner_id == corporation.id}
-              >
-                {corporation.name}
-              </option>
-            </select>
-            <button type="submit" class="btn btn-secondary btn-xs">Apply corporation</button>
-          </form>
           <form phx-submit="add-mask-member" class="mt-2 flex flex-wrap items-center gap-2">
             <input type="hidden" name="mask_id" value={mask.id} />
             <input
@@ -103,6 +85,50 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
               class="input input-bordered input-sm w-40"
             />
             <button type="submit" class="btn btn-secondary btn-sm">Add member</button>
+          </form>
+          <p class="mt-2 text-[11px] font-medium uppercase opacity-60">Corporations</p>
+          <ul class="mt-1 space-y-1">
+            <li
+              :for={corporation <- corporations(@mask_corporations, mask)}
+              class="flex items-center gap-2 text-sm"
+            >
+              <span>{corporation.name} ({corporation.corporation_id})</span>
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs ml-auto"
+                phx-click="remove-mask-corporation"
+                phx-value-mask-id={mask.id}
+                phx-value-corporation-id={corporation.corporation_id}
+                data-confirm="Remove this corporation?"
+              >
+                Remove
+              </button>
+            </li>
+            <li :if={corporations(@mask_corporations, mask) == []} class="text-xs opacity-60">
+              No corporations yet.
+            </li>
+          </ul>
+          <form
+            :if={mask.kind != "demo"}
+            phx-submit="add-mask-corporation"
+            class="mt-2 flex flex-wrap items-center gap-2"
+          >
+            <input type="hidden" name="mask_id" value={mask.id} />
+            <input
+              name="corporation_id"
+              type="number"
+              placeholder="Corporation ID"
+              required
+              class="input input-bordered input-sm w-32"
+            />
+            <input
+              name="name"
+              type="text"
+              placeholder="Corporation name"
+              required
+              class="input input-bordered input-sm w-40"
+            />
+            <button type="submit" class="btn btn-secondary btn-sm">Add corporation</button>
           </form>
         </div>
         <%= if Application.get_env(:ztripwire, :dev_routes) do %>
@@ -123,4 +149,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.AdminLive do
 
   defp members(nil, mask), do: Accounts.list_characters_for_mask(mask.id)
   defp members(mask_members, mask), do: Map.get(mask_members, mask.id, [])
+
+  defp corporations(nil, _mask), do: []
+  defp corporations(mask_corporations, mask), do: Map.get(mask_corporations, mask.id, [])
 end

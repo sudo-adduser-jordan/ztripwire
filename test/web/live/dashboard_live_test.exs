@@ -467,10 +467,11 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     refute html =~ "Kariyo Astrien - /"
   end
 
-  test "only tracked session characters with a token get a tracker", %{
-    conn: conn,
-    character: character
-  } do
+  test "every session character with a token gets a tracker but only tracked ones get a viewer",
+       %{
+         conn: conn,
+         character: character
+       } do
     enable_pollers()
 
     {:ok, character} =
@@ -490,10 +491,12 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     {:ok, _view, _html} = live(conn, ~p"/dashboard")
 
     assert Ztripwire.Tracking.tracking?(character)
-    refute Ztripwire.Tracking.tracking?(other)
+    assert Ztripwire.Tracking.tracking?(other)
+    assert Ztripwire.Tracking.Presence.viewers(character.eve_id) > 0
+    assert Ztripwire.Tracking.Presence.viewers(other.eve_id) == 0
   end
 
-  test "account card outlines toggle tracking and stop or restart the poller", %{
+  test "account card outlines toggle tracking and swap the active viewer", %{
     conn: conn,
     character: character
   } do
@@ -520,6 +523,8 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert has_element?(view, "#character-card-#{other.id}[aria-pressed='false']")
     assert has_element?(view, "#character-card-#{character.id}.border-success")
     refute has_element?(view, "#character-card-#{other.id}.border-success")
+    assert Ztripwire.Tracking.Presence.viewers(character.eve_id) > 0
+    assert Ztripwire.Tracking.Presence.viewers(other.eve_id) == 0
 
     view
     |> element("#character-card-#{other.id} button[phx-click='toggle-character-tracked']")
@@ -528,7 +533,9 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert Accounts.get_character(other.id).tracked
     refute Accounts.get_character(character.id).tracked
     assert Ztripwire.Tracking.tracking?(other)
-    refute Ztripwire.Tracking.tracking?(character)
+    assert Ztripwire.Tracking.tracking?(character)
+    assert Ztripwire.Tracking.Presence.viewers(other.eve_id) > 0
+    assert Ztripwire.Tracking.Presence.viewers(character.eve_id) == 0
     assert has_element?(view, "#character-card-#{other.id}.border-success")
     refute has_element?(view, "#character-card-#{character.id}.border-success")
 
@@ -537,7 +544,8 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     |> render_click()
 
     refute Accounts.get_character(other.id).tracked
-    refute Ztripwire.Tracking.tracking?(other)
+    assert Ztripwire.Tracking.tracking?(other)
+    assert Ztripwire.Tracking.Presence.viewers(other.eve_id) == 0
     refute has_element?(view, "#character-card-#{other.id}.border-success")
   end
 
@@ -1145,7 +1153,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert map.name == "Home"
   end
 
-  test "the portrait toggles on-chain visibility and the name toggles tracking", %{
+  test "the portrait toggles on-chain visibility and the whole row toggles tracking", %{
     conn: conn,
     character: character
   } do
@@ -2701,6 +2709,92 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert Settings.get(character).map_scale == 150
   end
 
+  test "map settings restore defaults resets every map control", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, other} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+
+    {:ok, _link, _new?} = Mapping.upsert_connection(map.mask_id, system.id, other.id)
+
+    assert {:ok, _} =
+             Settings.update(character, %{
+               map_layout: "bottom",
+               map_scale: 150,
+               node_spacing: 200,
+               node_roundness: "square",
+               line_weight: 4,
+               show_row_guides: false,
+               show_row_counts: false,
+               angled_lines: false,
+               show_jump_lines: false,
+               show_line_glow: false,
+               show_node_badges: false,
+               map_background: "https://example.com/map-bg.jpg"
+             })
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+
+    assert has_element?(view, "#reset-map-settings")
+
+    html = view |> element("#reset-map-settings") |> render_click()
+
+    settings = Settings.get(character)
+    assert settings.map_layout == "top"
+    assert settings.map_scale == 100
+    assert settings.node_spacing == 100
+    assert settings.node_roundness == "oval"
+    assert settings.line_weight == 2
+    assert settings.show_row_guides
+    assert settings.show_row_counts
+    assert settings.angled_lines
+    assert settings.show_jump_lines
+    assert settings.show_line_glow
+    assert settings.show_node_badges
+    assert settings.map_background == nil
+
+    refute html =~ "background-image"
+    assert html =~ ~s|rx="44.0"|
+    assert elem(view_pos(map, other.id), 1) == 220.0
+    assert_push_event(view, "reset-pan", %{zoom: 0.8, force: true})
+  end
+
+  test "map settings restore defaults works while the map is locked", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    assert {:ok, _} =
+             Settings.update(character, %{
+               map_layout: "bottom",
+               node_spacing: 200,
+               map_scale: 150,
+               map_background: "https://example.com/map-bg.jpg"
+             })
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#toggle-lock") |> render_click()
+    assert render(view) =~ ~s|data-locked="true"|
+
+    view |> element("#settings-button") |> render_click()
+    view |> element("#reset-map-settings") |> render_click()
+
+    settings = Settings.get(character)
+    assert settings.map_layout == "top"
+    assert settings.node_spacing == 100
+    assert settings.map_scale == 100
+    assert settings.map_background == nil
+    assert render(view) =~ ~s|data-locked="true"|
+    assert_push_event(view, "reset-pan", %{zoom: 0.8, force: true})
+  end
+
   test "top bar renders ESI fallbacks and grid lock toggles", %{conn: conn} do
     {:ok, view, html} = live(conn, ~p"/dashboard")
 
@@ -2991,9 +3085,59 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert text =~ "AAA-111"
     assert text =~ "BBB-222"
 
-    view |> element("#delete-selected-signatures") |> render_click()
-    assert Mapping.list_signatures(system.id) == []
+    refute has_element?(view, "#delete-selected-signatures")
+
+    view |> element("#signatures-table") |> render_hook("delete-selected", %{})
+
     assert render(view) =~ "Deleted 2 signatures"
+    assert Mapping.list_signatures(system.id) == []
+  end
+
+  test "row delete removes the selection when the row is selected, otherwise only that row", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, first} =
+      Mapping.create_signature(system, %{sig_id: "AAA-111", type_name: "Forsaken Hub"}, character)
+
+    {:ok, second} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "BBB-222", type_name: "Ruined Data Site"},
+        character
+      )
+
+    {:ok, third} =
+      Mapping.create_signature(system, %{sig_id: "CCC-333", type_name: "Gas Site"}, character)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J150321")
+
+    view |> element("#signature-#{first.id}") |> render_click(%{"id" => first.id})
+
+    view
+    |> element("#signature-#{second.id}")
+    |> render_click(%{"id" => second.id, "ctrlKey" => true})
+
+    assert view
+           |> element("#signature-#{second.id} button[phx-click='delete-signature']")
+           |> render() =~ ~s(data-confirm="Delete selected signatures?")
+
+    view
+    |> element("#signature-#{second.id} button[phx-click='delete-signature']")
+    |> render_click()
+
+    assert render(view) =~ "Deleted 2 signatures"
+    assert Enum.map(Mapping.list_signatures(system.id), & &1.id) == [third.id]
+
+    view
+    |> element("#signature-#{third.id} button[phx-click='delete-signature']")
+    |> render_click()
+
+    assert render(view) =~ "Deleted 1 signature"
+    assert Mapping.list_signatures(system.id) == []
   end
 
   test "notes can be pinned and sorted, and keep edit attribution", %{
@@ -3392,7 +3536,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     html =
       view
-      |> element(~s|#settings-widget form[phx-submit="add-mask-member"]|)
+      |> element(~s|#admin-mask-#{mask.id} form[phx-submit="add-mask-member"]|)
       |> render_submit(%{"mask_id" => mask.id, "eve_id" => "555001", "name" => "New Member"})
 
     assert html =~ "Added New Member"
@@ -3408,6 +3552,57 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     assert html =~ "Removed New Member"
     refute Masks.member?(mask, member)
+  end
+
+  test "admin can add and remove mask corporations", %{conn: conn, character: character} do
+    {:ok, admin} =
+      Accounts.upsert_character(%{
+        eve_id: character.eve_id,
+        is_admin: true,
+        corporation_id: 123_001,
+        corporation_name: "Test Corp"
+      })
+
+    {:ok, mask} = Masks.ensure_corporation_mask(admin)
+    {:ok, _} = Masks.add_membership(mask, admin)
+
+    {:ok, _other} =
+      Accounts.upsert_character(%{
+        eve_id: 123_202,
+        name: "Second Corp Pilot",
+        corporation_id: 123_202,
+        corporation_name: "Second Corp"
+      })
+
+    {:ok, view, _html} = live(login(conn, admin), ~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+    render_click(view, "settings-tab", %{"tab" => "admin"})
+
+    html =
+      view
+      |> element(~s|#admin-mask-#{mask.id} form[phx-submit="add-mask-corporation"]|)
+      |> render_submit(%{
+        "mask_id" => mask.id,
+        "corporation_id" => "123202",
+        "name" => "Second Corp"
+      })
+
+    assert html =~ "Added Second Corp"
+
+    assert Enum.any?(
+             Masks.list_mask_corporations(mask.id),
+             &(&1.corporation_id == 123_202 and &1.name == "Second Corp")
+           )
+
+    html =
+      render_click(view, "remove-mask-corporation", %{
+        "mask_id" => mask.id,
+        "corporation_id" => 123_202
+      })
+
+    assert html =~ "Removed corporation"
+    refute Enum.any?(Masks.list_mask_corporations(mask.id), &(&1.corporation_id == 123_202))
   end
 
   test "demo admin is scoped to demo masks", %{conn: conn} do
@@ -3724,7 +3919,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     render_patch(view, "/J000000")
 
     assert column_keys(view |> element("#signature-columns") |> render()) ==
-             ~w(status id age type name life mass)
+             ~w(status id type age name life mass)
 
     view
     |> element("#signature-columns")
@@ -3743,7 +3938,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     |> render_hook("reorder-columns", %{"order" => ~w(name bogus name)})
 
     assert column_keys(view |> element("#signature-columns") |> render()) ==
-             ~w(name status id age type life mass)
+             ~w(name status id type age life mass)
   end
 
   test "delete then undo restores the signature", %{conn: conn, character: character} do
@@ -4092,7 +4287,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert mask.eve_owner_id == 98_500_200
   end
 
-  test "admin attaches and clears a corporation from the admin tab", %{
+  test "admin attaches and removes a corporation from the admin tab", %{
     conn: conn,
     character: character
   } do
@@ -4123,10 +4318,14 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     html =
       view
-      |> element("#attach-corp-form-#{mask.id}")
-      |> render_submit(%{"mask_id" => mask.id, "corporation_id" => "98500210"})
+      |> element("#admin-mask-#{mask.id} form[phx-submit='add-mask-corporation']")
+      |> render_submit(%{
+        "mask_id" => mask.id,
+        "corporation_id" => "98500210",
+        "name" => "Ops Corp"
+      })
 
-    assert html =~ "Updated Scoped Ops"
+    assert html =~ "Added Ops Corp"
     assert Masks.get_mask(mask.id).kind == "corporation"
     assert Masks.get_mask(mask.id).eve_owner_id == 98_500_210
 
@@ -4137,11 +4336,14 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     refute mask.id in outsider_ids
 
     view
-    |> element("#attach-corp-form-#{mask.id}")
-    |> render_submit(%{"mask_id" => mask.id, "corporation_id" => ""})
+    |> element("#admin-mask-#{mask.id} button[phx-click='remove-mask-corporation']")
+    |> render_click()
 
     assert Masks.get_mask(mask.id).kind == "custom"
     assert is_nil(Masks.get_mask(mask.id).eve_owner_id)
+
+    member_ids = [member] |> Masks.list_masks_for_characters() |> Enum.map(& &1.id)
+    refute mask.id in member_ids
   end
 
   test "public masks reach every character and the admin can delete them", %{

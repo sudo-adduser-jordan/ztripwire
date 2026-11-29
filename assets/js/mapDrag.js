@@ -148,8 +148,8 @@ const MapDrag = {
       this.zoomAt(this.ox + fx * w, this.oy + fy * h, ev.shiftKey ? 1 / ZOOM_STEP : ZOOM_STEP)
     }
 
-    this.handleEvent("reset-pan", ({ x, y, zoom }) => {
-      if (this.isLocked()) return
+    this.handleEvent("reset-pan", ({ x, y, zoom, force }) => {
+      if (this.isLocked() && !force) return
       this._bounds = this.bounds()
       this.setView(x, y, zoom || DEFAULT_ZOOM)
     })

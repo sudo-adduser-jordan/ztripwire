@@ -41,6 +41,7 @@ defmodule ZtripwireWeb.LiveComponents.SettingsLive do
   attr :current_user, :map, default: nil
   attr :demo?, :boolean, default: false
   attr :mask_members, :map, default: nil
+  attr :mask_corporations, :map, default: nil
   attr :stats, :map, default: nil
 
   def settings_live(assigns) do
@@ -110,6 +111,7 @@ defmodule ZtripwireWeb.LiveComponents.SettingsLive do
             masks={@admin_masks}
             corporations={@corporations}
             mask_members={@mask_members}
+            mask_corporations={@mask_corporations}
           />
         </div>
       </div>

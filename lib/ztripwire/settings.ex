@@ -3,6 +3,21 @@ defmodule Ztripwire.Settings do
   alias Ztripwire.Repo
   alias Ztripwire.Settings.UserSettings
 
+  @map_keys [
+    :map_layout,
+    :show_row_guides,
+    :show_row_counts,
+    :angled_lines,
+    :show_jump_lines,
+    :show_line_glow,
+    :show_node_badges,
+    :line_weight,
+    :node_spacing,
+    :node_roundness,
+    :map_scale,
+    :map_background
+  ]
+
   @assign_keys [
     :map_layout,
     :show_row_guides,
@@ -65,6 +80,8 @@ defmodule Ztripwire.Settings do
     |> Map.take(@assign_keys)
     |> Map.put(:chart_hidden, MapSet.new(settings.chart_hidden || []))
   end
+
+  def map_defaults, do: Map.take(%UserSettings{}, @map_keys)
 
   def change(%UserSettings{} = settings, attrs) do
     settings

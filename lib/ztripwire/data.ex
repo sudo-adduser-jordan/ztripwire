@@ -98,6 +98,11 @@ defmodule Ztripwire.Data do
   def put_setting(%State{} = state, _character, key, value),
     do: Demo.put_setting(state, key, value)
 
+  def put_settings(:db, character, attrs),
+    do: {Settings.update(character, attrs), :db}
+
+  def put_settings(%State{} = state, _character, attrs), do: Demo.put_settings(state, attrs)
+
   def list_layouts(:db, character), do: Layouts.list_layouts(character)
   def list_layouts(%State{} = state, _character), do: Demo.list_layouts(state)
 

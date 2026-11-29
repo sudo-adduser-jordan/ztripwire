@@ -122,22 +122,27 @@ defmodule ZtripwireWeb.LiveComponents.NavigationLive do
             class="menu dropdown-content bg-base-200 rounded-box z-1 mt-4 w-64 p-2 shadow-sm"
           >
             <li :for={character <- @characters}>
-              <div class="flex items-center gap-1">
-                <.character_ship_toggle
-                  character={character}
-                  ship_type_id={presence_ship_type_id(@presences, character)}
-                  size="lg"
-                />
-                <.character_portrait_toggle character={character} size="lg" />
+              <div class="relative flex items-center gap-1">
+                <div class="pointer-events-none relative z-10 flex min-w-0 flex-1 items-center gap-1">
+                  <.character_ship_toggle
+                    character={character}
+                    ship_type_id={presence_ship_type_id(@presences, character)}
+                    size="lg"
+                  />
+                  <.character_portrait_toggle character={character} size="lg" />
+                  <span class="min-w-0 flex-1 truncate py-1 text-left text-xs">
+                    {character_name(character)}
+                  </span>
+                </div>
                 <button
                   type="button"
                   phx-click="toggle-character-tracked"
                   phx-value-id={character.id}
                   title={tracking_title(character)}
+                  aria-label={tracking_title(character)}
                   aria-pressed={to_string(tracked?(character))}
-                  class="min-w-0 flex-1 truncate py-1 text-left text-xs"
+                  class="absolute inset-0 z-0 rounded-box hover:cursor-pointer"
                 >
-                  {character_name(character)}
                 </button>
               </div>
             </li>
@@ -184,7 +189,7 @@ defmodule ZtripwireWeb.LiveComponents.NavigationLive do
             <li :for={mask <- @masks}>
               <button phx-click="switch-mask" phx-value-id={mask.id}>
                 <.mask_avatar mask={mask} dot={current_dot(mask, @mask)} size="lg" />
-                {mask.name} ({mask.kind})
+                {mask.name}
               </button>
             </li>
             <li :if={@masks == []}>

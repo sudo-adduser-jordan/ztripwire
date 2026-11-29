@@ -708,7 +708,8 @@ html[data-font="serif"] {
     width: 100%;
     max-width: 100%;
     min-height: 0;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
 
   #settings-widget .theme-button {

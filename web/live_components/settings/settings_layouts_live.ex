@@ -23,7 +23,7 @@ defmodule ZtripwireWeb.LiveComponents.Settings.LayoutsLive do
       phx-click="settings-tab"
       phx-value-tab="layouts"
     />
-    <div class="tab-content w-full max-w-full overflow-hidden p-3 sm:p-4">
+    <div class="tab-content w-full max-w-full p-3 sm:p-4">
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
         <p class="text-sm font-semibold">Layouts</p>
 
