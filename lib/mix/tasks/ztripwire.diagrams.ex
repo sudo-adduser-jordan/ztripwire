@@ -8,14 +8,13 @@ defmodule Mix.Tasks.Ztripwire.Diagrams do
   @xref_path "tmp/xref-graph.json"
 
   @layers [
-    {"Presentation", ["web/"]},
+    {"Presentation", ["lib/ztripwire_web/"]},
     {"Tooling", ["lib/mix/"]},
     {"Data Access", ["lib/ztripwire/data.ex"]},
     {"Demo", ["lib/ztripwire/demo.ex", "lib/ztripwire/demo/"]},
-    {"Persistence", ["lib/repo.ex", "lib/ztripwire/ecto_types/"]},
+    {"Persistence", ["lib/ztripwire/repo.ex", "lib/ztripwire/ecto_types/"]},
     {"Integrations",
      [
-       "lib/mailer.ex",
        "lib/ztripwire/esi.ex",
        "lib/ztripwire/esi/",
        "lib/ztripwire/sso.ex",
@@ -114,7 +113,6 @@ defmodule Mix.Tasks.Ztripwire.Diagrams do
     {"zKillboard", "`Ztripwire.ZKill` system activity statistics"},
     {"SDE archive",
      "`priv/sde` JSONL zip read into `Systems.Catalog` / `Systems.Gates` ETS tables"},
-    {"SMTP", "`Ztripwire.Mailer` through Swoosh"},
     {"EVE image CDN", "`Ztripwire.EveImages` portrait, render and logo URLs"}
   ]
 
@@ -295,7 +293,7 @@ defmodule Mix.Tasks.Ztripwire.Diagrams do
     unassigned =
       assignments
       |> Enum.filter(fn {path, layer} ->
-        layer == nil and String.starts_with?(path, ["lib/", "web/"])
+        layer == nil and String.starts_with?(path, ["lib/"])
       end)
       |> Enum.map(fn {path, _layer} -> path end)
       |> Enum.sort()
@@ -311,7 +309,7 @@ defmodule Mix.Tasks.Ztripwire.Diagrams do
     drift =
       case {failure, unassigned} do
         {nil, []} ->
-          "Every module under `lib/` and `web/` belongs to a layer."
+          "Every module under `lib/` belongs to a layer."
 
         {message, []} ->
           "`mix xref graph` failed (`#{String.split(message, "\n") |> hd()}`), so the layer " <>

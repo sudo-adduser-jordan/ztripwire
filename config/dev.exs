@@ -63,11 +63,9 @@ config :ztripwire, ZtripwireWeb.Endpoint,
     patterns: [
       ~r"priv/gettext/.*\.po$",
       ~r"priv/static/(?!uploads/).*\.(js|css|png|jpeg|jpg|gif|svg)$",
-      ~r"web/(controllers|live|components|router|widgets|RootLayout|pages|views)/.*\.(ex|heex)$"
+      ~r"lib/ztripwire_web/(controllers|live|components|router)/.*\.(ex|heex)$"
     ]
   ]
-
-config :swoosh, :api_client, false
 
 config :ztripwire, dev_routes: true
 

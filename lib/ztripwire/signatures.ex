@@ -58,6 +58,8 @@ defmodule Ztripwire.Signatures do
     "червоточина" => :wormhole
   }
 
+  @distance_units ["au", "ua", "ae", "m", "km", "а.е.", "км", "м"]
+
   @spec parse_paste(String.t()) :: [Parsed.t()]
   def parse_paste(text) when is_binary(text) do
     text
@@ -536,7 +538,7 @@ defmodule Ztripwire.Signatures do
 
   defp distance?(column) do
     case Regex.run(~r/^(\d+(?:[.,]\d+)?)\s*(.*)$/, column) do
-      [_, _number, unit] -> String.downcase(unit) in ["au", "m", "km", "а.е.", "км", "м"]
+      [_, _number, unit] -> String.downcase(unit) in @distance_units
       _ -> false
     end
   end

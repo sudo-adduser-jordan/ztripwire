@@ -1,6 +1,27 @@
 {
   "version": 2,
   "skills": {
+    "ask": {
+      "source": "sudo-adduser-jordan/skills",
+      "commit": "bf2987b5052835afe50deb01862e7010f0cef7de",
+      "sourceType": "github",
+      "skillPath": "skills/ask/SKILL.md",
+      "computedHash": "de0401512e6d5ead6736ae3e500e302db4a050381ff22b66af7d24541e574911"
+    },
+    "comments": {
+      "source": "sudo-adduser-jordan/skills",
+      "commit": "bf2987b5052835afe50deb01862e7010f0cef7de",
+      "sourceType": "github",
+      "skillPath": "skills/comments/SKILL.md",
+      "computedHash": "3f3b395b4faa3acc69ed526b482e99974b71376087b28bf1cef093e317b9db13"
+    },
+    "commits": {
+      "source": "sudo-adduser-jordan/skills",
+      "commit": "bf2987b5052835afe50deb01862e7010f0cef7de",
+      "sourceType": "github",
+      "skillPath": "skills/commits/SKILL.md",
+      "computedHash": "818a0db12fce2b7b821befaa62094606ba8c62a6cedd9f26ab387ae667e4a860"
+    },
     "dockerfile": {
       "source": "petr-korobeinikov/skills",
       "commit": "69609d08464a5608cb78ef343e21b3920a923789",
@@ -22,6 +43,13 @@
       "skillPath": "skills/logging-best-practices/SKILL.md",
       "computedHash": "cca34d2c8b75cd9d9a2f3b4e704130e68c046a263325108a0b2740b328a39480"
     },
+    "logs": {
+      "source": "sudo-adduser-jordan/skills",
+      "commit": "bf2987b5052835afe50deb01862e7010f0cef7de",
+      "sourceType": "github",
+      "skillPath": "skills/logs/SKILL.md",
+      "computedHash": "3d0127e3adb88fc2d2c5edc2e401a226d6a7f21cad1d441b51c12420411d90b7"
+    },
     "security-best-practices": {
       "source": "openai/skills",
       "commit": "49f948faa9258a0c61caceaf225e179651397431",
@@ -35,6 +63,20 @@
       "sourceType": "github",
       "skillPath": "skills/taskfile/SKILL.md",
       "computedHash": "4e2c6335c7c2a7acd9b24d82b2a365dcbcb1aba412573e2e5ecb4803a93bd8f5"
+    },
+    "tasks": {
+      "source": "sudo-adduser-jordan/skills",
+      "commit": "bf2987b5052835afe50deb01862e7010f0cef7de",
+      "sourceType": "github",
+      "skillPath": "skills/tasks/SKILL.md",
+      "computedHash": "b5eb2b9b5bf08b7aaa53cfe4dce4a83838edb240ce4bda4c77bf511009d65a69"
+    },
+    "tools": {
+      "source": "sudo-adduser-jordan/skills",
+      "commit": "bf2987b5052835afe50deb01862e7010f0cef7de",
+      "sourceType": "github",
+      "skillPath": "skills/tools/SKILL.md",
+      "computedHash": "3b6e1a3e795e5887802e45ed1a0a3b89b63ca5e2764e6f982f83fe076ad44f94"
     }
   }
 }

@@ -25,8 +25,6 @@ config :ztripwire, Ztripwire.ESI,
   poller_quota: 600,
   poller_reserve: 0.1
 
-config :ztripwire, Ztripwire.Mailer, adapter: Swoosh.Adapters.Local
-
 config :ztripwire,
   ecto_repos: [Ztripwire.Repo],
   generators: [timestamp_type: :utc_datetime]

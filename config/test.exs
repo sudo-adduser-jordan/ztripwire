@@ -41,8 +41,6 @@ config :ztripwire, Ztripwire.ESI,
 config :ztripwire, Ztripwire.ZKill, enabled: false
 config :ztripwire, Ztripwire.EVEScout, enabled: false
 config :ztripwire, Ztripwire.SyncServer, prune_on_start: false
-config :ztripwire, Ztripwire.Mailer, adapter: Swoosh.Adapters.Test
-config :swoosh, :api_client, false
 config :ztripwire, :topbar_esi, false
 config :ztripwire, :pollers_enabled, false
 config :ztripwire, :sde_enabled, false

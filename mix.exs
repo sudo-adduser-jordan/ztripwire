@@ -34,8 +34,8 @@ defmodule Ztripwire.MixProject do
     ]
   end
 
-  defp elixirc_paths(:test), do: ["lib", "web", "test"]
-  defp elixirc_paths(_), do: ["lib", "web"]
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(_), do: ["lib"]
 
   defp deps do
     [
@@ -60,7 +60,6 @@ defmodule Ztripwire.MixProject do
        app: false,
        compile: false,
        depth: 1},
-      {:swoosh, "~> 1.16"},
       {:req, "~> 0.5"},
       {:telemetry_metrics, "~> 1.0"},
       {:gettext, "~> 1.0"},

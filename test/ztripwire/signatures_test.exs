@@ -81,12 +81,23 @@ defmodule Ztripwire.SignaturesTest do
     end
 
     test "excludes localized distances from the name" do
-      {:ok, parsed} =
-        Signatures.parse_line(
-          "ABC-123\tCosmic Signature\tSerpentis Frigate Den\t100.0%\t1,21 а.е."
-        )
+      for distance <- ["1.21 AU", "1,21 AU", "3,4 UA", "3,4 AE", "1,21 а.е.", "4,55 км"] do
+        {:ok, parsed} =
+          Signatures.parse_line(
+            "ABC-123\tCosmic Signature\tSerpentis Frigate Den\t100.0%\t#{distance}"
+          )
 
-      assert parsed.name == "Serpentis Frigate Den"
+        assert parsed.name == "Serpentis Frigate Den"
+      end
+    end
+
+    test "leaves an unnamed wormhole unnamed when a distance follows" do
+      {:ok, parsed} =
+        Signatures.parse_line("ABC-124\tSignature cosmique\tTrou de ver\t\t100,0 %\t2,31 UA")
+
+      assert parsed.name == nil
+      assert parsed.kind == :signature
+      assert parsed.category == :wormhole
     end
 
     test "detects data, relic, gas and ore sites by keyword" do

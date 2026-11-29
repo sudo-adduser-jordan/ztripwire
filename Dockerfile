@@ -51,7 +51,6 @@ RUN npm ci
 WORKDIR /app
 
 COPY lib ./lib
-COPY web ./web
 COPY assets/js ./assets/js
 COPY assets/css ./assets/css
 COPY assets/vendor ./assets/vendor
