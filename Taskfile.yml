@@ -3,16 +3,118 @@ silent: true
 output: group
 set: [errexit, nounset, pipefail]
 dotenv: [.env]
+
 vars:
-  BLUE: '\033[1;34m'
-  GREEN: '\033[1;32m'
-  YELLOW: '\033[1;33m'
-  RED: '\033[1;31m'
-  CYAN: '\033[1;36m'
+  BLUE: '{{if .NO_COLOR}}{{else}}\033[1;34m{{end}}'
+  GREEN: '{{if .NO_COLOR}}{{else}}\033[1;32m{{end}}'
+  YELLOW: '{{if .NO_COLOR}}{{else}}\033[1;33m{{end}}'
+  RED: '{{if .NO_COLOR}}{{else}}\033[1;31m{{end}}'
+  CYAN: '{{if .NO_COLOR}}{{else}}\033[1;36m{{end}}'
   RESET: '\033[0m'
+  SDE_URL: https://developers.eveonline.com/static-data/eve-online-static-data-latest-jsonl.zip
+  SDE_ZIP: priv/sde/eve-online-static-data-latest-jsonl.zip
+  SDE_ETAG: priv/sde/sde.etag
+  PROD_DB: ./priv/db/ztripwire-prod.db
+
+env:
+  PORT: '{{.PORT | default "4000"}}'
+
 tasks:
+  check:
+    internal: true
+    preconditions:
+      - sh: command -v mix >/dev/null 2>&1
+        msg: Elixir and Mix are required
+      - sh: command -v curl >/dev/null 2>&1
+        msg: curl is required
+    cmds:
+      - 'true'
+
+  sde:
+    internal: true
+    desc: Refresh the JSONL SDE archive when its ETag changed
+    vars:
+      TAG: '{{.TAG | default "sde"}}'
+      MODE: '{{.MODE | default "warn"}}'
+    cmds:
+      - |
+        tmp="{{.SDE_ZIP}}.part"
+        new="{{.SDE_ETAG}}.new"
+        rm -f "$tmp" "$new"
+        printf '%b[%s]%b %bcurl {{.SDE_URL}}%b\n' '{{.BLUE}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' '{{.RESET}}'
+        code=$(curl --location --silent --show-error --retry 2 --retry-delay 2 --connect-timeout 15 --max-time 900 --etag-save "$new" --etag-compare "{{.SDE_ETAG}}" -o "$tmp" -w '%{http_code}' "{{.SDE_URL}}" || true)
+        case "$code" in
+          200)
+            if [ "$(head -c 2 "$tmp" 2>/dev/null)" = "PK" ]; then
+              mv "$tmp" "{{.SDE_ZIP}}"
+              mv "$new" "{{.SDE_ETAG}}"
+              printf '%b[%s]%b %bsaved {{.SDE_ZIP}}%b\n' '{{.GREEN}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' '{{.RESET}}'
+            else
+              rm -f "$tmp" "$new"
+              printf '%b[%s]%b %bdownload is not a zip archive (HTTP 200)%b\n' '{{.YELLOW}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' '{{.RESET}}'
+              if [ "{{.MODE}}" = "strict" ]; then exit 1; fi
+              printf '%b[%s]%b %bcontinuing with the existing SDE%b\n' '{{.YELLOW}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' '{{.RESET}}'
+            fi
+            ;;
+          304)
+            rm -f "$tmp"
+            mv "$new" "{{.SDE_ETAG}}" 2>/dev/null || true
+            printf '%b[%s]%b %bunchanged (HTTP 304)%b\n' '{{.GREEN}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' '{{.RESET}}'
+            ;;
+          *)
+            rm -f "$tmp" "$new"
+            printf '%b[%s]%b %bdownload failed (HTTP %s)%b\n' '{{.YELLOW}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' "${code:-000}" '{{.RESET}}'
+            if [ "{{.MODE}}" = "strict" ]; then exit 1; fi
+            printf '%b[%s]%b %bcontinuing with the existing SDE%b\n' '{{.YELLOW}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' '{{.RESET}}'
+            ;;
+        esac
+
+  prod:
+    internal: true
+    env:
+      MIX_ENV: prod
+      DATABASE_PATH: '{{.DATABASE_PATH | default .PROD_DB}}'
+    requires:
+      vars: [ARGS]
+    preconditions:
+      - sh: test -n "${PHX_SECRET_KEY_BASE:-}" && test -n "${ZTRIPWIRE_CLOAK_KEY:-}"
+        msg: PHX_SECRET_KEY_BASE and ZTRIPWIRE_CLOAK_KEY must be set (see .env.example)
+    cmds:
+      - mix {{.ARGS}}
+
+  serve-prod:
+    internal: true
+    env:
+      MIX_ENV: prod
+      DATABASE_PATH: '{{.DATABASE_PATH | default .PROD_DB}}'
+    preconditions:
+      - sh: test -n "${PHX_SECRET_KEY_BASE:-}" && test -n "${ZTRIPWIRE_CLOAK_KEY:-}"
+        msg: PHX_SECRET_KEY_BASE and ZTRIPWIRE_CLOAK_KEY must be set (see .env.example)
+    cmds:
+      - |
+        sh -c 'setsid nohup mix phx.server > logs/prod.log 2>&1 &
+        pid=$!
+        for _ in $(seq 1 1800); do
+          if curl -fsS -o /dev/null "http://localhost:{{.PORT}}/" 2>/dev/null; then
+            exit 0
+          fi
+          if ! kill -0 "$pid" 2>/dev/null; then
+            printf "%b[start]%b server exited during boot\n" "{{.RED}}" "{{.RESET}}"
+            tail -20 logs/prod.log
+            exit 1
+          fi
+          sleep 0.2
+        done
+        printf "%b[start]%b server did not answer on port {{.PORT}}\n" "{{.RED}}" "{{.RESET}}"
+        tail -20 logs/prod.log
+        exit 1'
+
   install:
     desc: Install Elixir, Node, and asset dependencies
+    deps: [check]
+    preconditions:
+      - sh: command -v npm >/dev/null 2>&1
+        msg: Node and npm are required
     cmds:
       - echo -e "{{.BLUE}}[install]{{.RESET}} {{.CYAN}}mix deps.get{{.RESET}}"
       - mix deps.get
@@ -21,6 +123,7 @@ tasks:
       - echo -e "{{.BLUE}}[install]{{.RESET}} {{.CYAN}}npm ci in assets{{.RESET}}"
       - npm ci --prefix assets
       - echo -e "{{.GREEN}}[install]{{.RESET}} dependencies installed"
+
   update:
     desc: Update Elixir and Node dependencies
     cmds:
@@ -29,34 +132,35 @@ tasks:
       - echo -e "{{.BLUE}}[update]{{.RESET}} {{.CYAN}}npm update in assets{{.RESET}}"
       - npm update --prefix assets
       - echo -e "{{.GREEN}}[update]{{.RESET}} dependencies updated"
+
   remove:
     desc: Remove build artifacts and installed dependencies
     cmds:
       - echo -e "{{.YELLOW}}[remove]{{.RESET}} {{.CYAN}}rm -rf _build deps assets/node_modules priv/static/assets cover{{.RESET}}"
       - rm -rf _build deps assets/node_modules priv/static/assets cover
       - echo -e "{{.GREEN}}[remove]{{.RESET}} artifacts removed"
+
   setup:
-    desc: First-time setup of database, assets, SDE, and log directories
+    desc: First-time setup of dependencies, SDE, database, assets, and log directories
     cmds:
+      - task: install
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mkdir -p priv/sde logs/test logs/errors{{.RESET}}"
       - mkdir -p priv/sde logs/test logs/errors
-      - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}curl eve-online-static-data-latest-jsonl.zip{{.RESET}}"
-      - curl -L --etag-save priv/sde/sde.etag --etag-compare priv/sde/sde.etag -o priv/sde/eve-online-static-data-latest-jsonl.zip https://developers.eveonline.com/static-data/eve-online-static-data-latest-jsonl.zip
-      - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix deps.get{{.RESET}}"
-      - mix deps.get
+      - task: sde
+        vars: {TAG: setup, MODE: strict}
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix ztripwire.build_wormhole_systems{{.RESET}}"
       - mix ztripwire.build_wormhole_systems
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix ecto.setup{{.RESET}}"
       - mix ecto.setup
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
       - mix ztripwire.sync_sde
-      - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix assets.setup{{.RESET}}"
-      - mix assets.setup
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix assets.build{{.RESET}}"
       - mix assets.build
       - echo -e "{{.GREEN}}[setup]{{.RESET}} setup complete"
+
   migrate:
-    desc: Run database migrations for dev, test, and prod
+    desc: Migrate the dev and test databases, backfill system data, and sync the SDE
+    deps: [check]
     cmds:
       - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
       - mix ecto.migrate
@@ -66,84 +170,108 @@ tasks:
       - mix ztripwire.sync_sde
       - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}MIX_ENV=test mix ecto.migrate{{.RESET}}"
       - MIX_ENV=test mix ecto.migrate
-      - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}MIX_ENV=prod mix ecto.migrate{{.RESET}}"
-      - MIX_ENV=prod DATABASE_PATH="${DATABASE_PATH:-./priv/db/ztripwire-prod.db}" mix ecto.migrate
-      - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}MIX_ENV=prod mix ztripwire.backfill_system_data{{.RESET}}"
-      - MIX_ENV=prod DATABASE_PATH="${DATABASE_PATH:-./priv/db/ztripwire-prod.db}" mix ztripwire.backfill_system_data
-      - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}MIX_ENV=prod mix ztripwire.sync_sde{{.RESET}}"
-      - MIX_ENV=prod DATABASE_PATH="${DATABASE_PATH:-./priv/db/ztripwire-prod.db}" mix ztripwire.sync_sde
       - echo -e "{{.GREEN}}[migrate]{{.RESET}} migrations complete"
+
+  migrate:prod:
+    desc: Migrate the production database, backfill system data, and sync the SDE
+    cmds:
+      - echo -e "{{.BLUE}}[migrate:prod]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
+      - task: prod
+        vars: {ARGS: ecto.migrate}
+      - echo -e "{{.BLUE}}[migrate:prod]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
+      - task: prod
+        vars: {ARGS: ztripwire.backfill_system_data}
+      - echo -e "{{.BLUE}}[migrate:prod]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
+      - task: prod
+        vars: {ARGS: ztripwire.sync_sde}
+      - echo -e "{{.GREEN}}[migrate:prod]{{.RESET}} production migrations complete"
+
   start:
     desc: Restart the production server in the background
+    deps: [check]
     cmds:
       - task: stop
       - mkdir -p logs priv/sde
-      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}curl eve-online-static-data-latest-jsonl.zip{{.RESET}}"
-      - curl -L --etag-save priv/sde/sde.etag --etag-compare priv/sde/sde.etag -o priv/sde/eve-online-static-data-latest-jsonl.zip https://developers.eveonline.com/static-data/eve-online-static-data-latest-jsonl.zip || echo -e "{{.YELLOW}}[start]{{.RESET}} SDE download failed"
+      - task: sde
+        vars: {TAG: start}
       - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}database migrations{{.RESET}}"
-      - MIX_ENV=prod DATABASE_PATH="${DATABASE_PATH:-./priv/db/ztripwire-prod.db}" mix ecto.migrate
+      - task: prod
+        vars: {ARGS: ecto.migrate}
       - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}system data backfill{{.RESET}}"
-      - MIX_ENV=prod DATABASE_PATH="${DATABASE_PATH:-./priv/db/ztripwire-prod.db}" mix ztripwire.backfill_system_data
+      - task: prod
+        vars: {ARGS: ztripwire.backfill_system_data}
       - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}SDE sync{{.RESET}}"
-      - MIX_ENV=prod DATABASE_PATH="${DATABASE_PATH:-./priv/db/ztripwire-prod.db}" mix ztripwire.sync_sde
+      - task: prod
+        vars: {ARGS: ztripwire.sync_sde}
       - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}MIX_ENV=prod mix tailwind ztripwire --minify{{.RESET}}"
-      - MIX_ENV=prod mix tailwind ztripwire --minify
+      - task: prod
+        vars: {ARGS: 'tailwind ztripwire --minify'}
       - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}MIX_ENV=prod mix esbuild ztripwire --minify{{.RESET}}"
-      - MIX_ENV=prod mix esbuild ztripwire --minify
+      - task: prod
+        vars: {ARGS: 'esbuild ztripwire --minify'}
       - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}MIX_ENV=prod mix phx.digest{{.RESET}}"
-      - MIX_ENV=prod mix phx.digest
-      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}mix phx.server on port ${PORT:-4000}{{.RESET}}"
-      - |
-        sh -c 'MIX_ENV=prod DATABASE_PATH="${DATABASE_PATH:-./priv/db/ztripwire-prod.db}" \
-          setsid nohup mix phx.server > logs/prod.log 2>&1 &
-        pid=$!
-        for _ in $(seq 1 1800); do
-          if grep -q "\[info\] Running ZtripwireWeb.Endpoint with" logs/prod.log 2>/dev/null; then
-            exit 0
-          fi
-          if ! kill -0 "$pid" 2>/dev/null; then
-            echo -e "{{.RED}}[start]{{.RESET}} server exited during boot"
-            tail -20 logs/prod.log
-            exit 1
-          fi
-          sleep 0.2
-        done
-        echo -e "{{.RED}}[start]{{.RESET}} server did not report a running endpoint"
-        tail -20 logs/prod.log
-        exit 1'
-      - echo -e "{{.GREEN}}[start]{{.RESET}} http://localhost:${PORT:-4000}"
+      - task: prod
+        vars: {ARGS: phx.digest}
+      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}mix phx.server on port {{.PORT}}{{.RESET}}"
+      - task: serve-prod
+      - echo -e "{{.GREEN}}[start]{{.RESET}} http://localhost:{{.PORT}}"
+
   stop:
-    desc: Stop running Ztripwire server processes
+    desc: Stop the Phoenix servers started from this checkout
     cmds:
       - echo -e "{{.RED}}[stop]{{.RESET}} stopping ztripwire"
       - |
-        sh -c 'for pid in $(pgrep -f "mi[x] phx\.server" 2>/dev/null); do
+        sh -c 'cwd=$(pwd)
+        running() {
+          for pid in $(pgrep -f "mi[x] phx\.server" 2>/dev/null); do
+            if [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$cwd" ]; then
+              echo "$pid"
+            fi
+          done
+        }
+        for pid in $(running); do
           kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
         done
         for _ in $(seq 1 100); do
-          pgrep -f "mi[x] phx\.server" >/dev/null 2>&1 || break
+          if [ -z "$(running)" ]; then break; fi
           sleep 0.1
         done
-        pkill -f "mi[x] phx\.server" 2>/dev/null || true
+        for pid in $(running); do
+          kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+        done
         for _ in $(seq 1 25); do
-          curl -s -o /dev/null "http://localhost:${PORT:-4000}/" || break
-          sleep 0.2
-        done'
-      - echo -e "{{.RED}}[stop]{{.RESET}} stopped"
+          if [ -z "$(running)" ]; then break; fi
+          sleep 0.1
+        done
+        left=$(running)
+        if [ -n "$left" ]; then
+          printf "%b[stop]%b %bthese processes survived the kill sweep: %s%b\n" "{{.RED}}" "{{.RESET}}" "{{.CYAN}}" "$left" "{{.RESET}}"
+          exit 1
+        fi
+        if curl -fsS -o /dev/null "http://localhost:{{.PORT}}/" 2>/dev/null; then
+          printf "%b[stop]%b %bport {{.PORT}} is still answering; another process may own it%b\n" "{{.YELLOW}}" "{{.RESET}}" "{{.CYAN}}" "{{.RESET}}"
+        fi'
+      - echo -e "{{.GREEN}}[stop]{{.RESET}} stopped"
+
   dev:
     desc: Run the Phoenix development server
+    deps: [check]
+    env:
+      MIX_ENV: dev
     cmds:
       - task: stop
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mkdir -p logs/test logs/errors priv/sde{{.RESET}}"
       - mkdir -p logs/test logs/errors priv/sde
-      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}curl eve-online-static-data-latest-jsonl.zip{{.RESET}}"
-      - curl -L --etag-save priv/sde/sde.etag --etag-compare priv/sde/sde.etag -o priv/sde/eve-online-static-data-latest-jsonl.zip https://developers.eveonline.com/static-data/eve-online-static-data-latest-jsonl.zip || echo -e "{{.YELLOW}}[dev]{{.RESET}} SDE download failed; gate neighbours unavailable"
+      - task: sde
+        vars: {TAG: dev}
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
       - mix ecto.migrate
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
-      - mix ztripwire.sync_sde || echo -e "{{.YELLOW}}[dev]{{.RESET}} SDE sync failed; gate neighbours unavailable"
-      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}MIX_ENV=dev mix phx.server on http://localhost:${PORT:-4000}{{.RESET}}"
-      - MIX_ENV=dev mix phx.server
+      - |
+        mix ztripwire.sync_sde || echo -e "{{.YELLOW}}[dev]{{.RESET}} SDE sync failed; gate neighbours unavailable"
+      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix phx.server on http://localhost:{{.PORT}}{{.RESET}}"
+      - mix phx.server
+
   diagram:
     desc: Generate the database and architecture diagrams
     cmds:

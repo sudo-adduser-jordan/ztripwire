@@ -7,6 +7,13 @@
       "sourceType": "github",
       "skillPath": "elixir/SKILL.md",
       "computedHash": "557f244d0246964191eed73730eda2660f5388967c259f083bc377f557ff518d"
+    },
+    "taskfile": {
+      "source": "aaronflorey/agent-skills",
+      "commit": "0014c3be5ab8c0b9fed9f96823b3019d0bda1bd0",
+      "sourceType": "github",
+      "skillPath": "skills/taskfile/SKILL.md",
+      "computedHash": "4e2c6335c7c2a7acd9b24d82b2a365dcbcb1aba412573e2e5ecb4803a93bd8f5"
     }
   }
 }

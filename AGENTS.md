@@ -175,11 +175,12 @@ style:
 | `task install` | `mix deps.get`, `mix assets.setup`, `npm ci --prefix assets` |
 | `task update` | `mix deps.update --all`, `npm update --prefix assets` |
 | `task remove` | `rm -rf _build deps assets/node_modules priv/static/assets cover` |
-| `task setup` | `mkdir -p priv/sde logs/test logs/errors`, `curl` official JSONL SDE to `priv/sde/eve-online-static-data-latest-jsonl.zip` with ETag conditional fetch, `mix ztripwire.build_wormhole_systems`, `mix deps.get`, `mix ecto.setup`, `mix ztripwire.sync_sde`, `mix assets.setup`, `mix assets.build` |
-| `task migrate` | `mix ecto.migrate` + `mix ztripwire.backfill_system_data`, `MIX_ENV=test mix ecto.migrate`, `MIX_ENV=prod` variants |
-| `task start` | `task stop`, `mkdir -p logs priv/sde`, `curl` official JSONL SDE with ETag conditional fetch, prod migrations plus `mix ztripwire.backfill_system_data` and `mix ztripwire.sync_sde`, assets, then launch detached with `DATABASE_PATH` defaulting to `./priv/db/ztripwire-prod.db` and keep the `$!` pid in the same shell; block until `logs/prod.log` reports a running endpoint, then print the URL (fails with the log tail if the server dies while booting) |
-| `task stop` | `pgrep -f "mi[x] phx\.server"` kills each server process group with `TERM`, waits for it to disappear, sweeps with `pkill`, then waits for the port to be released |
-| `task dev` | `task stop`, `mkdir -p logs/test logs/errors priv/sde`, `curl` official JSONL SDE with ETag conditional fetch, `mix ecto.migrate`, `mix ztripwire.sync_sde`, then `MIX_ENV=dev mix phx.server` attached on port `PORT` (default `4000`) with live reload and the `config/dev.exs` watchers, bound to `127.0.0.1` unless `DEV_BIND_ALL=1`; Ctrl-C stops it |
+| `task setup` | `task install` (`mix deps.get`, `mix assets.setup`, `npm ci`), `mkdir -p priv/sde logs/test logs/errors`, `task sde` in strict mode, `mix ztripwire.build_wormhole_systems`, `mix ecto.setup`, `mix ztripwire.sync_sde`, `mix assets.build` |
+| `task migrate` | dev `mix ecto.migrate` + `mix ztripwire.backfill_system_data` + `mix ztripwire.sync_sde`, then `MIX_ENV=test mix ecto.migrate`; no production steps |
+| `task migrate:prod` | the same three `mix` tasks through the internal `prod` task, which sets `MIX_ENV=prod` and `DATABASE_PATH` |
+| `task start` | `task stop`, `mkdir -p logs priv/sde`, `task sde` (tolerated), `mix ecto.migrate`, `mix ztripwire.backfill_system_data` and `mix ztripwire.sync_sde` through the internal `prod` task, `tailwind`/`esbuild --minify` and `phx.digest` through the same task, then `serve-prod`, which launches detached with `setsid nohup`, keeps the `$!` pid in the same shell, and probes `http://localhost:$PORT/` until it answers (fails with the log tail if the process dies) |
+| `task stop` | kills each `mi[x] phx\.server` process group whose `/proc/<pid>/cwd` matches the current directory with `TERM`, waits, sweeps the survivors with `KILL` and fails if any remain, then warns when `PORT` is still answering |
+| `task dev` | `task stop`, `mkdir -p logs/test logs/errors priv/sde`, `task sde` (tolerated), `mix ecto.migrate`, `mix ztripwire.sync_sde` (tolerated), then `mix phx.server` attached on port `PORT` (default `4000`) with live reload and the `config/dev.exs` watchers, bound to `127.0.0.1` unless `DEV_BIND_ALL=1`; Ctrl-C stops it |
 | `task diagram` | `mkdir -p docs`, then `mix ztripwire.diagrams`, which writes `docs/db-schema.md` and `docs/architecture.md` |
 
 Server lifecycle blocks run under `sh -c` because Task's built-in shell does not implement `$!` or `kill`.

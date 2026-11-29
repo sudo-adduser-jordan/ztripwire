@@ -21,11 +21,12 @@ Automation uses `Taskfile.yml` (Task v3); server lifecycle tasks run inline shel
 | `task install` | Install Elixir, Node, and asset dependencies |
 | `task update` | Update Elixir and Node dependencies |
 | `task remove` | Remove build artifacts and installed dependencies |
-| `task setup` | First-time setup of database, assets, SDE, and log directories; downloads the official JSONL SDE to `priv/sde/`, rebuilds `priv/data/wormhole_systems.json`, then syncs the `sde_*` tables; safe to run while the server is up |
-| `task migrate` | Run database migrations for dev and test, backfill missing system class/effect/statics, then sync the `sde_*` tables |
-| `task start` | Restart the production server in the background (`DATABASE_PATH` defaults to `./priv/db/ztripwire-prod.db`), sync the `sde_*` tables, and wait until it answers before printing the URL |
-| `task stop` | Stop the background production server |
-| `task dev` | Stop the production server, run dev migrations, then boot `MIX_ENV=dev mix phx.server` attached on port `4000` (bound to `127.0.0.1` unless `DEV_BIND_ALL=1`) with live reload; Ctrl-C stops it |
+| `task setup` | First-time setup: `task install`, log directories, the official JSONL SDE download to `priv/sde/`, `priv/data/wormhole_systems.json`, the dev database, and the `sde_*` tables; safe to run while the server is up. Unlike `start`/`dev` it fails when the SDE download fails |
+| `task migrate` | Run dev and test database migrations, backfill missing system class/effect/statics, then sync the `sde_*` tables; never touches the production database |
+| `task migrate:prod` | Run the same migrations, backfill and SDE sync against the production database at `DATABASE_PATH` (defaults to `./priv/db/ztripwire-prod.db`) |
+| `task start` | Restart the production server in the background (`DATABASE_PATH` defaults to `./priv/db/ztripwire-prod.db`), migrate and sync the `sde_*` tables, digest assets, then wait until the endpoint answers on `PORT` before printing the URL |
+| `task stop` | Stop the Phoenix servers started from this checkout, dev included; servers in other checkouts are left alone |
+| `task dev` | Stop the production server, fetch the SDE and run dev migrations, then boot `MIX_ENV=dev mix phx.server` attached on port `4000` (bound to `127.0.0.1` unless `DEV_BIND_ALL=1`) with live reload; Ctrl-C stops it |
 
 In dev, `MIX_ENV=dev` also starts the Erlang `:os_mon` application, so the LiveDashboard at `/dev/dashboard` serves CPU, memory, and disk data on its `/dev/dashboard/os_mon` page. `:os_mon` stays off in test and prod.
 
@@ -68,18 +69,17 @@ The class/region row also carries the closest blue loot buyer on its right edge 
 
 One character at a time is tracked on the map, like Tripwire. Clicking a name row in the topbar dropdown or a card in Settings → Account tracks that character, untracks the previous one, and updates the topbar name; its green dot and green card outline mark the active character, and clicking it again stops following its location and swaps the viewer away. Every stored character is still polled for its online state and current ship, so the topbar thumbnails and account cards keep their renders. Clicking a character portrait still hides or shows that character on chain. Favorite systems are stored per character, so they stay selected across masks and map tabs. The auto-mapper records a jump on the masks you are viewing, never on a stargate move, while docked, in a pod, into Jita/Amarr, into special space, or between systems already on the chain; the A button in the signatures header turns it on or off for every tracked character at once. The statistics chart reads hourly jump/kill history for k-space systems and swaps to a five-kill zKillboard strip for wormhole systems. Signature rows can be multi-selected for copy or bulk delete, and notes support pinning, oldest/newest sorting and edited-by attribution.
 - New systems are filled from the dataset when they are added or converted from an unknown placeholder.
-- `mix ztripwire.backfill_system_data` fills missing values on existing systems (run by `task migrate`/`task start`); add `--force` to overwrite edited classes, effects and statics.
+- `mix ztripwire.backfill_system_data` fills missing values on existing systems (run by `task migrate`, `task migrate:prod` and `task start`); add `--force` to overwrite edited classes, effects and statics.
 
 ## Deploy
 
 Deploys run the server in `MIX_ENV=prod` and are driven by the `start` and `stop` tasks. `task dev` runs the development server instead.
 
-1. Install dependencies and prepare the database, logs, and assets:
+1. Install dependencies and prepare the database, logs, and assets (`task setup` runs `task install` first):
 
    ```sh
-   task install
    task setup
-   MIX_ENV=prod mix ecto.migrate
+   task migrate:prod   # optional: task start runs the same steps on boot
    ```
 
 2. Export the runtime configuration:
@@ -110,7 +110,7 @@ Deploys run the server in `MIX_ENV=prod` and are driven by the `start` and `stop
    task stop    # stop the background server
    ```
 
-`task dev` stops the production server, runs dev migrations, and boots the development server in the foreground on port `4000`, with live reload and the esbuild/tailwind watchers from `config/dev.exs`; the server binds to `127.0.0.1` unless `DEV_BIND_ALL=1` is set, which exposes it (and the `/dev` dashboard) on every interface. Ctrl-C stops it. `task start` rebuilds and digests assets before boot so `cache_static_manifest` resolves, then waits until the endpoint reports it is listening before printing the URL. If the port is already taken the task fails and prints the tail of `logs/prod.log`.
+`task dev` stops the production server, fetches the SDE, runs dev migrations, and boots the development server in the foreground on port `4000`, with live reload and the esbuild/tailwind watchers from `config/dev.exs`; the server binds to `127.0.0.1` unless `DEV_BIND_ALL=1` is set, which exposes it (and the `/dev` dashboard) on every interface. Ctrl-C stops it. `task start` rebuilds and digests assets before boot so `cache_static_manifest` resolves, then probes `http://localhost:$PORT/` until it answers before printing the URL. If the server dies while booting the task fails and prints the tail of `logs/prod.log`, and `task stop` warns when the port is still owned by another process. `task start` and `task dev` keep booting with the existing SDE archive when the download fails; `task setup` stops instead.
 
 Production sets `force_ssl` with `rewrite_on: [:x_forwarded_proto]`, so terminate TLS in a reverse proxy (or a platform edge) and forward `X-Forwarded-Proto: https`. Plain `http://` requests to a non-loopback host are redirected to `https`.
 
