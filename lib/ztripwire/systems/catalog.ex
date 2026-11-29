@@ -18,17 +18,23 @@ defmodule Ztripwire.Systems.Catalog do
     if q == "" do
       []
     else
-      @table
-      |> rows()
-      |> Enum.filter(fn {_id, name, _security} ->
-        String.contains?(String.downcase(name), q)
-      end)
-      |> Enum.sort_by(fn {id, name, _security} ->
-        lowered = String.downcase(name)
-        {if(String.starts_with?(lowered, q), do: 0, else: 1), lowered, id}
-      end)
+      fold_rows(
+        fn
+          {id, name, security, lower}, acc ->
+            if String.contains?(lower, q) do
+              [
+                {if(String.starts_with?(lower, q), do: 0, else: 1), lower, id, name, security}
+                | acc
+              ]
+            else
+              acc
+            end
+        end,
+        []
+      )
+      |> Enum.sort()
       |> Enum.take(limit)
-      |> Enum.map(fn {id, name, security} ->
+      |> Enum.map(fn {_rank, _lower, id, name, security} ->
         %{solar_system_id: id, name: name, security: security}
       end)
     end
@@ -42,13 +48,13 @@ defmodule Ztripwire.Systems.Catalog do
     if q == "" do
       nil
     else
-      @table
-      |> rows()
-      |> Enum.find_value(fn {id, sys_name, security} ->
-        if String.downcase(sys_name) == q do
-          %{solar_system_id: id, name: sys_name, security: security}
-        end
-      end)
+      fold_rows(
+        fn
+          {id, sys_name, security, lower}, acc ->
+            acc || if(lower == q, do: %{solar_system_id: id, name: sys_name, security: security})
+        end,
+        nil
+      )
     end
   end
 
@@ -57,7 +63,7 @@ defmodule Ztripwire.Systems.Catalog do
   def get(solar_system_id) when is_integer(solar_system_id) do
     if table?() do
       case :ets.lookup(@table, solar_system_id) do
-        [{^solar_system_id, name, security}] ->
+        [{^solar_system_id, name, security, _lower}] ->
           %{solar_system_id: solar_system_id, name: name, security: security}
 
         [] ->
@@ -101,7 +107,9 @@ defmodule Ztripwire.Systems.Catalog do
   end
 
   defp row(entry) do
-    {Map.fetch!(entry, :solar_system_id), Map.fetch!(entry, :name), Map.get(entry, :security)}
+    id = Map.fetch!(entry, :solar_system_id)
+    name = Map.fetch!(entry, :name)
+    {id, name, Map.get(entry, :security), String.downcase(name)}
   end
 
   defp configured_path do
@@ -146,7 +154,7 @@ defmodule Ztripwire.Systems.Catalog do
       case Jason.decode(line) do
         {:ok, %{"_key" => id, "name" => %{"en" => name}, "securityStatus" => security}}
         when is_integer(id) ->
-          [{id, name, security}]
+          [{id, name, security, String.downcase(name)}]
 
         _ ->
           []
@@ -154,8 +162,8 @@ defmodule Ztripwire.Systems.Catalog do
     end)
   end
 
-  defp rows(table) do
-    if table?(table), do: :ets.tab2list(table), else: []
+  defp fold_rows(fun, acc) do
+    if table?(), do: :ets.foldl(fun, acc, @table), else: acc
   end
 
   defp table?, do: table?(@table)

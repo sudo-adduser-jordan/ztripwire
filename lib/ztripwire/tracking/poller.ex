@@ -21,16 +21,7 @@ defmodule Ztripwire.Tracking.Poller do
   @impl true
   def init(opts) do
     character = Keyword.fetch!(opts, :character)
-
-    map =
-      Keyword.get_lazy(opts, :map, fn ->
-        {:ok, mask} = Ztripwire.Masks.ensure_personal_mask(character)
-
-        case Mapping.list_maps_for_mask(mask.id) do
-          [] -> elem(Mapping.create_map(%{name: "Home", mask_id: mask.id}), 1)
-          [map | _] -> map
-        end
-      end)
+    map = Keyword.get_lazy(opts, :map, fn -> default_map(character) end)
 
     state = %{
       character: character,
@@ -86,6 +77,34 @@ defmodule Ztripwire.Tracking.Poller do
   def terminate(_reason, state) do
     Presence.delete(state.character.eve_id)
     :ok
+  end
+
+  defp default_map(character) do
+    with {:ok, mask} <- Ztripwire.Masks.ensure_personal_mask(character) do
+      case Mapping.list_maps_for_mask(mask.id) do
+        [] -> create_default_map(character, mask)
+        [map | _] -> map
+      end
+    else
+      error -> map_unavailable(character, error)
+    end
+  end
+
+  defp create_default_map(character, mask) do
+    case Mapping.create_map(%{name: "Home", mask_id: mask.id}) do
+      {:ok, map} -> map
+      {:error, reason} -> map_unavailable(character, reason)
+    end
+  end
+
+  defp map_unavailable(character, reason) do
+    Ztripwire.Log.warning(%{
+      event: "poller_map_unavailable",
+      eve_id: character.eve_id,
+      reason: inspect(reason)
+    })
+
+    nil
   end
 
   defp maybe_check_online(state, viewers) do

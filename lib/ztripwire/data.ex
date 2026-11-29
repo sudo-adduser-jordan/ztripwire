@@ -13,6 +13,9 @@ defmodule Ztripwire.Data do
   def get_map!(:db, id), do: Mapping.get_map!(id)
   def get_map!(%State{} = state, id), do: Demo.get_map!(state, id)
 
+  def get_map(:db, id), do: Mapping.get_map(id)
+  def get_map(%State{} = state, id), do: Demo.get_map(state, id)
+
   def list_systems(:db, mask_id), do: Mapping.list_systems(mask_id)
   def list_systems(%State{} = state, mask_id), do: Demo.list_systems(state, mask_id)
 

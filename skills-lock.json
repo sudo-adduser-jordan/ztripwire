@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "elixir": {
+      "source": "Mindrally/skills",
+      "commit": "7682ca77710e0971eab4e0ae5dddfa281aea0ba5",
+      "sourceType": "github",
+      "skillPath": "elixir/SKILL.md",
+      "computedHash": "557f244d0246964191eed73730eda2660f5388967c259f083bc377f557ff518d"
+    }
+  }
+}

@@ -104,13 +104,15 @@ defmodule Ztripwire.Tracking.Presence do
 
   def handle_call({:add_viewer, eve_id, pid, target}, _from, state) do
     if table?() do
-      :ets.update_counter(@table, {:viewers, eve_id}, 1, {{:viewers, eve_id}, 0})
-
       watched =
         case :ets.lookup(@table, {:viewer_pids, pid}) do
           [{_key, set}] -> set
           [] -> MapSet.new()
         end
+
+      unless MapSet.member?(watched, eve_id) do
+        :ets.update_counter(@table, {:viewers, eve_id}, 1, {{:viewers, eve_id}, 0})
+      end
 
       :ets.insert(@table, {{:viewer_pids, pid}, MapSet.put(watched, eve_id)})
       put_target(eve_id, pid, target)
@@ -247,22 +249,56 @@ defmodule Ztripwire.Tracking.Presence do
   end
 
   defp sweep(now) do
+    stale = stale_ids(now)
+
+    Enum.each(stale, fn eve_id ->
+      :ets.delete(@table, {:presence, eve_id})
+      :ets.delete(@table, {:viewers, eve_id})
+      :ets.delete(@table, {:targets, eve_id})
+    end)
+
+    drop_stale_viewers(MapSet.new(stale))
+    :ok
+  end
+
+  defp stale_ids(now) do
     :ets.foldl(
       fn
         {{:presence, eve_id}, presence}, acc ->
-          if presence.updated_at <= now - @stale_after do
-            :ets.delete(@table, {:presence, eve_id})
-            :ets.delete(@table, {:viewers, eve_id})
-          end
-
-          acc
+          if presence.updated_at <= now - @stale_after, do: [eve_id | acc], else: acc
 
         _, acc ->
           acc
       end,
-      :ok,
+      [],
       @table
     )
+  end
+
+  defp drop_stale_viewers(stale) do
+    if MapSet.size(stale) > 0 do
+      :ets.foldl(
+        fn
+          {{:viewer_pids, pid}, watched}, acc ->
+            remaining = MapSet.difference(watched, stale)
+
+            if MapSet.size(remaining) == 0 do
+              :ets.delete(@table, {:viewer_pids, pid})
+            else
+              :ets.insert(@table, {{:viewer_pids, pid}, remaining})
+            end
+
+            acc
+
+          _, acc ->
+            acc
+        end,
+        :ok,
+        @table
+      )
+    end
+
+    :ok
   end
 
   defp call(message) do

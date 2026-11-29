@@ -1,9 +1,12 @@
 defmodule Ztripwire.SyncServer do
   use GenServer
 
+  import Ecto.Query, only: [from: 2]
+
   require Logger
 
   alias Ztripwire.{Accounts, ESI, Mapping, Masks, Repo}
+  alias Ztripwire.Mapping.{MapSystem, SystemActivity, SystemStat}
 
   @corp_sync_interval 6 * 60 * 60 * 1000
 
@@ -36,7 +39,7 @@ defmodule Ztripwire.SyncServer do
   end
 
   def handle_info({:run, :activity}, state) do
-    run_activity_sync()
+    sync_activity()
     schedule(:activity, state.activity_interval)
     {:noreply, state}
   end
@@ -86,7 +89,7 @@ defmodule Ztripwire.SyncServer do
     end
   end
 
-  defp run_activity_sync do
+  def sync_activity do
     case Mapping.prune_expired_flares() do
       {:ok, 0} -> :ok
       {:ok, count} -> Logger.info("Pruned #{count} expired flares")
@@ -132,43 +135,72 @@ defmodule Ztripwire.SyncServer do
          {row["ship_kills"] || 0, row["pod_kills"] || 0, row["npc_kills"] || 0}}
       end)
 
-    for solar_system_id <- Mapping.map_solar_ids() do
-      {ship_kills, pod_kills, npc_kills} = Map.get(kills_by_system, solar_system_id, {0, 0, 0})
+    rows =
+      for solar_system_id <- Mapping.map_solar_ids() do
+        {ship_kills, pod_kills, npc_kills} = Map.get(kills_by_system, solar_system_id, {0, 0, 0})
 
-      Mapping.record_system_activity(%{
-        solar_system_id: solar_system_id,
-        recorded_at: now,
-        ship_jumps: Map.get(jumps_by_system, solar_system_id, 0),
-        ship_kills: ship_kills,
-        pod_kills: pod_kills,
-        npc_kills: npc_kills
-      })
-    end
+        %{
+          solar_system_id: solar_system_id,
+          recorded_at: now,
+          ship_jumps: Map.get(jumps_by_system, solar_system_id, 0),
+          ship_kills: ship_kills,
+          pod_kills: pod_kills,
+          npc_kills: npc_kills,
+          inserted_at: now,
+          updated_at: now
+        }
+      end
+
+    rows
+    |> Enum.chunk_every(500)
+    |> Enum.each(&Repo.insert_all(SystemActivity, &1, on_conflict: :nothing))
+
+    :ok
   end
 
   defp apply_system_activity(rows, field, now) when is_list(rows) do
-    for row <- rows do
-      esi_id = esi_solar_id(row)
-      value = row["ship_jumps"] || row["ship_kills"] || row["kills"] || 0
-
-      if esi_id do
-        case Repo.get_by(Ztripwire.Mapping.MapSystem, solar_system_id: esi_id) do
+    values =
+      Enum.reduce(rows, %{}, fn row, acc ->
+        case esi_solar_id(row) do
           nil ->
-            :ok
+            acc
 
-          system ->
-            attrs = %{field => value, recorded_at: now}
-
-            case Mapping.get_system_stat(system.id) do
-              nil ->
-                Mapping.upsert_system_stat(system, Map.put(attrs, :visits, 0))
-
-              stat ->
-                Mapping.upsert_system_stat(system, Map.put(attrs, :visits, stat.visits || 0))
-            end
+          solar_system_id ->
+            Elixir.Map.put(
+              acc,
+              solar_system_id,
+              row["ship_jumps"] || row["ship_kills"] || row["kills"] || 0
+            )
         end
-      end
+      end)
+
+    if map_size(values) > 0 do
+      systems =
+        Repo.all(
+          from(s in MapSystem,
+            where: s.solar_system_id in ^Elixir.Map.keys(values),
+            select: {s.id, s.solar_system_id}
+          )
+        )
+
+      entries =
+        Enum.map(systems, fn {id, solar_system_id} ->
+          %{
+            field => Elixir.Map.fetch!(values, solar_system_id),
+            map_system_id: id,
+            recorded_at: now,
+            inserted_at: now,
+            updated_at: now
+          }
+        end)
+
+      Repo.insert_all(SystemStat, entries,
+        on_conflict: {:replace, [field, :recorded_at, :updated_at]},
+        conflict_target: :map_system_id
+      )
     end
+
+    :ok
   end
 
   defp esi_solar_id(row), do: row["solar_system_id"] || row["system_id"]

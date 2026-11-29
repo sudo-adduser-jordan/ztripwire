@@ -1,5 +1,5 @@
 defmodule Ztripwire.EVEScout do
-  alias Ztripwire.{Mapping, Systems}
+  alias Ztripwire.{Mapping, Repo, Systems}
   alias Ztripwire.Mapping.Map
 
   @url "https://api.eve-scout.com/v2/public/signatures"
@@ -44,32 +44,44 @@ defmodule Ztripwire.EVEScout do
   def thera_links(_entries), do: []
 
   def import(%Map{} = map, entries, character, opts \\ []) do
-    if Keyword.get(opts, :replace, true), do: Mapping.clear_escout_links(map.mask_id)
-    existing_systems = Mapping.list_systems(map.mask_id)
+    result =
+      Repo.transaction(fn ->
+        if Keyword.get(opts, :replace, true), do: Mapping.clear_escout_links(map.mask_id)
+        existing_systems = Mapping.list_systems(map.mask_id)
 
-    {:ok, thera, _} =
-      Mapping.ensure_chain_system(
-        map,
-        Systems.sde_attrs(Mapping.thera_solar_system_id(), Mapping.thera_name())
-        |> Elixir.Map.merge(%{
-          solar_system_id: Mapping.thera_solar_system_id(),
-          name: Mapping.thera_name()
-        })
-      )
+        case Mapping.ensure_chain_system(map, thera_attrs()) do
+          {:ok, thera, _} ->
+            imported =
+              entries
+              |> thera_links()
+              |> Enum.reduce(0, fn entry, count ->
+                case import_link(map, thera, entry, character) do
+                  :ok -> count + 1
+                  :skip -> count
+                end
+              end)
 
-    imported =
-      entries
-      |> thera_links()
-      |> Enum.reduce(0, fn entry, count ->
-        case import_link(map, thera, entry, character) do
-          :ok -> count + 1
-          :skip -> count
+            anchor_thera(map, thera, existing_systems)
+            %{thera: thera, imported: imported}
+
+          {:error, reason} ->
+            Repo.rollback(reason)
         end
       end)
 
-    anchor_thera(map, thera, existing_systems)
+    case result do
+      {:ok, summary} -> {:ok, summary}
+      {:error, reason} -> {:error, reason}
+    end
+  end
 
-    {:ok, %{thera: thera, imported: imported}}
+  defp thera_attrs do
+    Mapping.thera_solar_system_id()
+    |> Systems.sde_attrs(Mapping.thera_name())
+    |> Elixir.Map.merge(%{
+      solar_system_id: Mapping.thera_solar_system_id(),
+      name: Mapping.thera_name()
+    })
   end
 
   defp anchor_thera(map, thera, existing_systems) do
@@ -90,27 +102,37 @@ defmodule Ztripwire.EVEScout do
     {far_id, far_name, thera_sig, far_sig} = sides(entry)
 
     if is_integer(far_id) and far_id != thera.solar_system_id and is_binary(far_name) do
-      {:ok, far, _} =
+      attrs =
         %{solar_system_id: far_id, name: far_name}
         |> Elixir.Map.merge(Systems.sde_attrs(far_id, far_name))
-        |> then(&Mapping.ensure_chain_system(map, &1))
 
-      if Mapping.connection_between(map.mask_id, thera.id, far.id) == nil do
-        {:ok, _, _} =
-          Mapping.upsert_connection(map.mask_id, thera.id, far.id, %{
-            hole_type: entry["wh_type"],
-            time_status: time_status(entry["remaining_hours"]),
-            mass_status: "stable",
-            source: "eve-scout"
-          })
-
-        ensure_signature(thera, thera_sig, entry, character)
-        ensure_signature(far, far_sig, entry, character)
+      with {:ok, far, _} <- Mapping.ensure_chain_system(map, attrs) do
+        case Mapping.connection_between(map.mask_id, thera.id, far.id) do
+          nil -> link_imported_hole(map, thera, far, entry, thera_sig, far_sig, character)
+          _existing -> :ok
+        end
+      else
+        {:error, _} -> :skip
       end
-
-      :ok
     else
       :skip
+    end
+  end
+
+  defp link_imported_hole(map, thera, far, entry, thera_sig, far_sig, character) do
+    case Mapping.upsert_connection(map.mask_id, thera.id, far.id, %{
+           hole_type: entry["wh_type"],
+           time_status: time_status(entry["remaining_hours"]),
+           mass_status: "stable",
+           source: "eve-scout"
+         }) do
+      {:ok, _, _} ->
+        ensure_signature(thera, thera_sig, entry, character)
+        ensure_signature(far, far_sig, entry, character)
+        :ok
+
+      {:error, _} ->
+        :skip
     end
   end
 

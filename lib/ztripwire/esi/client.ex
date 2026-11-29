@@ -60,16 +60,18 @@ defmodule Ztripwire.ESI.Client do
   def init(_opts) do
     :ets.new(@cache_table, [
       :named_table,
-      :protected,
+      :public,
       :set,
-      read_concurrency: true
+      read_concurrency: true,
+      write_concurrency: true
     ])
 
     :ets.new(@budget_table, [
       :named_table,
-      :protected,
+      :public,
       :set,
-      read_concurrency: true
+      read_concurrency: true,
+      write_concurrency: true
     ])
 
     schedule_sweep()
@@ -92,46 +94,6 @@ defmodule Ztripwire.ESI.Client do
     end
 
     {:reply, :ok, state}
-  end
-
-  def handle_call({:store, key, body, etag, ttl}, _from, state) do
-    if table?(@cache_table) do
-      :ets.insert(@cache_table, {key, cache_entry(body, etag, ttl)})
-    end
-
-    {:reply, :ok, state}
-  end
-
-  def handle_call({:refresh, key, entry, etag, ttl}, _from, state) do
-    if table?(@cache_table) do
-      updated = %{
-        entry
-        | etag: etag || entry.etag,
-          ttl: ttl,
-          expires_at: now_ms() + ttl * 1000
-      }
-
-      :ets.insert(@cache_table, {key, updated})
-    end
-
-    {:reply, :ok, state}
-  end
-
-  def handle_call({:record_budget, path, resp}, _from, state) do
-    do_record_budget(path, resp)
-    {:reply, :ok, state}
-  end
-
-  def handle_call({:quota, source, bucket}, _from, state) do
-    count =
-      if table?(@budget_table) do
-        key = {:quota, source, bucket}
-        :ets.update_counter(@budget_table, key, 1, {key, 0})
-      else
-        0
-      end
-
-    {:reply, count, state}
   end
 
   @impl true
@@ -249,8 +211,8 @@ defmodule Ztripwire.ESI.Client do
     if cache_enabled?() do
       ttl = ttl_seconds(resp, key)
 
-      if ttl > 0 and Process.whereis(__MODULE__) do
-        GenServer.call(__MODULE__, {:store, key, body, header(resp, "etag"), ttl})
+      if ttl > 0 and table?(@cache_table) do
+        :ets.insert(@cache_table, {key, cache_entry(body, header(resp, "etag"), ttl)})
       end
     end
 
@@ -270,8 +232,15 @@ defmodule Ztripwire.ESI.Client do
         value -> value
       end
 
-    if Process.whereis(__MODULE__) do
-      GenServer.call(__MODULE__, {:refresh, key, entry, header(resp, "etag"), ttl})
+    if table?(@cache_table) do
+      updated = %{
+        entry
+        | etag: header(resp, "etag") || entry.etag,
+          ttl: ttl,
+          expires_at: now_ms() + ttl * 1000
+      }
+
+      :ets.insert(@cache_table, {key, updated})
     end
 
     :ok
@@ -366,8 +335,9 @@ defmodule Ztripwire.ESI.Client do
     bucket = div(now, @quota_window_ms)
 
     count =
-      if Process.whereis(__MODULE__) do
-        GenServer.call(__MODULE__, {:quota, source, bucket})
+      if table?(@budget_table) do
+        key = {:quota, source, bucket}
+        :ets.update_counter(@budget_table, key, 1, {key, 0})
       else
         0
       end
@@ -391,10 +361,7 @@ defmodule Ztripwire.ESI.Client do
   end
 
   defp record_budget(path, resp) do
-    if Process.whereis(__MODULE__) do
-      GenServer.call(__MODULE__, {:record_budget, path, resp})
-    end
-
+    do_record_budget(path, resp)
     :ok
   end
 

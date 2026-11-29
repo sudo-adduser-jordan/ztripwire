@@ -104,23 +104,47 @@ defmodule ZtripwireWeb.AuthController do
 
   defp login(conn, auth) do
     previous = Ztripwire.Accounts.get_character_by_eve_id(auth.uid)
-    {:ok, character} = Ztripwire.Accounts.upsert_character_from_ueberauth(auth)
-    character = handle_owner_change(previous, character)
 
-    Task.Supervisor.start_child(Ztripwire.TaskSupervisor, fn ->
-      Ztripwire.SyncServer.sync_character(character)
-    end)
+    case Ztripwire.Accounts.upsert_character_from_ueberauth(auth) do
+      {:ok, character} ->
+        character = handle_owner_change(previous, character)
 
-    if Map.get(character, :tracked, true) do
-      {:ok, _pid} = Ztripwire.Tracking.ensure_poller(character)
+        Task.Supervisor.start_child(Ztripwire.TaskSupervisor, fn ->
+          Ztripwire.SyncServer.sync_character(character)
+        end)
+
+        if Map.get(character, :tracked, true) do
+          case Ztripwire.Tracking.ensure_poller(character) do
+            {:ok, _} ->
+              :ok
+
+            {:error, reason} ->
+              Ztripwire.Log.warning(%{
+                event: "poller_start_failed",
+                eve_id: character.eve_id,
+                reason: inspect(reason)
+              })
+          end
+        end
+
+        character = sync_admin(character)
+        Ztripwire.Accounts.bump_stats(character.id, login_count: 1)
+
+        conn
+        |> SessionUser.put(character)
+        |> redirect(to: "/Jita")
+
+      {:error, changeset} ->
+        Ztripwire.Log.warning(%{
+          event: "sso_character_store_failed",
+          eve_id: auth.uid,
+          reason: inspect(changeset.errors)
+        })
+
+        conn
+        |> put_flash(:error, "EVE SSO login failed: could not store the character")
+        |> redirect(to: "/")
     end
-
-    character = sync_admin(character)
-    Ztripwire.Accounts.bump_stats(character.id, login_count: 1)
-
-    conn
-    |> SessionUser.put(character)
-    |> redirect(to: "/Jita")
   end
 
   defp handle_owner_change(previous, character) do
@@ -149,15 +173,19 @@ defmodule ZtripwireWeb.AuthController do
         end
 
       character.is_admin and Ztripwire.Accounts.admin_allowlist_configured?() ->
-        {:ok, updated} = Ztripwire.Accounts.update_character(character, %{is_admin: false})
+        case Ztripwire.Accounts.update_character(character, %{is_admin: false}) do
+          {:ok, updated} ->
+            Ztripwire.Log.emit(:warning, %{
+              event: "admin_revoked",
+              eve_id: character.eve_id,
+              name: character.name
+            })
 
-        Ztripwire.Log.emit(:warning, %{
-          event: "admin_revoked",
-          eve_id: character.eve_id,
-          name: character.name
-        })
+            updated
 
-        updated
+          {:error, _} ->
+            character
+        end
 
       Ztripwire.Accounts.account_admin?(character) and
           not Ztripwire.Accounts.admin_allowlist_configured?() ->
@@ -168,18 +196,6 @@ defmodule ZtripwireWeb.AuthController do
 
       true ->
         character
-    end
-  end
-
-  def switch(conn, %{"eve_id" => eve_id}) do
-    case put_character_session(conn, eve_id) do
-      {:ok, conn} ->
-        redirect(conn, to: "/dashboard")
-
-      {:error, conn} ->
-        conn
-        |> put_flash(:error, "Character not found")
-        |> redirect(to: "/dashboard")
     end
   end
 

@@ -835,6 +835,29 @@ defmodule ZtripwireWeb.DashboardLive do
   defp maybe_push_mask_switch(socket, mask),
     do: push_event(socket, "mask-switched", %{mask_id: mask.id})
 
+  defp switch_to_map(socket, nil), do: {:noreply, put_flash(socket, :error, "Map not found")}
+
+  defp switch_to_map(socket, map_id) do
+    case Data.get_map(data(socket), map_id) do
+      %{mask_id: mask_id} = map when mask_id == socket.assigns.mask.id ->
+        {:noreply, assign_active_map(socket, map)}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Map not found")}
+    end
+  end
+
+  defp parse_id(id) when is_integer(id), do: id
+
+  defp parse_id(id) when is_binary(id) do
+    case Integer.parse(id) do
+      {value, ""} -> value
+      _ -> nil
+    end
+  end
+
+  defp parse_id(_id), do: nil
+
   defp reset_view_pan(socket, map) do
     zoom = map_zoom(socket)
     {x, y} = Mapping.home_center(socket.assigns.systems, map, zoom)
@@ -1228,11 +1251,20 @@ defmodule ZtripwireWeb.DashboardLive do
       socket = assign(socket, :characters, remaining)
 
       if socket.assigns.character && socket.assigns.character.id == character.id do
-        socket = assign_masks(socket)
-
         case remaining do
-          [next | _] -> {:noreply, push_navigate(socket, to: "/auth/switch/#{next.eve_id}")}
-          [] -> {:noreply, push_navigate(socket, to: "/dashboard")}
+          [next | _] ->
+            socket = switch_character(socket, next)
+
+            {:noreply,
+             socket
+             |> put_flash(:info, "Removed #{character.name}")
+             |> push_event("character-switched", %{
+               eve_id: next.eve_id,
+               mask_id: socket.assigns.mask.id
+             })}
+
+          [] ->
+            {:noreply, push_navigate(socket, to: "/dashboard")}
         end
       else
         {:noreply,
@@ -2085,21 +2117,13 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_event("switch-map", %{"id" => id}, socket) do
-    if socket.assigns[:map_locked] do
-      {:noreply, put_flash(socket, :error, "Map is locked")}
-    else
-      map_id = String.to_integer(id)
+    cond do
+      socket.assigns[:map_locked] ->
+        {:noreply, put_flash(socket, :error, "Map is locked")}
 
-      case Data.get_map!(data(socket), map_id) do
-        %{mask_id: mask_id} = map when mask_id == socket.assigns.mask.id ->
-          {:noreply, assign_active_map(socket, map)}
-
-        _ ->
-          {:noreply, put_flash(socket, :error, "Map not found")}
-      end
+      true ->
+        switch_to_map(socket, parse_id(id))
     end
-  rescue
-    _ -> {:noreply, put_flash(socket, :error, "Map not found")}
   end
 
   def handle_event("delete-map", %{"id" => id}, socket) do
@@ -2114,28 +2138,35 @@ defmodule ZtripwireWeb.DashboardLive do
         current? = socket.assigns.map && socket.assigns.map.id == target.id
         primary? = List.first(maps) == target
 
-        {{:ok, _deleted}, data} = Data.delete_map_full(data(socket), target)
+        case Data.delete_map_full(data(socket), target) do
+          {{:ok, _deleted}, data} ->
+            socket =
+              put_data(socket, data)
+              |> assign(:map_modal_open, false)
+              |> drop_collapsed_map(target.id)
 
-        socket =
-          put_data(socket, data)
-          |> assign(:map_modal_open, false)
-          |> drop_collapsed_map(target.id)
+            socket =
+              if current? do
+                {replacement, socket} = replacement_map(socket, mask)
+                assign_active_map(socket, replacement)
+              else
+                socket
+              end
 
-        socket =
-          if current? do
-            {replacement, socket} = replacement_map(socket, mask)
-            assign_active_map(socket, replacement)
-          else
-            socket
-          end
+            socket =
+              socket
+              |> assign(:maps, Data.list_maps_for_mask(data(socket), mask.id))
+              |> after_map_replaced()
+              |> restart_pollers_for(primary?)
 
-        socket =
-          socket
-          |> assign(:maps, Data.list_maps_for_mask(data(socket), mask.id))
-          |> after_map_replaced()
-          |> restart_pollers_for(primary?)
+            {:noreply, put_flash(socket, :info, "Deleted #{target.name}")}
 
-        {:noreply, put_flash(socket, :info, "Deleted #{target.name}")}
+          {{:error, _reason}, data} ->
+            {:noreply,
+             socket
+             |> put_data(data)
+             |> put_flash(:error, "Could not delete #{target.name}")}
+        end
       else
         {:noreply, put_flash(socket, :error, "Map not found")}
       end

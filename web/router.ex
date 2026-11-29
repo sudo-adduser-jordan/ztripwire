@@ -72,7 +72,6 @@ defmodule ZtripwireWeb.Router do
 
   scope "/auth", ZtripwireWeb do
     pipe_through :browser
-    get "/switch/:eve_id", AuthController, :switch
     post "/session/mask/:id", AuthController, :mask_session
     post "/session/:eve_id", AuthController, :switch_session
     get "/:provider", AuthController, :request

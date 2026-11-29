@@ -97,11 +97,7 @@ if config_env() == :prod do
 
   config :ztripwire, ZtripwireWeb.Endpoint,
     url: [host: host, port: 443, scheme: "https"],
-    check_origin: [
-      "https://#{host}",
-      "http://localhost:#{port}",
-      "http://127.0.0.1:#{port}"
-    ],
+    check_origin: ["https://#{host}"],
     http: [
       ip: {0, 0, 0, 0, 0, 0, 0, 0}
     ]

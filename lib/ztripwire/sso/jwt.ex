@@ -8,7 +8,9 @@ defmodule Ztripwire.SSO.JWT do
   @expected_audience "EVE Online"
   @allowed_algs ["RS256"]
   @jwks_ttl_ms 3_600_000
+  @refetch_cooldown_ms 30_000
   @jwks_key {__MODULE__, :jwks}
+  @refetch_key {__MODULE__, :refetch_at}
 
   def verify(token, opts \\ [])
 
@@ -24,19 +26,37 @@ defmodule Ztripwire.SSO.JWT do
 
   def verify(_token, _opts), do: {:error, :invalid_token}
 
-  def clear_cache, do: :persistent_term.erase(@jwks_key)
+  def clear_cache do
+    :persistent_term.erase(@jwks_key)
+    :persistent_term.erase(@refetch_key)
+  end
 
   defp refetch_and_verify(token, kid, alg, opts) do
-    if Keyword.get(opts, :jwks) do
+    if not is_nil(Keyword.get(opts, :jwks)) or refetching?() do
       {:error, :unknown_signing_key}
     else
       clear_cache()
+      mark_refetch()
 
       with {:ok, jwks} <- jwks(opts),
            {:ok, key} <- signing_key(jwks, kid, alg) do
         finish(token, key, alg, opts)
       end
     end
+  end
+
+  defp refetching? do
+    case :persistent_term.get(@refetch_key, nil) do
+      nil ->
+        false
+
+      at ->
+        System.monotonic_time(:millisecond) - at < @refetch_cooldown_ms
+    end
+  end
+
+  defp mark_refetch do
+    :persistent_term.put(@refetch_key, System.monotonic_time(:millisecond))
   end
 
   defp finish(token, key, alg, opts) do

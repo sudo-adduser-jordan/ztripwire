@@ -63,7 +63,7 @@ defmodule Ztripwire.Log do
 
   defp append_jsonl(level, event) do
     dir = log_dir(level)
-    File.mkdir_p!(dir)
+    ensure_dir(dir)
     path = Path.join(dir, "#{Date.utc_today() |> Date.to_iso8601()}.jsonl")
     line = Jason.encode!(event) <> "\n"
 
@@ -71,6 +71,17 @@ defmodule Ztripwire.Log do
       :ok -> :ok
       {:error, _} -> :ok
     end
+  end
+
+  defp ensure_dir(dir) do
+    dirs = :persistent_term.get({__MODULE__, :dirs}, MapSet.new())
+
+    unless MapSet.member?(dirs, dir) do
+      _ = File.mkdir_p(dir)
+      :persistent_term.put({__MODULE__, :dirs}, MapSet.put(dirs, dir))
+    end
+
+    :ok
   end
 
   defp print_pretty(level, event) do

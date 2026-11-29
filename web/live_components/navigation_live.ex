@@ -268,9 +268,10 @@ defmodule ZtripwireWeb.LiveComponents.NavigationLive do
   defp format_players(_), do: "Up"
 
   defp format_time(%DateTime{} = now) do
-    now |> DateTime.shift_zone!("Etc/UTC") |> Calendar.strftime("%H:%M")
-  rescue
-    _ -> "00:00"
+    case DateTime.shift_zone(now, "Etc/UTC") do
+      {:ok, shifted} -> Calendar.strftime(shifted, "%H:%M")
+      _ -> "00:00"
+    end
   end
 
   defp format_time(_), do: "00:00"

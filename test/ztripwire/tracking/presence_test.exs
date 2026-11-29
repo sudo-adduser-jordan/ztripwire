@@ -9,16 +9,28 @@ defmodule Ztripwire.Tracking.PresenceTest do
     :ok
   end
 
-  test "counts viewers per character and removes them explicitly" do
+  test "counts each viewer once per character and removes them explicitly" do
+    other =
+      spawn(fn ->
+        receive do
+          :stop -> :ok
+        end
+      end)
+
     Presence.add_viewer(101, self())
     Presence.add_viewer(101, self())
+    assert Presence.viewers(101) == 1
+
+    Presence.add_viewer(101, other)
     assert Presence.viewers(101) == 2
 
-    Presence.remove_viewer(101, self())
+    Presence.remove_viewer(101, other)
     assert Presence.viewers(101) == 1
 
     Presence.remove_viewer(101, self())
     assert Presence.viewers(101) == 0
+
+    send(other, :stop)
   end
 
   test "tracks one active mask/map per viewer and clears it on removal" do

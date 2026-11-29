@@ -628,12 +628,12 @@ defmodule Ztripwire.Mapping do
 
     case connection do
       %MapConnection{} = conn ->
-        {:ok, conn} =
-          conn
-          |> MapConnection.changeset(merge_attrs(attrs, %{mask_id: conn.mask_id}))
-          |> Repo.update()
-
-        {:ok, conn, false}
+        case conn
+             |> MapConnection.changeset(merge_attrs(attrs, %{mask_id: conn.mask_id}))
+             |> Repo.update() do
+          {:ok, updated} -> {:ok, updated, false}
+          {:error, changeset} -> {:error, changeset}
+        end
 
       nil ->
         changeset =
@@ -991,13 +991,22 @@ defmodule Ztripwire.Mapping do
   end
 
   def delete_map_full(%Map{} = map) do
-    last? = length(list_maps_for_mask(map.mask_id)) <= 1
+    result =
+      Repo.transaction(fn ->
+        if length(list_maps_for_mask(map.mask_id)) <= 1 do
+          delete_mask_chain(map.mask_id)
+        end
 
-    if last? do
-      delete_mask_chain(map.mask_id)
+        case Repo.delete(map) do
+          {:ok, deleted} -> deleted
+          {:error, changeset} -> Repo.rollback(changeset)
+        end
+      end)
+
+    case result do
+      {:ok, deleted} -> {:ok, deleted}
+      {:error, reason} -> {:error, reason}
     end
-
-    Repo.delete(map)
   end
 
   def delete_mask_chain(mask_id) do
@@ -1051,21 +1060,29 @@ defmodule Ztripwire.Mapping do
 
   def sync_map_after_signature_change(%MapSystem{} = system, deleted_signatures)
       when is_list(deleted_signatures) do
-    dropped = drop_connections_for_signatures(system, deleted_signatures)
+    result =
+      Repo.transaction(fn ->
+        dropped = drop_connections_for_signatures(system, deleted_signatures)
+        linked = auto_link_wormholes(system, dropped_pair_keys(dropped))
 
-    linked = auto_link_wormholes(system, dropped_pair_keys(dropped))
+        _ = ensure_unknown_nodes(system)
+        delete_unlinked_unknowns(system.mask_id)
 
-    _ = ensure_unknown_nodes(system)
-    delete_unlinked_unknowns(system.mask_id)
+        candidates =
+          (dropped
+           |> Enum.flat_map(fn {conn, _, _} -> [conn.from_system_id, conn.to_system_id] end)) ++
+            (linked |> Enum.flat_map(fn conn -> [conn.from_system_id, conn.to_system_id] end))
 
-    candidates =
-      (dropped |> Enum.flat_map(fn {conn, _, _} -> [conn.from_system_id, conn.to_system_id] end)) ++
-        (linked |> Enum.flat_map(fn conn -> [conn.from_system_id, conn.to_system_id] end))
+        orphans = hide_orphan_systems(system.mask_id, Enum.uniq(candidates))
+        hidden = orphans + hide_detached_systems(system.mask_id)
 
-    orphans = hide_orphan_systems(system.mask_id, Enum.uniq(candidates))
-    hidden = orphans + hide_detached_systems(system.mask_id)
+        {length(dropped), length(linked), hidden}
+      end)
 
-    {length(dropped), length(linked), hidden}
+    case result do
+      {:ok, counts} -> counts
+      {:error, reason} -> transaction_failed("map_sync_failed", reason, {0, 0, 0})
+    end
   end
 
   def drop_connections_for_signatures(%MapSystem{} = system, deleted_signatures) do
@@ -1090,6 +1107,9 @@ defmodule Ztripwire.Mapping do
       |> list_wormhole_signatures()
       |> Enum.reject(&(&1.map_system_id == system.id))
 
+    connections = list_connections(system.mask_id)
+    by_pair = Elixir.Map.new(connections, &{system_pair(&1.from_system_id, &1.to_system_id), &1})
+
     system.id
     |> list_signatures()
     |> Enum.filter(&(&1.site_type == "wormhole"))
@@ -1102,45 +1122,53 @@ defmodule Ztripwire.Mapping do
       )
     end)
     |> Enum.filter(fn target ->
-      case connection_between(system.mask_id, system.id, target.map_system_id) do
+      case Elixir.Map.get(by_pair, system_pair(system.id, target.map_system_id)) do
         nil -> true
         conn -> conn.hole_type in [nil, ""]
       end
     end)
-    |> Enum.map(fn target ->
-      code = SigParser.wormhole_code(target.type_name)
-
-      cond do
-        connection_between(system.mask_id, system.id, target.map_system_id) != nil ->
-          {:ok, conn, _created?} =
-            upsert_connection(system.mask_id, system.id, target.map_system_id, %{hole_type: code})
-
-          conn
-
-        placeholder = placeholder_connection(system, code) ->
-          {:ok, conn} = repoint_placeholder(placeholder, system, target)
-          conn
-
-        true ->
-          {:ok, conn, _created?} =
-            upsert_connection(system.mask_id, system.id, target.map_system_id, %{hole_type: code})
-
-          conn
-      end
-    end)
+    |> Enum.flat_map(fn target -> link_wormhole(system, target, by_pair, connections) end)
   end
 
-  defp placeholder_connection(%MapSystem{} = system, code) when is_binary(code) do
-    system.mask_id
-    |> list_connections()
-    |> Enum.find(fn conn ->
+  defp link_wormhole(system, target, by_pair, connections) do
+    code = SigParser.wormhole_code(target.type_name)
+
+    cond do
+      Elixir.Map.has_key?(by_pair, system_pair(system.id, target.map_system_id)) ->
+        connect_wormhole(system, target, code)
+
+      placeholder = placeholder_connection(system, code, connections) ->
+        case repoint_placeholder(placeholder, system, target) do
+          {:ok, conn} -> [conn]
+          {:error, _} -> []
+        end
+
+      true ->
+        connect_wormhole(system, target, code)
+    end
+  end
+
+  defp system_pair(system_a_id, system_b_id) when system_a_id <= system_b_id,
+    do: {system_a_id, system_b_id}
+
+  defp system_pair(system_a_id, system_b_id), do: {system_b_id, system_a_id}
+
+  defp connect_wormhole(system, target, code) do
+    case upsert_connection(system.mask_id, system.id, target.map_system_id, %{hole_type: code}) do
+      {:ok, conn, _created?} -> [conn]
+      {:error, _} -> []
+    end
+  end
+
+  defp placeholder_connection(%MapSystem{} = system, code, connections) when is_binary(code) do
+    Enum.find(connections, fn conn ->
       conn.hole_type == code and
         (conn.from_system_id == system.id or conn.to_system_id == system.id) and
         placeholder_endpoint?(conn, system.id)
     end)
   end
 
-  defp placeholder_connection(_system, _code), do: nil
+  defp placeholder_connection(_system, _code, _connections), do: nil
 
   defp placeholder_endpoint?(conn, system_id) do
     peer_id =
@@ -1200,12 +1228,16 @@ defmodule Ztripwire.Mapping do
 
   defp connected_system_ids(mask_id) do
     from_ids =
-      Repo.all(from(c in MapConnection, where: c.mask_id == ^mask_id, select: c.from_system_id))
+      from(c in MapConnection, where: c.mask_id == ^mask_id, select: c.from_system_id)
 
     to_ids =
-      Repo.all(from(c in MapConnection, where: c.mask_id == ^mask_id, select: c.to_system_id))
+      from(c in MapConnection, where: c.mask_id == ^mask_id, select: c.to_system_id)
 
-    Elixir.MapSet.new(from_ids ++ to_ids) |> Elixir.MapSet.to_list()
+    from_ids
+    |> union_all(^to_ids)
+    |> Repo.all()
+    |> Elixir.MapSet.new()
+    |> Elixir.MapSet.to_list()
   end
 
   def hide_detached_systems(mask_id) do
@@ -1382,62 +1414,74 @@ defmodule Ztripwire.Mapping do
       when is_list(entries) do
     now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
 
-    {added, updated, counts} =
-      Enum.reduce(entries, {0, 0, %{}}, fn entry, {added, updated, counts} ->
-        existing = Repo.get_by(Signature, map_system_id: system.id, sig_id: entry.sig_id)
+    result =
+      Repo.transaction(fn ->
+        {added, updated, counts} =
+          Enum.reduce(entries, {0, 0, %{}}, fn entry, acc ->
+            upsert_signature(system, entry, character_id, now, acc)
+          end)
 
-        case existing do
-          nil ->
-            attrs =
-              entry
-              |> SigParser.scan_insert_attrs(now)
-              |> Elixir.Map.merge(%{
-                map_system_id: system.id,
-                created_by_id: character_id,
-                updated_by_id: character_id
-              })
+        Accounts.bump_stats(character_id, Elixir.Map.to_list(counts))
+        {added, updated}
+      end)
 
-            case %Signature{} |> Signature.changeset(attrs) |> Repo.insert() do
-              {:ok, signature} ->
-                {added + 1, updated,
+    case result do
+      {:ok, counts} -> counts
+      {:error, reason} -> transaction_failed("signature_paste_failed", reason)
+    end
+  end
+
+  defp upsert_signature(system, entry, character_id, now, {added, updated, counts}) do
+    existing = Repo.get_by(Signature, map_system_id: system.id, sig_id: entry.sig_id)
+
+    case existing do
+      nil ->
+        attrs =
+          entry
+          |> SigParser.scan_insert_attrs(now)
+          |> Elixir.Map.merge(%{
+            map_system_id: system.id,
+            created_by_id: character_id,
+            updated_by_id: character_id
+          })
+
+        case %Signature{} |> Signature.changeset(attrs) |> Repo.insert() do
+          {:ok, signature} ->
+            {added + 1, updated,
+             bump_counts(
+               counts,
+               :signatures_added,
+               :wormholes_added,
+               signature.site_type == "wormhole"
+             )}
+
+          {:error, _} ->
+            {added, updated, counts}
+        end
+
+      %Signature{} = signature ->
+        case SigParser.scan_update_attrs(signature, entry, now) do
+          :skip ->
+            {added, updated, counts}
+
+          attrs ->
+            attrs = Elixir.Map.put(attrs, :updated_by_id, character_id)
+
+            case signature |> Signature.changeset(attrs) |> Repo.update() do
+              {:ok, updated_signature} ->
+                {added, updated + 1,
                  bump_counts(
                    counts,
-                   :signatures_added,
-                   :wormholes_added,
-                   signature.site_type == "wormhole"
+                   :signatures_updated,
+                   :wormholes_updated,
+                   updated_signature.site_type == "wormhole"
                  )}
 
               {:error, _} ->
                 {added, updated, counts}
             end
-
-          %Signature{} = signature ->
-            case SigParser.scan_update_attrs(signature, entry, now) do
-              :skip ->
-                {added, updated, counts}
-
-              attrs ->
-                attrs = Elixir.Map.put(attrs, :updated_by_id, character_id)
-
-                case signature |> Signature.changeset(attrs) |> Repo.update() do
-                  {:ok, updated_signature} ->
-                    {added, updated + 1,
-                     bump_counts(
-                       counts,
-                       :signatures_updated,
-                       :wormholes_updated,
-                       updated_signature.site_type == "wormhole"
-                     )}
-
-                  {:error, _} ->
-                    {added, updated, counts}
-                end
-            end
         end
-      end)
-
-    Accounts.bump_stats(character_id, Elixir.Map.to_list(counts))
-    {added, updated}
+    end
   end
 
   def create_signature(%MapSystem{} = system, attrs, %Character{id: character_id}) do
@@ -1501,11 +1545,22 @@ defmodule Ztripwire.Mapping do
   end
 
   def delete_signature(%Signature{} = signature, character \\ nil) do
-    signature
-    |> paired_signatures()
-    |> Enum.each(&delete_signature_row(&1, character))
+    result =
+      Repo.transaction(fn ->
+        signature
+        |> paired_signatures()
+        |> Enum.each(&delete_signature_row(&1, character))
 
-    delete_signature_row(signature, character)
+        case delete_signature_row(signature, character) do
+          {:ok, deleted} -> deleted
+          {:error, changeset} -> Repo.rollback(changeset)
+        end
+      end)
+
+    case result do
+      {:ok, deleted} -> {:ok, deleted}
+      {:error, reason} -> {:error, reason}
+    end
   end
 
   defp delete_signature_row(signature, character) do
@@ -2019,6 +2074,11 @@ defmodule Ztripwire.Mapping do
     |> Enum.map(& &1.last_login_at)
     |> Enum.reject(&is_nil/1)
     |> Enum.max(DateTime, fn -> nil end)
+  end
+
+  defp transaction_failed(event, reason, fallback \\ {0, 0}) do
+    Ztripwire.Log.warning(%{event: event, reason: inspect(reason)})
+    fallback
   end
 
   defp merge_attrs(attrs, extra), do: Elixir.Map.merge(attrs, extra)

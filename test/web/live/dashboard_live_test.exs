@@ -3280,6 +3280,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     render_patch(view, "/J150321")
 
     view |> element("#note-sticky-#{second.id}") |> render_click()
+    render(view)
     assert Mapping.get_comment!(second.id).sticky
 
     view |> element("#note-edit-#{first.id}") |> render_click()
@@ -5483,9 +5484,9 @@ defmodule ZtripwireWeb.DashboardLiveTest do
         "current_user" => %{"id" => character.eve_id, "name" => character.name},
         "character_ids" => [character.eve_id, other.eve_id]
       })
-      |> get("/auth/switch/#{other.eve_id}")
+      |> switch_session(other.eve_id)
 
-    assert redirected_to(conn) == "/dashboard"
+    assert conn.status == 204
     assert %{"id" => id, "name" => _} = get_session(conn, "current_user")
     assert id == other.eve_id
     assert other.eve_id in get_session(conn, "character_ids")
@@ -5496,9 +5497,21 @@ defmodule ZtripwireWeb.DashboardLiveTest do
         "current_user" => %{"id" => character.eve_id, "name" => character.name},
         "character_ids" => [character.eve_id]
       })
-      |> get("/auth/switch/999999")
+      |> switch_session(999_999)
 
-    assert redirected_to(denied) == "/dashboard"
+    assert denied.status == 404
     assert get_session(denied, "current_user")["id"] == character.eve_id
+  end
+
+  defp switch_session(conn, eve_id) do
+    conn =
+      conn
+      |> put_private(:plug_skip_csrf_protection, false)
+      |> get("/")
+
+    Plug.CSRFProtection.load_state(conn.secret_key_base, get_session(conn, "_csrf_token"))
+    token = Plug.CSRFProtection.get_csrf_token()
+
+    post(conn, "/auth/session/#{eve_id}", %{"_csrf_token" => token})
   end
 end

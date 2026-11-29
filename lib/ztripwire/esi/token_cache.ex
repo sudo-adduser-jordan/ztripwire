@@ -8,9 +8,11 @@ defmodule Ztripwire.ESI.TokenCache do
   end
 
   def get(eve_id) do
-    case :ets.lookup(__MODULE__, eve_id) do
-      [{^eve_id, value}] -> value
-      [] -> nil
+    if table?() do
+      case :ets.lookup(__MODULE__, eve_id) do
+        [{^eve_id, value}] -> value
+        [] -> nil
+      end
     end
   end
 
@@ -59,4 +61,6 @@ defmodule Ztripwire.ESI.TokenCache do
   end
 
   defp schedule_sweep, do: Process.send_after(self(), :sweep, @ttl_sweep)
+
+  defp table?, do: :ets.whereis(__MODULE__) != :undefined
 end
