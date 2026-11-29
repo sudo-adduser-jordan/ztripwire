@@ -91,7 +91,6 @@ if config_env() == :prod do
     busy_timeout: 5000
 
   host = System.get_env("PHX_HOST") || "example.com"
-  port = String.to_integer(System.get_env("PORT", "4000"))
 
   config :ztripwire, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 

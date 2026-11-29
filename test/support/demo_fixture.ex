@@ -79,15 +79,21 @@ defmodule Ztripwire.TestFixtures do
     end)
 
     Enum.each(comments, fn comment ->
-      attrs = %{
-        map_system_id: Map.fetch!(ids, comment.map_system_id),
-        mask_id: mask.id,
-        body: comment.body
-      }
+      system_id = Map.fetch!(ids, comment.map_system_id)
 
-      %Comment{}
-      |> Comment.changeset(attrs)
-      |> Repo.insert!()
+      existing = system_id |> Mapping.list_comments() |> Enum.map(& &1.body)
+
+      unless comment.body in existing do
+        attrs = %{
+          map_system_id: system_id,
+          mask_id: mask.id,
+          body: comment.body
+        }
+
+        %Comment{}
+        |> Comment.changeset(attrs)
+        |> Repo.insert!()
+      end
     end)
 
     {:ok, map}
