@@ -104,4 +104,47 @@ defmodule ZtripwireWeb.ApiControllerTest do
     assert List.last(responses).status == 429
     assert get_resp_header(List.last(responses), "retry-after") != []
   end
+
+  test "records the mask id on the request wide event", %{conn: conn, mask: mask} do
+    conn =
+      conn
+      |> put_req_header("x-api-token", "secret-token")
+      |> get("/api/signatures?mask_id=#{mask.id}")
+
+    assert json_response(conn, 200)
+    assert %{api: %{outcome: "ok", mask_id: mask_id}} = conn.private[:wide_event]
+    assert mask_id == mask.id
+  end
+
+  test "records the rejection on the request wide event", %{conn: conn} do
+    conn =
+      conn
+      |> put_req_header("x-api-token", "secret-token")
+      |> get("/api/signatures?mask_id=999999")
+
+    assert json_response(conn, 404)
+    assert %{api: %{outcome: "unknown_mask", mask_id: 999_999}} = conn.private[:wide_event]
+
+    conn =
+      build_conn()
+      |> put_req_header("x-api-token", "wrong")
+      |> get("/api/signatures?mask_id=999999")
+
+    assert json_response(conn, 401)
+    assert %{api: %{outcome: "unauthorized", token_present: true}} = conn.private[:wide_event]
+  end
+
+  test "records the rate limit that rejected a request", %{conn: conn, mask: mask} do
+    conn = put_req_header(conn, "x-api-token", "secret-token")
+
+    rejected =
+      1..61
+      |> Enum.map(fn _ -> get(conn, "/api/signatures?mask_id=#{mask.id}") end)
+      |> List.last()
+
+    assert rejected.status == 429
+
+    assert %{rate_limit: %{rejected: true, bucket: :api, limit: 60}} =
+             rejected.private[:wide_event]
+  end
 end

@@ -2077,7 +2077,7 @@ defmodule Ztripwire.Mapping do
   end
 
   defp transaction_failed(event, reason, fallback \\ {0, 0}) do
-    Ztripwire.Log.warning(%{event: event, reason: inspect(reason)})
+    Ztripwire.Log.error(%{event: event, error: Ztripwire.Log.error_from(reason)})
     fallback
   end
 

@@ -5,15 +5,20 @@ defmodule ZtripwireWeb.Plugs.WideEvent do
 
   def call(conn, _opts) do
     start = System.monotonic_time(:millisecond)
+    request_id = request_id(conn)
 
     event =
       Ztripwire.Log.new(%{
-        request_id: request_id(conn),
+        request_id: request_id,
         method: conn.method,
         path: conn.request_path,
         remote_ip: remote_ip(conn),
-        user_agent: user_agent(conn)
+        user_agent: user_agent(conn),
+        ip_source: conn.private[:ip_source] || "socket",
+        user: user(nil)
       })
+
+    Logger.metadata(request_id: request_id)
 
     conn
     |> put_private(:wide_event, event)
@@ -21,26 +26,66 @@ defmodule ZtripwireWeb.Plugs.WideEvent do
     |> register_before_send(&finish/1)
   end
 
+  def put(conn, key, value) when is_atom(key), do: put(conn, %{key => value})
+
+  def put(conn, fields) when is_list(fields), do: put(conn, Map.new(fields))
+
+  def put(conn, fields) when is_map(fields) do
+    case conn.private[:wide_event] do
+      %{} = event -> put_private(conn, :wide_event, Ztripwire.Log.merge(event, fields))
+      _ -> conn
+    end
+  end
+
   defp finish(conn) do
     start = conn.private[:wide_event_start] || System.monotonic_time(:millisecond)
     duration = System.monotonic_time(:millisecond) - start
+    status = conn.status || 0
     base = conn.private[:wide_event] || Ztripwire.Log.new()
 
     event =
-      Ztripwire.Log.merge(base, %{
-        status: conn.status || 0,
+      base
+      |> Ztripwire.Log.merge(route(conn))
+      |> Ztripwire.Log.merge(%{
+        user: user(conn.assigns[:current_user]),
+        status: status,
         duration_ms: duration,
-        outcome: outcome(conn.status)
+        outcome: outcome(status)
       })
 
-    level = if (conn.status || 0) >= 500, do: :error, else: :info
+    level = if status >= 500, do: :error, else: :info
     Ztripwire.Log.emit(level, event)
-    conn
+    put_private(conn, :wide_event, event)
   end
+
+  defp route(conn) do
+    case conn.private[:phoenix_route] do
+      {module, _opts, _pipeline} ->
+        %{route: inspect(module), action: action(conn.private[:phoenix_action])}
+
+      _unrouted ->
+        live_route(conn)
+    end
+  end
+
+  defp live_route(conn) do
+    case conn.private[:phoenix_live_view] do
+      {view, _opts, _live_session} -> %{route: inspect(view), action: "live"}
+      _none -> %{route: nil, action: nil}
+    end
+  end
+
+  defp action(nil), do: nil
+  defp action(value) when is_atom(value), do: Atom.to_string(value)
+  defp action(value) when is_binary(value), do: value
+  defp action(_value), do: nil
+
+  defp user(%{id: id, name: name}), do: %{id: id, name: name}
+  defp user(_user), do: nil
 
   defp outcome(status) when is_integer(status) and status >= 500, do: "error"
   defp outcome(status) when is_integer(status) and status >= 400, do: "client_error"
-  defp outcome(_), do: "success"
+  defp outcome(_status), do: "success"
 
   defp request_id(conn) do
     case get_resp_header(conn, "x-request-id") do

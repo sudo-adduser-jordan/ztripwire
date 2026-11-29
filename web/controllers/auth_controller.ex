@@ -2,6 +2,7 @@ defmodule ZtripwireWeb.AuthController do
   use ZtripwireWeb, :controller
 
   alias Ztripwire.SSO
+  alias ZtripwireWeb.Plugs.WideEvent
   alias ZtripwireWeb.SessionUser
 
   @detail_limit 120
@@ -14,6 +15,7 @@ defmodule ZtripwireWeb.AuthController do
   defp require_sso(conn, _opts) do
     if SSO.demo?() do
       conn
+      |> WideEvent.put(sso: %{outcome: "disabled"})
       |> put_flash(:info, "EVE SSO is not configured, demo mode is active")
       |> redirect(to: ~p"/")
       |> halt()
@@ -37,16 +39,15 @@ defmodule ZtripwireWeb.AuthController do
          Plug.Crypto.secure_compare(provided, expected) do
       conn
     else
-      Ztripwire.Log.emit(:warning, %{
-        event: "sso_login_failed",
-        provider: "evesso",
-        reason: "invalid_state",
-        has_code: is_binary(conn.params["code"]),
-        params: conn.params |> Map.keys() |> Enum.sort(),
-        state_cookie: Map.has_key?(conn.req_cookies, "ueberauth.state_param")
-      })
-
       conn
+      |> WideEvent.put(
+        sso: %{
+          outcome: "invalid_state",
+          has_code: is_binary(conn.params["code"]),
+          param_keys: conn.params |> Map.keys() |> Enum.sort(),
+          state_cookie: Map.has_key?(conn.req_cookies, "ueberauth.state_param")
+        }
+      )
       |> put_flash(:error, "EVE SSO login failed: login session expired, sign in again")
       |> redirect(to: "/")
       |> halt()
@@ -70,12 +71,15 @@ defmodule ZtripwireWeb.AuthController do
         login(conn, auth)
 
       {:error, reason} ->
-        Ztripwire.Log.emit(:warning, %{
+        Ztripwire.Log.error(%{
           event: "sso_token_invalid",
-          reason: inspect(reason)
+          eve_id: auth.uid,
+          error: Ztripwire.Log.error_from(reason),
+          request_id: request_id()
         })
 
         conn
+        |> WideEvent.put(sso: %{outcome: "token_invalid"})
         |> put_flash(:error, "EVE SSO login failed: token verification failed")
         |> redirect(to: "/")
     end
@@ -84,20 +88,21 @@ defmodule ZtripwireWeb.AuthController do
   def callback(%{assigns: %{ueberauth_failure: failure}} = conn, _params) do
     details = failure_message(failure)
 
-    Ztripwire.Log.emit(:warning, %{
-      event: "sso_login_failed",
-      provider: failure.provider,
-      strategy: failure.strategy,
-      message_keys: Enum.map(failure.errors, & &1.message_key),
-      messages: Enum.map(failure.errors, &log_message(&1.message)),
-      has_code: is_binary(conn.params["code"]),
-      params: conn.params |> Map.keys() |> Enum.sort(),
-      state_cookie: Map.has_key?(conn.req_cookies, "ueberauth.state_param"),
-      sso_error: conn.params["error"],
-      sso_error_description: conn.params["error_description"]
-    })
-
     conn
+    |> WideEvent.put(
+      sso: %{
+        outcome: "failure",
+        provider: failure.provider,
+        strategy: failure.strategy,
+        message_keys: Enum.map(failure.errors, & &1.message_key),
+        messages: Enum.map(failure.errors, &log_message(&1.message)),
+        has_code: is_binary(conn.params["code"]),
+        param_keys: conn.params |> Map.keys() |> Enum.sort(),
+        state_cookie: Map.has_key?(conn.req_cookies, "ueberauth.state_param"),
+        sso_error: conn.params["error"],
+        sso_error_description: conn.params["error_description"]
+      }
+    )
     |> put_flash(:error, "EVE SSO login failed: #{details}")
     |> redirect(to: "/")
   end
@@ -107,61 +112,78 @@ defmodule ZtripwireWeb.AuthController do
 
     case Ztripwire.Accounts.upsert_character_from_ueberauth(auth) do
       {:ok, character} ->
-        character = handle_owner_change(previous, character)
+        {character, owner_changed?} = handle_owner_change(previous, character)
 
         Task.Supervisor.start_child(Ztripwire.TaskSupervisor, fn ->
           Ztripwire.SyncServer.sync_character(character)
         end)
 
-        if Map.get(character, :tracked, true) do
-          case Ztripwire.Tracking.ensure_poller(character) do
-            {:ok, _} ->
-              :ok
-
-            {:error, reason} ->
-              Ztripwire.Log.warning(%{
-                event: "poller_start_failed",
-                eve_id: character.eve_id,
-                reason: inspect(reason)
-              })
-          end
-        end
-
-        character = sync_admin(character)
+        poller = start_poller(character)
+        {character, admin} = sync_admin(character)
         Ztripwire.Accounts.bump_stats(character.id, login_count: 1)
 
         conn
+        |> WideEvent.put(
+          sso: %{
+            outcome: "success",
+            eve_id: character.eve_id,
+            name: character.name,
+            corporation_id: character.corporation_id,
+            new_character: is_nil(previous),
+            owner_changed: owner_changed?,
+            admin: admin,
+            poller: poller,
+            session_renewed: true
+          }
+        )
         |> configure_session(renew: true)
         |> SessionUser.put(character)
         |> redirect(to: "/Jita")
 
       {:error, changeset} ->
-        Ztripwire.Log.warning(%{
+        Ztripwire.Log.error(%{
           event: "sso_character_store_failed",
           eve_id: auth.uid,
-          reason: inspect(changeset.errors)
+          error: Ztripwire.Log.error_from(changeset),
+          request_id: request_id()
         })
 
         conn
+        |> WideEvent.put(sso: %{outcome: "store_failed", eve_id: auth.uid})
         |> put_flash(:error, "EVE SSO login failed: could not store the character")
         |> redirect(to: "/")
     end
   end
 
-  defp handle_owner_change(previous, character) do
-    if Ztripwire.Accounts.owner_changed?(previous, character) do
-      Ztripwire.Log.emit(:warning, %{
-        event: "sso_owner_changed",
-        eve_id: character.eve_id,
-        name: character.name
-      })
+  defp start_poller(character) do
+    if Map.get(character, :tracked, true) do
+      case Ztripwire.Tracking.ensure_poller(character) do
+        {:ok, _pid} ->
+          :started
 
-      case Ztripwire.Accounts.update_character(character, %{is_admin: false}) do
-        {:ok, updated} -> updated
-        _ -> character
+        {:error, reason} ->
+          Ztripwire.Log.error(%{
+            event: "poller_start_failed",
+            eve_id: character.eve_id,
+            error: Ztripwire.Log.error_from(reason),
+            request_id: request_id()
+          })
+
+          :failed
       end
     else
-      character
+      :untracked
+    end
+  end
+
+  defp handle_owner_change(previous, character) do
+    if Ztripwire.Accounts.owner_changed?(previous, character) do
+      case Ztripwire.Accounts.update_character(character, %{is_admin: false}) do
+        {:ok, updated} -> {updated, true}
+        _ -> {character, true}
+      end
+    else
+      {character, false}
     end
   end
 
@@ -169,34 +191,25 @@ defmodule ZtripwireWeb.AuthController do
     cond do
       Ztripwire.Accounts.admin_allowlisted?(character) ->
         case Ztripwire.Accounts.ensure_admin(character) do
-          {:ok, updated} -> updated
-          _ -> character
+          {:ok, updated} -> {updated, :granted}
+          _ -> {character, :none}
         end
 
       character.is_admin and Ztripwire.Accounts.admin_allowlist_configured?() ->
         case Ztripwire.Accounts.update_character(character, %{is_admin: false}) do
-          {:ok, updated} ->
-            Ztripwire.Log.emit(:warning, %{
-              event: "admin_revoked",
-              eve_id: character.eve_id,
-              name: character.name
-            })
-
-            updated
-
-          {:error, _} ->
-            character
+          {:ok, updated} -> {updated, :revoked}
+          {:error, _reason} -> {character, :none}
         end
 
       Ztripwire.Accounts.account_admin?(character) and
           not Ztripwire.Accounts.admin_allowlist_configured?() ->
         case Ztripwire.Accounts.ensure_admin(character) do
-          {:ok, updated} -> updated
-          _ -> character
+          {:ok, updated} -> {updated, :granted}
+          _ -> {character, :none}
         end
 
       true ->
-        character
+        {character, :none}
     end
   end
 
@@ -211,6 +224,7 @@ defmodule ZtripwireWeb.AuthController do
     with {mask_id, ""} <- Integer.parse(to_string(id)),
          %{} = mask <- find_session_mask(conn, mask_id) do
       conn
+      |> WideEvent.put(mask_id: mask.id)
       |> SessionUser.put_mask(mask.id)
       |> send_resp(:no_content, "")
     else
@@ -274,4 +288,6 @@ defmodule ZtripwireWeb.AuthController do
       message
     end
   end
+
+  defp request_id, do: Logger.metadata()[:request_id]
 end

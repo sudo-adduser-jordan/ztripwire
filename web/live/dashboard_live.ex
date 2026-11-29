@@ -1011,10 +1011,11 @@ defmodule ZtripwireWeb.DashboardLive do
         put_data(socket, data)
 
       {{:error, changeset}, _data} ->
-        Ztripwire.Log.emit(:warning, %{
+        Ztripwire.Log.error(%{
           event: "user_layout_update_failed",
           action: "reset",
-          errors: changeset_errors(changeset)
+          character_id: socket.assigns.character.id,
+          error: Ztripwire.Log.error_from(changeset)
         })
 
         socket
@@ -2595,11 +2596,12 @@ defmodule ZtripwireWeb.DashboardLive do
         put_data(socket, data)
 
       {{:error, changeset}, _data} ->
-        Ztripwire.Log.emit(:warning, %{
+        Ztripwire.Log.error(%{
           event: "user_layout_update_failed",
           action: "save",
+          character_id: socket.assigns.character.id,
           active_layout: inspect(active_id),
-          errors: changeset_errors(changeset)
+          error: Ztripwire.Log.error_from(changeset)
         })
 
         socket
@@ -2612,11 +2614,12 @@ defmodule ZtripwireWeb.DashboardLive do
         put_data(socket, data) |> assign(key, value)
 
       {{:error, changeset}, _data} ->
-        Ztripwire.Log.emit(:warning, %{
+        Ztripwire.Log.error(%{
           event: "user_settings_update_failed",
+          character_id: socket.assigns.character.id,
           key: key,
           value: inspect(value),
-          errors: changeset_errors(changeset)
+          error: Ztripwire.Log.error_from(changeset)
         })
 
         socket
@@ -2629,11 +2632,12 @@ defmodule ZtripwireWeb.DashboardLive do
         put_data(socket, data) |> assign(attrs)
 
       {{:error, changeset}, _data} ->
-        Ztripwire.Log.emit(:warning, %{
+        Ztripwire.Log.error(%{
           event: "user_settings_update_failed",
+          character_id: socket.assigns.character.id,
           key: attrs |> Map.keys() |> Enum.join(","),
           value: inspect(attrs),
-          errors: changeset_errors(changeset)
+          error: Ztripwire.Log.error_from(changeset)
         })
 
         socket

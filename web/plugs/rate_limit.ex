@@ -1,6 +1,8 @@
 defmodule ZtripwireWeb.Plugs.RateLimit do
   import Plug.Conn
 
+  alias ZtripwireWeb.Plugs.WideEvent
+
   @default_limit 60
   @default_window 60_000
 
@@ -12,9 +14,31 @@ defmodule ZtripwireWeb.Plugs.RateLimit do
     window = Keyword.get(opts, :window_ms, @default_window)
 
     case Ztripwire.RateLimit.hit(bucket, client_key(conn), limit, window) do
-      {:ok, _remaining} -> conn
-      {:error, retry_after_ms} -> reject(conn, retry_after_ms, Keyword.get(opts, :mode, :api))
+      {:ok, remaining} ->
+        WideEvent.put(conn, rate_limit: fields(bucket, limit, window, remaining))
+
+      {:error, retry_after_ms} ->
+        conn
+        |> WideEvent.put(
+          rate_limit:
+            fields(bucket, limit, window, 0)
+            |> Map.merge(%{
+              rejected: true,
+              retry_after_ms: retry_after_ms
+            })
+        )
+        |> reject(retry_after_ms, Keyword.get(opts, :mode, :api))
     end
+  end
+
+  defp fields(bucket, limit, window, remaining) do
+    %{
+      bucket: bucket,
+      limit: limit,
+      window_ms: window,
+      remaining: remaining,
+      rejected: false
+    }
   end
 
   defp reject(conn, retry_after_ms, :api) do

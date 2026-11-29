@@ -20,11 +20,13 @@ defmodule Ztripwire.ESI.Client do
 
   def request(method, path, opts \\ []) do
     subject = Keyword.get(opts, :subject, :public)
+    source = Keyword.get(opts, :source, :interactive)
     key = {method, path, subject}
     now = now_ms()
 
     case cached(key, now, opts) do
-      {:fresh, body} ->
+      {:fresh, body, ttl_ms} ->
+        log_cache_hit(method, path, subject, source, ttl_ms)
         {:ok, body}
 
       {:stale, entry} ->
@@ -105,43 +107,48 @@ defmodule Ztripwire.ESI.Client do
 
   defp perform(method, path, key, entry, opts) do
     source = Keyword.get(opts, :source, :interactive)
+    subject = elem(key, 2)
 
     with :ok <- budget_allows?(path, source) do
       started = System.monotonic_time(:millisecond)
       response = send_request(method, path, entry, opts)
       duration = System.monotonic_time(:millisecond) - started
+      context = %{subject: subject, source: source, revalidated: false}
 
       case response do
         {:ok, %{status: 304} = resp} ->
           body = entry && entry.body
           refresh_entry(key, entry, resp)
-          log_request(method, path, resp, duration, true, true)
+          log_request(method, path, resp, duration, %{context | revalidated: true})
           {:ok, body}
 
         {:ok, %{status: status} = resp} when status in [200, 201, 204] ->
           body = if status == 204, do: %{}, else: resp.body
           record_budget(path, resp)
           store(key, body, resp)
-          log_request(method, path, resp, duration, false, true)
+          log_request(method, path, resp, duration, context)
           {:ok, body}
 
         {:ok, %{status: status} = resp} when status in [429, 420] ->
           record_budget(path, resp)
-          log_request(method, path, resp, duration, false, true)
+          log_request(method, path, resp, duration, context)
           {:error, {:rate_limited, retry_after(resp)}}
 
         {:ok, resp} ->
           record_budget(path, resp)
-          log_request(method, path, resp, duration, false, true)
+          log_request(method, path, resp, duration, context)
           {:error, {resp.status, resp.body}}
 
         {:error, exception} ->
-          Log.emit(:warning, %{
+          Log.error(%{
             event: "esi_request_failed",
-            method: method,
+            method: String.upcase(to_string(method)),
             path: path,
+            subject: subject,
+            source: source,
             duration_ms: duration,
-            error: Exception.message(exception)
+            request_id: request_id(),
+            error: Log.error_from(exception)
           })
 
           {:error, exception}
@@ -194,7 +201,7 @@ defmodule Ztripwire.ESI.Client do
       case :ets.lookup(@cache_table, key) do
         [{^key, entry}] ->
           if entry.expires_at > now and not Keyword.get(opts, :refresh, false) do
-            {:fresh, entry.body}
+            {:fresh, entry.body, entry.expires_at - now}
           else
             {:stale, entry}
           end
@@ -462,24 +469,43 @@ defmodule Ztripwire.ESI.Client do
 
   defp seconds_until(deadline, now), do: max(div(deadline - now + 999, 1000), 1)
 
-  defp log_request(method, path, resp, duration, cached, _decode) do
+  defp log_request(method, path, resp, duration, context) do
     fields = %{
       event: "esi_request",
       method: String.upcase(to_string(method)),
       path: path,
+      subject: context.subject,
+      source: context.source,
       status: resp.status,
       duration_ms: duration,
-      cached: cached,
+      revalidated: context.revalidated,
+      retry_after: integer_header(resp, "retry-after"),
       group: header(resp, "x-ratelimit-group"),
       remaining: integer_header(resp, "x-ratelimit-remaining"),
-      error_limit_remain: integer_header(resp, "x-esi-error-limit-remain")
+      error_limit_remain: integer_header(resp, "x-esi-error-limit-remain"),
+      request_id: request_id()
     }
 
-    level =
-      if resp.status in [401, 403, 420, 429] or resp.status >= 500, do: :warning, else: :info
-
-    Log.emit(level, fields)
+    Log.emit(level_for(resp.status), fields)
   end
+
+  defp log_cache_hit(method, path, subject, source, ttl_ms) do
+    Log.info(%{
+      event: "esi_cache_hit",
+      method: String.upcase(to_string(method)),
+      path: path,
+      subject: subject,
+      source: source,
+      ttl_ms: ttl_ms,
+      request_id: request_id()
+    })
+  end
+
+  defp level_for(status) when status in [401, 403, 420, 429], do: :error
+  defp level_for(status) when status >= 500, do: :error
+  defp level_for(_status), do: :info
+
+  defp request_id, do: Logger.metadata()[:request_id]
 
   defp header(resp, name) do
     case Req.Response.get_header(resp, name) do

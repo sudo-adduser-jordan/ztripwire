@@ -21,7 +21,24 @@ defmodule Ztripwire.RateLimit do
       {:ok, limit - count}
     end
   rescue
-    ArgumentError -> {:ok, limit}
+    ArgumentError ->
+      report_unavailable(bucket)
+      {:ok, limit}
+  end
+
+  defp report_unavailable(bucket) do
+    unless :persistent_term.get({__MODULE__, :unavailable}, false) do
+      :persistent_term.put({__MODULE__, :unavailable}, true)
+
+      Ztripwire.Log.error(%{
+        event: "rate_limit_unavailable",
+        bucket: bucket,
+        reason: "ets_table_missing",
+        fail_open: true
+      })
+    end
+
+    :ok
   end
 
   def reset do

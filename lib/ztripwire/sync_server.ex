@@ -3,8 +3,6 @@ defmodule Ztripwire.SyncServer do
 
   import Ecto.Query, only: [from: 2]
 
-  require Logger
-
   alias Ztripwire.{Accounts, ESI, Mapping, Masks, Repo}
   alias Ztripwire.Mapping.{MapSystem, SystemActivity, SystemStat}
 
@@ -22,7 +20,7 @@ defmodule Ztripwire.SyncServer do
     activity_interval = Keyword.get(opts, :activity_interval, @activity_interval)
 
     if Application.get_env(:ztripwire, __MODULE__, []) |> Keyword.get(:prune_on_start, true) do
-      prune_orphan_masks(" on startup")
+      log_pruned_masks(Masks.prune_orphan_masks(), "startup")
     end
 
     schedule(:corp_sync, corp_sync_interval)
@@ -45,11 +43,31 @@ defmodule Ztripwire.SyncServer do
   end
 
   defp run_corp_sync do
-    for character <- Accounts.list_characters() do
-      _ = sync_character(character, source: :poller)
-    end
+    started = System.monotonic_time(:millisecond)
+    characters = Accounts.list_characters()
 
-    prune_orphan_masks()
+    {synced, failures} =
+      Enum.reduce(characters, {0, []}, fn character, {synced, failures} ->
+        case sync_character(character, source: :poller) do
+          {:error, reason} ->
+            {synced, [failure(character, reason) | failures]}
+
+          _result ->
+            {synced + 1, failures}
+        end
+      end)
+
+    pruned = Masks.prune_orphan_masks()
+
+    Ztripwire.Log.info(%{
+      event: "corp_sync",
+      characters: length(characters),
+      synced: synced,
+      failed: length(failures),
+      failures: failures |> Enum.reverse() |> Enum.take(10),
+      pruned_masks: length(pruned),
+      duration_ms: System.monotonic_time(:millisecond) - started
+    })
   end
 
   def sync_character(%Ztripwire.Accounts.Character{} = character, opts \\ []) do
@@ -72,57 +90,70 @@ defmodule Ztripwire.SyncServer do
         |> Repo.update()
 
       {:error, reason} ->
-        Logger.debug("Corp sync skipped for #{character.name}: #{inspect(reason)}")
         {:error, reason}
     end
   end
 
-  defp prune_orphan_masks(context \\ "") do
-    case Masks.prune_orphan_masks() do
-      [] ->
-        :ok
-
-      masks ->
-        Logger.info(
-          "Pruned #{length(masks)} orphaned masks#{context}: #{Enum.map_join(masks, ", ", & &1.name)}"
-        )
-    end
-  end
-
   def sync_activity do
-    case Mapping.prune_expired_flares() do
-      {:ok, 0} -> :ok
-      {:ok, count} -> Logger.info("Pruned #{count} expired flares")
-    end
-
+    started = System.monotonic_time(:millisecond)
+    pruned_flares = prune_flares()
     now = DateTime.utc_now() |> DateTime.truncate(:second)
-
-    jumps =
-      case ESI.get_system_jumps() do
-        {:ok, rows} when is_list(rows) ->
-          rows
-
-        {:error, reason} ->
-          Logger.debug("System jumps sync skipped: #{inspect(reason)}")
-          []
-      end
-
-    kills =
-      case ESI.get_system_kills() do
-        {:ok, rows} when is_list(rows) ->
-          rows
-
-        {:error, reason} ->
-          Logger.debug("System kills sync skipped: #{inspect(reason)}")
-          []
-      end
+    {jumps, jumps_error} = fetch(&ESI.get_system_jumps/0)
+    {kills, kills_error} = fetch(&ESI.get_system_kills/0)
 
     apply_system_activity(jumps, :jumps, now)
     apply_system_activity(kills, :kills, now)
     record_activity_history(jumps, kills, now)
     _ = Mapping.prune_system_activity(DateTime.add(now, -8 * 86_400, :second))
 
+    errors = Enum.reject([jumps_error, kills_error], &is_nil/1)
+
+    fields = %{
+      event: "activity_sync",
+      jumps: length(jumps),
+      kills: length(kills),
+      pruned_flares: pruned_flares,
+      errors: errors,
+      duration_ms: System.monotonic_time(:millisecond) - started
+    }
+
+    Ztripwire.Log.emit(if(errors == [], do: :info, else: :error), fields)
+
     :ok
+  end
+
+  defp fetch(fun) do
+    case fun.() do
+      {:ok, rows} when is_list(rows) -> {rows, nil}
+      {:error, reason} -> {[], Ztripwire.Log.error_from(reason)}
+      other -> {[], Ztripwire.Log.error_from(other)}
+    end
+  end
+
+  defp prune_flares do
+    case Mapping.prune_expired_flares() do
+      {:ok, count} when is_integer(count) -> count
+      _result -> 0
+    end
+  end
+
+  defp failure(character, reason) do
+    %{
+      eve_id: character.eve_id,
+      name: character.name,
+      error: Ztripwire.Log.error_from(reason)
+    }
+  end
+
+  defp log_pruned_masks([], _context), do: :ok
+
+  defp log_pruned_masks(masks, context) do
+    Ztripwire.Log.info(%{
+      event: "masks_pruned",
+      context: context,
+      count: length(masks),
+      names: Enum.map(masks, & &1.name)
+    })
   end
 
   defp record_activity_history(jumps, kills, now) do

@@ -91,8 +91,11 @@ defmodule ZtripwireWeb.Router do
   scope "/", ZtripwireWeb do
     pipe_through :browser
     get "/", HomeController, :home
-    live "/dashboard", DashboardLive
-    live "/:system_name", DashboardLive
+
+    live_session :dashboard, on_mount: [{ZtripwireWeb.Live.Log, :default}] do
+      live "/dashboard", DashboardLive
+      live "/:system_name", DashboardLive
+    end
   end
 
   scope "/auth", ZtripwireWeb do

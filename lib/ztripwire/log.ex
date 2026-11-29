@@ -1,28 +1,30 @@
 defmodule Ztripwire.Log do
-  @levels [:debug, :info, :warning, :error]
+  @levels [:info, :error]
+  @default_retention_days 14
+
+  @redacted_keys ~w(access_token api_token authorization client_secret cookie
+                    password refresh_token secret set-cookie token x-api-token)
+
+  @pretty_skip [:env, :level, :service, :timestamp]
 
   def new(fields \\ %{}) do
-    base = %{
-      timestamp: DateTime.utc_now() |> DateTime.to_iso8601(),
+    %{
+      timestamp: now_iso(),
       service: service_name(),
-      node: Node.self() |> Atom.to_string(),
-      pid: inspect(self())
+      node: node_name(),
+      pid: inspect(self()),
+      env: env()
     }
-
-    Map.merge(base, normalize(fields))
+    |> Map.merge(normalize(fields))
   end
 
-  def put(event, key, value) when is_map(event) do
-    Map.put(event, to_key(key), value)
-  end
+  def put(event, key, value) when is_map(event), do: Map.put(event, to_key(key), value)
 
   def merge(event, fields) when is_map(event) and is_map(fields) do
     Map.merge(event, normalize(fields))
   end
 
-  def debug(event), do: emit(:debug, event)
   def info(event), do: emit(:info, event)
-  def warning(event), do: emit(:warning, event)
   def error(event), do: emit(:error, event)
 
   def emit(level, message) when level in @levels and is_binary(message) do
@@ -33,43 +35,98 @@ defmodule Ztripwire.Log do
     event =
       fields
       |> normalize()
-      |> Map.put_new(:timestamp, DateTime.utc_now() |> DateTime.to_iso8601())
+      |> Map.put_new(:timestamp, now_iso())
       |> Map.put_new(:service, service_name())
+      |> Map.put_new(:node, node_name())
+      |> Map.put_new(:pid, inspect(self()))
+      |> Map.put_new(:env, env())
       |> Map.put(:level, Atom.to_string(level))
+      |> redact()
 
     if keep?(level, event) do
       append_jsonl(level, event)
+      print_pretty(level, event)
     end
 
-    print_pretty(level, event)
     {:ok, event}
   end
 
-  def keep?(level, event) when level in @levels and is_map(event) do
-    cond do
-      level in [:error, :warning] -> true
-      Map.has_key?(event, :error) -> true
-      Map.has_key?(event, "error") -> true
-      slow?(event) -> true
-      true -> :rand.uniform() <= sample_rate()
-    end
+  def keep?(:error, _event), do: true
+
+  def keep?(:info, event) when is_map(event) do
+    has_error?(event) or slow?(event) or :rand.uniform() <= sample_rate()
   end
 
-  defp slow?(event) do
-    duration = Map.get(event, :duration_ms, Map.get(event, "duration_ms", 0))
+  def error_from(%Ecto.Changeset{} = changeset) do
+    message =
+      changeset.errors
+      |> Enum.map_join("; ", fn {field, {message, _opts}} -> "#{field}: #{message}" end)
 
+    %{type: "Ecto.Changeset", message: message, action: to_string(changeset.action)}
+  end
+
+  def error_from(%{__exception__: true} = exception) do
+    %{type: inspect(exception.__struct__), message: Exception.message(exception)}
+  end
+
+  def error_from({code, body}) when is_integer(code) do
+    %{type: "http_error", message: "status #{code}", code: code, body: summarize(body)}
+  end
+
+  def error_from(reason) when is_binary(reason), do: %{type: "message", message: reason}
+
+  def error_from(reason) when is_atom(reason),
+    do: %{type: "atom", message: Atom.to_string(reason)}
+
+  def error_from(reason), do: %{type: "term", message: summarize(reason)}
+
+  def redact(event) when is_map(event), do: redact_map(event)
+  def redact(other), do: other
+
+  defp redact_map(map) do
+    Map.new(map, fn {key, value} ->
+      if sensitive?(key) do
+        {key, "[redacted]"}
+      else
+        {key, redact_value(value)}
+      end
+    end)
+  end
+
+  defp redact_value(value) when is_map(value), do: redact_map(value)
+  defp redact_value(value) when is_list(value), do: Enum.map(value, &redact_value/1)
+  defp redact_value(value), do: value
+
+  defp sensitive?(key) when is_atom(key), do: sensitive?(Atom.to_string(key))
+  defp sensitive?(key) when is_binary(key), do: String.downcase(key) in @redacted_keys
+
+  defp has_error?(event) do
+    present?(event[:error]) or present?(event[:reason]) or present?(event[:errors])
+  end
+
+  defp present?(nil), do: false
+  defp present?([]), do: false
+  defp present?(value), do: value != %{}
+
+  defp slow?(event) do
+    duration = Map.get(event, :duration_ms, 0)
     is_number(duration) and duration > 2_000
   end
 
   defp append_jsonl(level, event) do
     dir = log_dir(level)
+    today = Date.utc_today() |> Date.to_iso8601()
     ensure_dir(dir)
-    path = Path.join(dir, "#{Date.utc_today() |> Date.to_iso8601()}.jsonl")
+    prune(dir, today)
+    path = Path.join(dir, "#{today}.jsonl")
     line = Jason.encode!(event) <> "\n"
 
     case File.write(path, line, [:append]) do
-      :ok -> :ok
-      {:error, _} -> :ok
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        report_write_failure(dir, reason)
     end
   end
 
@@ -84,22 +141,45 @@ defmodule Ztripwire.Log do
     :ok
   end
 
-  defp print_pretty(level, event) do
-    {message, rest} = Map.pop(event, :message, Map.get(event, "message"))
-    rest = Map.delete(rest, "message")
-    timestamp = Map.get(rest, :timestamp, Map.get(rest, "timestamp", ""))
+  defp prune(dir, today) do
+    key = {__MODULE__, :pruned, dir}
 
-    rest =
-      rest
-      |> Map.delete(:timestamp)
-      |> Map.delete("timestamp")
-      |> Map.delete(:level)
-      |> Map.delete("level")
-      |> Map.delete(:service)
-      |> Map.delete("service")
+    unless :persistent_term.get(key, nil) == today do
+      :persistent_term.put(key, today)
+      cutoff = Date.add(Date.utc_today(), -retention_days())
+
+      dir
+      |> Path.join("*.jsonl")
+      |> Path.wildcard()
+      |> Enum.each(fn path ->
+        with {:ok, date} <- Date.from_iso8601(Path.basename(path, ".jsonl")),
+             :lt <- Date.compare(date, cutoff) do
+          _ = File.rm(path)
+        end
+      end)
+    end
+
+    :ok
+  end
+
+  defp report_write_failure(dir, reason) do
+    key = {__MODULE__, :write_failed, dir}
+
+    unless :persistent_term.get(key, false) do
+      :persistent_term.put(key, true)
+      IO.puts(:stderr, "[Ztripwire.Log] cannot append to #{dir}: #{inspect(reason)}")
+    end
+
+    :ok
+  end
+
+  defp print_pretty(level, event) do
+    {message, rest} = Map.pop(event, :message)
+    timestamp = Map.get(rest, :timestamp) |> to_string()
+    rest = Map.drop(rest, @pretty_skip)
 
     line =
-      "#{dim(to_string(timestamp))} #{level_label(level)} #{bright(to_string(message))}#{format_fields(rest)}"
+      "#{dim(timestamp)} #{level_label(level)} #{bright(to_string(message))}#{format_fields(rest)}"
 
     IO.puts(line)
   end
@@ -108,9 +188,10 @@ defmodule Ztripwire.Log do
 
   defp format_fields(fields) do
     fields
-    |> Enum.sort_by(fn {k, _} -> to_string(k) end)
-    |> Enum.map(fn {k, v} -> " #{key_color(to_string(k))}#{dim("=")}#{value_color(v)}" end)
-    |> Enum.join("")
+    |> Enum.sort_by(fn {key, _value} -> to_string(key) end)
+    |> Enum.map_join("", fn {key, value} ->
+      " #{key_color(to_string(key))}#{dim("=")}#{value_color(value)}"
+    end)
   end
 
   defp key_color(key), do: IO.ANSI.cyan() <> key <> IO.ANSI.reset()
@@ -118,28 +199,29 @@ defmodule Ztripwire.Log do
   defp value_color(nil), do: IO.ANSI.red() <> "nil" <> IO.ANSI.reset()
   defp value_color(true), do: IO.ANSI.magenta() <> "true" <> IO.ANSI.reset()
   defp value_color(false), do: IO.ANSI.magenta() <> "false" <> IO.ANSI.reset()
-  defp value_color(v) when is_binary(v), do: IO.ANSI.green() <> inspect(v) <> IO.ANSI.reset()
-  defp value_color(v) when is_atom(v), do: IO.ANSI.blue() <> inspect(v) <> IO.ANSI.reset()
 
-  defp value_color(v) when is_integer(v) or is_float(v),
-    do: IO.ANSI.yellow() <> to_string(v) <> IO.ANSI.reset()
+  defp value_color(value) when is_binary(value),
+    do: IO.ANSI.green() <> inspect(value) <> IO.ANSI.reset()
 
-  defp value_color(v) when is_map(v) or is_list(v),
-    do: IO.ANSI.cyan() <> inspect(v, pretty: true, limit: 20) <> IO.ANSI.reset()
+  defp value_color(value) when is_atom(value),
+    do: IO.ANSI.blue() <> inspect(value) <> IO.ANSI.reset()
 
-  defp value_color(v), do: IO.ANSI.white() <> inspect(v) <> IO.ANSI.reset()
+  defp value_color(value) when is_integer(value) or is_float(value),
+    do: IO.ANSI.yellow() <> to_string(value) <> IO.ANSI.reset()
 
-  defp level_label(:debug), do: IO.ANSI.cyan() <> "DEBUG" <> IO.ANSI.reset()
+  defp value_color(value) when is_map(value) or is_list(value),
+    do: IO.ANSI.cyan() <> inspect(value, pretty: true, limit: 20) <> IO.ANSI.reset()
+
+  defp value_color(value), do: IO.ANSI.white() <> inspect(value) <> IO.ANSI.reset()
+
   defp level_label(:info), do: IO.ANSI.green() <> "INFO " <> IO.ANSI.reset()
-  defp level_label(:warning), do: IO.ANSI.yellow() <> "WARN " <> IO.ANSI.reset()
   defp level_label(:error), do: IO.ANSI.red() <> "ERROR" <> IO.ANSI.reset()
 
   defp dim(text), do: IO.ANSI.faint() <> text <> IO.ANSI.reset()
   defp bright(text), do: IO.ANSI.bright() <> text <> IO.ANSI.reset()
 
   defp log_dir(:error), do: configured_path(:error_path, "logs/errors")
-  defp log_dir(:warning), do: configured_path(:error_path, "logs/errors")
-  defp log_dir(_), do: configured_path(:test_path, "logs/test")
+  defp log_dir(:info), do: configured_path(:test_path, "logs/test")
 
   defp configured_path(key, default) do
     :ztripwire
@@ -159,10 +241,57 @@ defmodule Ztripwire.Log do
     |> Keyword.get(:sample_rate, 1.0)
   end
 
-  defp normalize(fields) when is_map(fields) do
-    Map.new(fields, fn {k, v} -> {to_key(k), v} end)
+  defp retention_days do
+    :ztripwire
+    |> Application.get_env(Ztripwire.Log, [])
+    |> Keyword.get(:retention_days, @default_retention_days)
   end
 
-  defp to_key(k) when is_atom(k), do: k
-  defp to_key(k) when is_binary(k), do: k
+  defp env do
+    case :persistent_term.get({__MODULE__, :env}, nil) do
+      nil ->
+        value = build_env()
+        :persistent_term.put({__MODULE__, :env}, value)
+        value
+
+      value ->
+        value
+    end
+  end
+
+  defp build_env do
+    %{
+      environment: environment(),
+      version: version(),
+      commit_hash: commit_hash(),
+      retention_days: retention_days()
+    }
+  end
+
+  defp environment do
+    Application.get_env(:ztripwire, :environment, "dev") |> to_string()
+  end
+
+  defp version do
+    case Application.spec(:ztripwire, :vsn) do
+      nil -> "unknown"
+      vsn -> to_string(vsn)
+    end
+  end
+
+  defp commit_hash do
+    System.get_env("ZTRIPWIRE_COMMIT") || System.get_env("GIT_COMMIT") || "unknown"
+  end
+
+  defp node_name, do: Node.self() |> Atom.to_string()
+
+  defp now_iso, do: DateTime.utc_now() |> DateTime.to_iso8601()
+
+  defp summarize(term), do: inspect(term, limit: 20, printable_limit: 200)
+
+  defp normalize(fields) when is_map(fields) do
+    Map.new(fields, fn {key, value} -> {to_key(key), value} end)
+  end
+
+  defp to_key(key) when is_atom(key), do: key
 end

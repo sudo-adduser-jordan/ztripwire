@@ -98,10 +98,10 @@ defmodule Ztripwire.Tracking.Poller do
   end
 
   defp map_unavailable(character, reason) do
-    Ztripwire.Log.warning(%{
+    Ztripwire.Log.error(%{
       event: "poller_map_unavailable",
       eve_id: character.eve_id,
-      reason: inspect(reason)
+      error: Ztripwire.Log.error_from(reason)
     })
 
     nil
@@ -236,11 +236,11 @@ defmodule Ztripwire.Tracking.Poller do
   end
 
   defp log_failure(resource, character, reason) do
-    Ztripwire.Log.warning(%{
+    Ztripwire.Log.error(%{
       event: "esi_poll_failed",
       resource: resource,
       eve_id: character.eve_id,
-      reason: inspect(reason)
+      error: Ztripwire.Log.error_from(reason)
     })
 
     :error
@@ -302,10 +302,13 @@ defmodule Ztripwire.Tracking.Poller do
         {put_last_row(state, map, system), first_system || system}
 
       error ->
-        Ztripwire.Log.warning(%{
+        Ztripwire.Log.error(%{
           event: "esi_poll_apply_failed",
           eve_id: state.character.eve_id,
-          reason: inspect(error)
+          map_id: map.id,
+          mask_id: map.mask_id,
+          solar_system_id: solar_system_id,
+          error: Ztripwire.Log.error_from(error)
         })
 
         {state, first_system}

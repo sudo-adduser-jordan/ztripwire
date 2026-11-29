@@ -3,6 +3,7 @@ defmodule ZtripwireWeb.ApiController do
 
   alias Ztripwire.Mapping
   alias Ztripwire.Masks
+  alias ZtripwireWeb.Plugs.WideEvent
 
   plug :require_api_token
 
@@ -51,27 +52,44 @@ defmodule ZtripwireWeb.ApiController do
     case fetch_mask(mask_id) do
       {:ok, mask} ->
         conn
-        |> track_mask(mask)
+        |> api_outcome("ok", mask.id)
         |> json(build.(mask))
 
       {:error, :invalid} ->
-        conn |> put_status(:bad_request) |> json(%{error: "mask_id required"})
+        conn
+        |> api_outcome("invalid_mask_id", nil)
+        |> put_status(:bad_request)
+        |> json(%{error: "mask_id required"})
 
       {:error, :unknown} ->
-        conn |> put_status(:not_found) |> json(%{error: "unknown mask"})
+        conn
+        |> api_outcome("unknown_mask", integer(mask_id))
+        |> put_status(:not_found)
+        |> json(%{error: "unknown mask"})
     end
   end
 
+  defp api_outcome(conn, outcome, mask_id) do
+    WideEvent.put(conn, api: %{outcome: outcome, mask_id: mask_id})
+  end
+
   defp fetch_mask(mask_id) do
-    case Integer.parse(to_string(mask_id)) do
-      {id, ""} ->
+    case integer(mask_id) do
+      nil ->
+        {:error, :invalid}
+
+      id ->
         case Masks.get_mask(id) do
           %{} = mask -> if allowed_mask?(mask), do: {:ok, mask}, else: {:error, :unknown}
           nil -> {:error, :unknown}
         end
+    end
+  end
 
-      _ ->
-        {:error, :invalid}
+  defp integer(mask_id) do
+    case Integer.parse(to_string(mask_id)) do
+      {id, ""} -> id
+      _ -> nil
     end
   end
 
@@ -95,16 +113,6 @@ defmodule ZtripwireWeb.ApiController do
     end)
   end
 
-  defp track_mask(conn, mask) do
-    case conn.private[:wide_event] do
-      %{} = event ->
-        put_private(conn, :wide_event, Ztripwire.Log.put(event, :mask_id, mask.id))
-
-      _ ->
-        conn
-    end
-  end
-
   defp require_api_token(conn, _opts) do
     expected = System.get_env("TRIPWIRE_API", Application.get_env(:ztripwire, :api_token, ""))
 
@@ -115,13 +123,21 @@ defmodule ZtripwireWeb.ApiController do
 
     cond do
       expected in [nil, ""] ->
-        conn |> put_status(:forbidden) |> json(%{error: "API disabled"}) |> halt()
+        conn
+        |> WideEvent.put(api: %{outcome: "disabled", token_present: token != ""})
+        |> put_status(:forbidden)
+        |> json(%{error: "API disabled"})
+        |> halt()
 
       Plug.Crypto.secure_compare(token, expected) ->
         conn
 
       true ->
-        conn |> put_status(:unauthorized) |> json(%{error: "invalid token"}) |> halt()
+        conn
+        |> WideEvent.put(api: %{outcome: "unauthorized", token_present: token != ""})
+        |> put_status(:unauthorized)
+        |> json(%{error: "invalid token"})
+        |> halt()
     end
   end
 

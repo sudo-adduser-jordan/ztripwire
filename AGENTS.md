@@ -1,70 +1,3 @@
-# User Generated
-
-## Tools
-- never use sleep
-
-## Ask
-
-- Always use the ask feature when presenting options, choices, or decisions to the user.
-- Never present options as plain text, markdown lists, or chat output when the ask tool is available.
-
-## Comments
-
-- No comments in source code.
-- Do not create comments in the codebase.
-- Documentation lives in the project's markdown files.
-
-## Logging
-
-Reference: https://loggingsucks.com/
-
-- Default log paths under `./logs/`:
-  - `./logs/test`
-  - `./logs/errors`
-- Use JSONL for log files.
-- Pretty print logs.
-- Color logs, keys, values, and value types.
-
-## Task Automation
-
-Reference: https://taskfile.dev/docs/reference/schema
-
-- Do not use external scripts.
-- Use default command set:
-  - `install`
-  - `update`
-  - `remove`
-  - `setup`
-  - `migrate`
-  - `start`
-  - `stop`
-  - `dev`
-
-- add colored logging
-- [command] content
-
-## Commits
-
-- never write descriptions
-- use user defined commit message format
-- `tag: statement of change`
-```sh
-add: 
-update: 
-remove: 
-move: 
-feature:
-fix:
-style:
-```
-- if a tag does not exist in the above list, suggest one
-
-- always commit to current branch
-- never create a new branch unless asked
-- do not push
-
-# End User Generated
-
 # References
 
 - https://bitbucket.org/daimian/tripwire
@@ -82,10 +15,10 @@ style:
 - `ueberauth` 0.11 generates the OAuth `state`, keeps it in the signed `ueberauth.state_param` cookie, and exposes it as `conn.private[:ueberauth_state_param]` only during the request phase; `ueberauth_eve_online` 1.0.4 re-checks the callback state against that private value and falls back to the raw signed cookie, which never matches. `AuthController` therefore reseeds the private param from the verified cookie (`Ztripwire.SSO.state_param/1`) in a `:restore_state_param` plug before `plug Ueberauth`, keeping both CSRF checks working.
 - Failures whose message key is `csrf_attack` or `invalid_state` flash "login session expired, sign in again" (the wide event still logs the raw keys and messages); a stale cookie only needs a browser retry. Other failures are trimmed to their first line and `@detail_limit` characters before they reach the flash or the log, because EVE answers a bad code with a full HTML error page that overflows the session cookie.
 - Authorized ESI goes through `Ztripwire.ESI.valid_access_token/2`. It reads the SSO client id and secret from `Ztripwire.SSO.client_id/0` / `client_secret/0` (environment variables), not the `:ueberauth` app config, which stores `{:system, var}` tuples for Ueberauth to resolve; `refresh_access_token/1` needs the real values. Access tokens live in `Ztripwire.ESI.TokenCache`, a `:public` named ETS table because `put/2` and `delete/1` run from LiveViews and tracking pollers, and the rotated refresh token is written back to the character row so an app restart does not fall back to an already-rotated token. Refresh is serialized per character with `:global.trans/3` so a poller and a LiveView cannot both spend the rotating token, an authorized request that gets a 401 discards the cached access token and retries once, and a token endpoint `invalid_grant` clears the stored refresh token and returns `{:error, :reauth_required}`.
-- Access tokens are verified at login by `Ztripwire.SSO.JWT.verify/2` before `Accounts.upsert_character_from_ueberauth/1`: it reads the JWKS from the SSO metadata (`https://login.eveonline.com/.well-known/oauth-authorization-server`, sent with the ESI user agent), checks the RSA signature with `jose` (`JOSE.JWT.verify_strict/3`), and validates `iss` (`https://login.eveonline.com` or `login.eveonline.com`), `aud` (`EVE Online` plus the configured client id), `exp` and the `CHARACTER:EVE:<id>` subject. The verifier pins `RS256`, requires a `kid` present in the key set, only follows a `jwks_uri` under `https://login.eveonline.com/`, caches the key set for an hour, and compares the token subject with the Ueberauth uid; the `owner` claim is stored as `characters.owner_hash`, and a changed hash on the next login (character transferred) demotes the character and logs `sso_owner_changed`. `AuthController` rejects a callback whose `state` is missing or does not match the signed `ueberauth.state_param` cookie before `plug Ueberauth` runs. `ueberauth_eve_online` 1.0.4 only decodes the payload, so this is the signature check.
+- Access tokens are verified at login by `Ztripwire.SSO.JWT.verify/2` before `Accounts.upsert_character_from_ueberauth/1`: it reads the JWKS from the SSO metadata (`https://login.eveonline.com/.well-known/oauth-authorization-server`, sent with the ESI user agent), checks the RSA signature with `jose` (`JOSE.JWT.verify_strict/3`), and validates `iss` (`https://login.eveonline.com` or `login.eveonline.com`), `aud` (`EVE Online` plus the configured client id), `exp` and the `CHARACTER:EVE:<id>` subject. The verifier pins `RS256`, requires a `kid` present in the key set, only follows a `jwks_uri` under `https://login.eveonline.com/`, caches the key set for an hour, and compares the token subject with the Ueberauth uid; the `owner` claim is stored as `characters.owner_hash`, and a changed hash on the next login (character transferred) demotes the character and records `owner_changed: true` on that login's wide event. `AuthController` rejects a callback whose `state` is missing or does not match the signed `ueberauth.state_param` cookie before `plug Ueberauth` runs. `ueberauth_eve_online` 1.0.4 only decodes the payload, so this is the signature check.
 - The registered redirect URI is `http://localhost:4000/auth/evesso/callback`, so browse `localhost`, not `127.0.0.1`; set `EVESSO_CALLBACK_URL` to override the request-derived callback URL behind a proxy, which `config/runtime.exs` applies to the `evesso` provider and `config/prod.exs` reads with runtime plug initialization. Dev and prod share port 4000 but use different `secret_key_base` values (prod reads `PHX_SECRET_KEY_BASE`, which it requires; dev and test fall back to their own values), so a prod cookie is simply ignored by `task dev` instead of breaking the first login attempt.
 - Session payloads go through `ZtripwireWeb.SessionUser`: `put/2` writes `%{"current_user" => %{"id" => eve_id, "name" => name}}` and merges `"character_ids"`, and `get/1` also accepts legacy nested atom-keyed values. `AuthController.login/2` renews the cookie session (`configure_session(renew: true)`) before writing the user, so a login never inherits an earlier session payload. The character list itself is the instance's single user and is read from the database, not the cookie or the EVE account: `Accounts.list_account_characters/1` returns every stored character in id order (the SSO `owner` claim is a hash of character plus account, so it cannot group alts), `DashboardLive.provision/3` and the mask-session check read that list, `put_character_session/3` accepts any stored character, and characters leave it only when removed manually, so logging out and back in restores all of them on any browser. LiveView receives `Plug.Conn.get_session/1` unchanged, so `DashboardLive.mount/3` must not pattern match atom-keyed nested maps — doing that silently fell back to the demo dashboard for logged-in users. Only anonymous visitors mount the demo; a session user whose character row is gone is redirected to `/` with a "Session expired" flash.
-- Settings → Admin is gated on `Accounts.admin?/1`: a character is admin when its own `is_admin` flag is set or any admin exists on the instance, so once the user account claims admin every character it adds keeps the Admin settings and mask management. `claim_admin/1` and `ensure_admin/1` promote every stored character, and a transferred character only loses its own `is_admin` flag at login. `Accounts.admin_exists?/0` counts every admin except the legacy Demo User eve id (`Ztripwire.Demo.character_eve_id/0`), and when none exists a logged-in non-admin sees the claim modal on a hard dashboard load plus a persistent banner; the first "Make admin" press promotes the instance's characters through `Accounts.claim_admin/1` (later presses flash "An admin already exists"). `claim_admin/1` runs in a transaction that refuses when any admin exists and then updates every stored character. Login no longer grants admin from ESI CEO/Director roles: `Accounts.ensure_admin/1` promotes every stored character when the character's eve id is listed in `ZTRIPWIRE_ADMIN_CHARACTER_IDS` or its corporation id is listed in `ZTRIPWIRE_ADMIN_CORPORATION_IDS` (comma-separated), and otherwise inherits an existing admin when no allowlist is configured; when either variable is set `AuthController` clears a non-matching character's own `is_admin` flag (`admin_revoked` wide event), and with both variables unset existing admins are left alone and only the claim modal can create one.
+- Settings → Admin is gated on `Accounts.admin?/1`: a character is admin when its own `is_admin` flag is set or any admin exists on the instance, so once the user account claims admin every character it adds keeps the Admin settings and mask management. `claim_admin/1` and `ensure_admin/1` promote every stored character, and a transferred character only loses its own `is_admin` flag at login. `Accounts.admin_exists?/0` counts every admin except the legacy Demo User eve id (`Ztripwire.Demo.character_eve_id/0`), and when none exists a logged-in non-admin sees the claim modal on a hard dashboard load plus a persistent banner; the first "Make admin" press promotes the instance's characters through `Accounts.claim_admin/1` (later presses flash "An admin already exists"). `claim_admin/1` runs in a transaction that refuses when any admin exists and then updates every stored character. Login no longer grants admin from ESI CEO/Director roles: `Accounts.ensure_admin/1` promotes every stored character when the character's eve id is listed in `ZTRIPWIRE_ADMIN_CHARACTER_IDS` or its corporation id is listed in `ZTRIPWIRE_ADMIN_CORPORATION_IDS` (comma-separated), and otherwise inherits an existing admin when no allowlist is configured; when either variable is set `AuthController` clears a non-matching character's own `is_admin` flag (`admin: "revoked"` on the login wide event), and with both variables unset existing admins are left alone and only the claim modal can create one.
 
 ## ESI
 
@@ -105,7 +38,7 @@ style:
 - The browser pipeline in `web/router.ex` sets the security headers: `put_security_headers/2` assigns a per-request nonce, emits a CSP (`default-src 'self'`, nonce-pinned `script-src`, `style-src 'unsafe-inline'`, `img-src` for `images.evetech.net`, `font-src`/`media-src` for self, a `connect-src` of `'self'` plus the exact LiveView socket origin computed from the request (`ws://host:port` or `wss://host:port`, IPv6 hosts bracketed) and any `ZTRIPWIRE_CSP_CONNECT_SRC` extras, `object-src 'none'`, `frame-ancestors 'none'`, `form-action 'self'`) plus `cross-origin-opener-policy`, `permissions-policy`, and `web/layouts/root.html.heex` carries the nonce on its inline theme script and style block. Never widen `connect-src` back to the bare `ws:`/`wss:` schemes: that lets any script exfiltrate to an arbitrary WebSocket host if an XSS ever lands.
 - `config/`: `config.exs` base plus `dev.exs`, `test.exs`, `prod.exs`, `runtime.exs` (prod requires `DATABASE_PATH`, `PHX_SECRET_KEY_BASE`, `ZTRIPWIRE_CLOAK_KEY` and `PHX_HOST`; dev and test fall back to their own non-production keys; EVE SSO is optional). `.env` holds the real secrets and must stay mode `0600`; `task setup` enforces it for `.env` and `priv/db/*.db`.
 - `priv/repo/` migrations; `priv/data/wormholes.json` hole type database; `assets/` Node front end (`package.json` deploy runs `mix assets.deploy`); `test/` mirrors `lib` and `web`.
-- The read-only `/api` endpoints (`signatures`, `wormholes`, `comments`, `statistics`) share one token compared with `Plug.Crypto.secure_compare`; with `TRIPWIRE_API` unset every call answers 403. Each action resolves `mask_id` through `Masks.get_mask/1` before reading anything, answers 400 for a missing or non-integer id and 404 for an unknown or non-allowlisted mask (`ZTRIPWIRE_API_MASKS`, comma-separated ids, unset serves every stored mask), and records the mask id on that request's wide event. The `:api` pipeline and the `/auth` scope are rate limited per client IP by `ZtripwireWeb.Plugs.RateLimit` (60/min and 30/min, sliding windows in the `Ztripwire.RateLimit` ETS table), answering `429` with `retry-after` for the API and a flash redirect for the browser; `Ztripwire.RateLimit.reset/0` clears the counters and `ConnCase.setup` calls it so tests never inherit another test's budget. `Plug.Parsers` caps request bodies at 1 MB.
+- The read-only `/api` endpoints (`signatures`, `wormholes`, `comments`, `statistics`) share one token compared with `Plug.Crypto.secure_compare`; with `TRIPWIRE_API` unset every call answers 403. Each action resolves `mask_id` through `Masks.get_mask/1` before reading anything, answers 400 for a missing or non-integer id and 404 for an unknown or non-allowlisted mask (`ZTRIPWIRE_API_MASKS`, comma-separated ids, unset serves every stored mask), and records `api: %{outcome:, mask_id:, token_present:}` on that request's wide event for the success path and every rejection. The `:api` pipeline and the `/auth` scope are rate limited per client IP by `ZtripwireWeb.Plugs.RateLimit` (60/min and 30/min, sliding windows in the `Ztripwire.RateLimit` ETS table), answering `429` with `retry-after` for the API and a flash redirect for the browser; `Ztripwire.RateLimit.reset/0` clears the counters and `ConnCase.setup` calls it so tests never inherit another test's budget. `Plug.Parsers` caps request bodies at 1 MB.
 - `mix hex.audit` reports two Cloak advisories with no fixed release, acknowledged in `mix.exs` under `hex: [ignore_advisories: ...]`: CVE-2026-95105 affects only `Cloak.Ciphers.AES.CTR` (this app pins `AES.GCM`) and CVE-2026-94206 affects only the PBKDF2 Ecto field (this app uses `Cloak.Ecto.Binary`). Re-check both when Cloak ships a release, keep `swoosh` new enough that its `idna` constraint admits 8.x, and run `task audit` before a release. Sobelow's `Config.Headers` finding on the `:browser` pipeline is a known false positive: the headers come from `put_secure_browser_headers/2` inside `put_security_headers/2`, which the scanner cannot see through, and `test/web/controllers/page_controller_test.exs` asserts every one of them.
 - `docs/` holds the committed diagrams written by `task diagram` (`mix ztripwire.diagrams`): `docs/db-schema.md` reflects the Ecto schemas into a Mermaid `erDiagram` (PK/FK marked, tables without a schema listed under "Not modelled") and `docs/architecture.md` holds two Mermaid flowcharts that GitHub renders as SVG, both styled with the flat pastel `classDef` boxes (white canvas, 2px dark stroke, bold title over detail lines, a `root` / `children of Ztripwire.Supervisor` / `grandchildren` column layout for the runtime tree, and solid = child spec or forward reference / dashed = runtime relation or back reference edges): the supervision tree is declared in the task's child/grandchild/relation tables and matches `lib/application.ex`, and the layer map draws the layer flowchart whose arrows and labels come from `mix xref graph` reference counts, with a warning when a module matches no layer.
 - Runtime log dirs (gitignored): `logs/test/`, `logs/errors/`.
@@ -160,13 +93,19 @@ style:
 
 ## Logging
 
-- `Ztripwire.Log.new/1` builds a wide event (`timestamp`, `service`, `node`, `pid` merged with caller fields); `put/3` and `merge/2` enrich it.
-- `Ztripwire.Log.emit/2` accepts `:debug | :info | :warning | :error` with a map or binary message, appends one JSON object per line to `logs/test/YYYY-MM-DD.jsonl` (debug, info) or `logs/errors/YYYY-MM-DD.jsonl` (warning, error), then pretty prints a colored line to stdout.
-- `Ztripwire.Log.keep?/2` always keeps errors, warnings, events carrying an `error` field, and events with `duration_ms > 2000`; the rest sample at the configured `sample_rate`.
-- Every ESI response emits an `esi_request` event (`method`, `path`, `status`, `duration_ms`, `cached`, `group`, `remaining`, `error_limit_remain`) at `info`, or `warning` for `401/403/420/429/5xx`; transport failures emit `esi_request_failed`, poller failures emit `esi_poll_failed`, and login emits `sso_token_invalid` when `SSO.JWT` rejects a token.
-- Config (`config/config.exs`, `config :ztripwire, Ztripwire.Log`): `service`, `sample_rate`, `test_path`, `error_path`.
-- `ZtripwireWeb.Plugs.WideEvent` (`web/plugs/wide_event.ex`) runs after `Plug.RequestId` in `ZtripwireWeb.Endpoint`, seeds the event (request_id, method, path, remote_ip, user_agent), and emits status, `duration_ms`, and outcome on `register_before_send`; the user agent is stripped of control characters and capped at 256 bytes before it reaches the log.
-- Tests: `test/ztripwire/log_test.exs` redirects paths to a tmp dir via `Application.put_env(:ztripwire, Ztripwire.Log, ...)` and restores afterwards.
+- Two levels: `:info` records an outcome, `:error` records something an operator should act on. `Ztripwire.Log.new/1` builds a wide event (`timestamp`, `service`, `node`, `pid`, `env` merged with caller fields); `put/3` and `merge/2` enrich it, and `emit/2` adds `timestamp`, `service`, `node`, `pid`, `env` and `level` to a bare map so both event families share one schema.
+- `env` is cached in `:persistent_term` on first use and carries `environment` (`config :ztripwire, :environment`, set from `config_env()`), `version` (the app vsn), `commit_hash` (`ZTRIPWIRE_COMMIT` or `GIT_COMMIT`, else `"unknown"`) and `retention_days`.
+- `emit/2` appends one JSON object per line to `logs/test/YYYY-MM-DD.jsonl` (`:info`) or `logs/errors/YYYY-MM-DD.jsonl` (`:error`) and pretty prints a colored line to stdout only when it keeps the event, so the console shows the same stream as the file. Day files older than `retention_days` (14 by default) are deleted on the first write of a day, and a failed append warns once per directory on stderr instead of failing silently.
+- `keep?/2` always keeps `:error`, events carrying a non-empty `error`/`reason`/`errors` field, and events with `duration_ms > 2000`; the rest sample at the configured `sample_rate`. `redact/1` replaces the value of any `token`, `api_token`, `access_token`, `refresh_token`, `authorization`, `client_secret`, `secret`, `password`, `cookie` or `set-cookie` key at any depth with `"[redacted]"` before an event is written or printed, and `error_from/1` normalizes exceptions, changesets and `{status, body}` tuples into `%{type:, message:}` instead of `inspect/1` strings.
+- `ZtripwireWeb.Plugs.WideEvent` (`web/plugs/wide_event.ex`) runs after `Plug.RequestId` and `ZtripwireWeb.Plugs.ClientIp` in `ZtripwireWeb.Endpoint`, seeds the event (`request_id`, `method`, `path`, `remote_ip`, `ip_source`, `user_agent`, `user: nil`), stores it in `conn.private[:wide_event]`, seeds `Logger.metadata(request_id: ...)` so ESI and poller events join on it, and on `register_before_send` merges `route`/`action` (from `conn.private[:phoenix_route]`, falling back to `conn.private[:phoenix_live_view]` with action `"live"`), `user` (from `conn.assigns[:current_user]`), `status`, `duration_ms` and `outcome` (`success`, `client_error`, `error`); the merged event is written back to `conn.private[:wide_event]` so tests and the request logger can read it. A 5xx is `:error`, everything else `:info`. The user agent is stripped of control characters and capped at 256 bytes.
+- `ZtripwireWeb.Plugs.WideEvent.put/2` / `put/3` is the only supported way to enrich a request event: `ApiController` records `api: %{outcome:, mask_id:, token_present:}` on the success path and the 400/404/401/403 paths, `RateLimit` records `rate_limit: %{bucket:, limit:, window_ms:, remaining:, rejected:, retry_after_ms:}` before sending, `AuthController` records `sso: %{outcome:, ...}` for login success, invalid state, token rejection, ueberauth failure and store failure, and records `mask_id` when a mask session is stored.
+- `ZtripwireWeb.Plugs.ClientIp` (`web/plugs/client_ip.ex`) rewrites `conn.remote_ip` from the last `x-forwarded-for` entry (falling back to `x-real-ip`) only when `ZTRIPWIRE_TRUST_PROXY` is set to `1`, `true` or `yes`, and marks `ip_source: "proxy"` instead of `"socket"`, so the wide event and the rate limiter see the client rather than the proxy.
+- Every ESI call emits exactly one event: `esi_request` (`method`, `path`, `subject`, `source`, `status`, `duration_ms`, `revalidated`, `retry_after`, `group`, `remaining`, `error_limit_remain`, `request_id`) for a network round trip, or `esi_cache_hit` (`ttl_ms`) for a fresh cache entry, so cache effectiveness stays measurable. `esi_request` is `:error` for `401/403/420/429/5xx` and `:info` otherwise; transport failures emit `esi_request_failed` with a normalized `error`, poller failures emit `esi_poll_failed`/`esi_poll_apply_failed` with `map_id`/`mask_id`, and login emits `sso_token_invalid`, `sso_character_store_failed` and `poller_start_failed` at `:error`.
+- The dashboard is observed by `ZtripwireWeb.Live.Log` (`web/live/log.ex`), the `on_mount` hook of the `:dashboard` live session: the `:handle_event` hook records the event name, its param keys and a start time, and the `:after_render` hook emits one `live_view_event` (`view`, `live_event`, `param_keys`, `duration_ms`, `data_source`, `character_id`, `eve_id`, `mask_id`, `map_id`, `character_count`, `tracked_character_id`) or, on the first render after mount, one `live_view_mount`. Periodic `handle_info` ticks are not logged, so every line is a user action, and `data_source` separates `"demo"` from `"db"` traffic.
+- `Ztripwire.SyncServer` emits one `corp_sync` event (`characters`, `synced`, `failed`, `failures`, `pruned_masks`, `duration_ms`) and one `activity_sync` event (`jumps`, `kills`, `pruned_flares`, `errors`, `duration_ms`, at `:error` when a fetch failed), plus `masks_pruned` at startup, and no longer uses `Logger`.
+- `Ztripwire.RateLimit.hit/4` fails open when the ETS table is missing and logs `rate_limit_unavailable` (`fail_open: true`) once per boot.
+- Config (`config/config.exs`, `config :ztripwire, Ztripwire.Log`): `service`, `sample_rate`, `retention_days`, `test_path`, `error_path`.
+- Tests: `test/ztripwire/log_test.exs` redirects paths to a tmp dir via `Application.put_env(:ztripwire, Ztripwire.Log, ...)` and restores afterwards; `test/web/live/live_log_test.exs` does the same around a demo dashboard connect, and `test/web/plugs/wide_event_test.exs` asserts route, action, user, outcome and the `put` helpers.
 
 ## Task Automation
 

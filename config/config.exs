@@ -74,9 +74,12 @@ config :ztripwire, Ztripwire.Systems.Catalog,
 config :ztripwire, Ztripwire.Systems.Gates,
   path: Path.expand("../priv/sde/eve-online-static-data-latest-jsonl.zip", __DIR__)
 
+config :ztripwire, :environment, config_env()
+
 config :ztripwire, Ztripwire.Log,
   service: "ztripwire",
   sample_rate: 1.0,
+  retention_days: 14,
   test_path: "logs/test",
   error_path: "logs/errors"
 
