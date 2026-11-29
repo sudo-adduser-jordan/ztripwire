@@ -15,6 +15,9 @@ vars:
   SDE_ZIP: priv/sde/eve-online-static-data-latest-jsonl.zip
   SDE_ETAG: priv/sde/sde.etag
   PROD_DB: ./priv/db/ztripwire-prod.db
+  DOCKER_IMAGE: '{{.DOCKER_IMAGE | default "ztripwire:local"}}'
+  DOCKER_DATA: '{{.DOCKER_DATA | default "ztripwire-data"}}'
+  DOCKER_CONTAINER: ztripwire
 
 env:
   PORT: '{{.PORT | default "4000"}}'
@@ -271,6 +274,83 @@ tasks:
         mix ztripwire.sync_sde || echo -e "{{.YELLOW}}[dev]{{.RESET}} SDE sync failed; gate neighbours unavailable"
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix phx.server on http://localhost:{{.PORT}}{{.RESET}}"
       - mix phx.server
+
+  docker:
+    desc: Build the image and serve it in the background
+    cmds:
+      - task: docker:start
+
+  docker:install:
+    desc: Build the production container image
+    preconditions:
+      - sh: command -v docker >/dev/null 2>&1
+        msg: Docker is required
+    cmds:
+      - echo -e "{{.BLUE}}[docker:install]{{.RESET}} {{.CYAN}}docker build --tag {{.DOCKER_IMAGE}} .{{.RESET}}"
+      - docker build --tag {{.DOCKER_IMAGE}} .
+
+  docker:serve:
+    desc: Run inside the container - migrate, backfill, sync the SDE and serve
+    env:
+      MIX_ENV: prod
+    cmds:
+      - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
+      - mix ecto.migrate
+      - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
+      - mix ztripwire.backfill_system_data
+      - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
+      - mix ztripwire.sync_sde
+      - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix phx.server on http://0.0.0.0:{{.PORT}}{{.RESET}}"
+      - mix phx.server
+
+  docker:start:
+    desc: Build the image and serve it in the background
+    cmds:
+      - task: docker:stop
+      - task: docker:install
+      - echo -e "{{.BLUE}}[docker:start]{{.RESET}} {{.CYAN}}docker run {{.DOCKER_CONTAINER}}{{.RESET}}"
+      - |
+        docker run --detach \
+          --init \
+          --name {{.DOCKER_CONTAINER}} \
+          --restart unless-stopped \
+          --publish {{.PORT}}:4000 \
+          --volume {{.DOCKER_DATA}}:/data \
+          --env PHX_SECRET_KEY_BASE \
+          --env ZTRIPWIRE_CLOAK_KEY \
+          --env PHX_HOST \
+          --env EVESSO_CLIENT_ID \
+          --env EVESSO_CLIENT_SECRET \
+          --env EVESSO_CALLBACK_URL \
+          --env ZTRIPWIRE_ADMIN_CHARACTER_IDS \
+          --env ZTRIPWIRE_ADMIN_CORPORATION_IDS \
+          --env ZTRIPWIRE_USER_AGENT \
+          --env ZTRIPWIRE_ESI_COMPATIBILITY_DATE \
+          {{.DOCKER_IMAGE}}
+      - echo -e "{{.GREEN}}[docker:start]{{.RESET}} http://localhost:{{.PORT}}"
+
+  docker:stop:
+    desc: Stop and remove the container
+    preconditions:
+      - sh: command -v docker >/dev/null 2>&1
+        msg: Docker is required
+    cmds:
+      - |
+        if docker inspect {{.DOCKER_CONTAINER}} >/dev/null 2>&1; then
+          docker stop {{.DOCKER_CONTAINER}} >/dev/null
+          docker rm {{.DOCKER_CONTAINER}} >/dev/null
+          echo -e "{{.GREEN}}[docker:stop]{{.RESET}} stopped"
+        else
+          echo -e "{{.YELLOW}}[docker:stop]{{.RESET}} no container"
+        fi
+
+  docker:remove:
+    desc: Remove the container, the image and the data volume
+    cmds:
+      - task: docker:stop
+      - docker rmi {{.DOCKER_IMAGE}} 2>/dev/null || true
+      - docker volume rm {{.DOCKER_DATA}} 2>/dev/null || true
+      - echo -e "{{.GREEN}}[docker:remove]{{.RESET}} removed"
 
   diagram:
     desc: Generate the database and architecture diagrams
