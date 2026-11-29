@@ -107,6 +107,41 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert render(view) =~ "←"
   end
 
+  test "non-admins cannot open the admin settings tab", %{conn: conn, character: character} do
+    {:ok, view, _html} = conn |> login(character) |> live(~p"/dashboard")
+
+    refute Accounts.admin?(character)
+
+    html = render_click(view, "open-settings", %{"tab" => "admin"})
+
+    assert has_element?(view, "#settings-widget")
+    refute html =~ "Add corporation"
+    refute html =~ ">Branding<"
+
+    html = render_click(view, "settings-tab", %{"tab" => "admin"})
+
+    refute html =~ "Add corporation"
+    assert html =~ "Admin access required"
+  end
+
+  test "a rejected map background is not applied", %{conn: conn, character: character} do
+    {:ok, view, _html} = conn |> login(character) |> live(~p"/dashboard")
+
+    view |> element("#settings-button") |> render_click()
+    view |> render_click("settings-tab", %{"tab" => "map"})
+
+    form = element(view, ~s|#settings-widget form[phx-change="map-background"]|)
+
+    html = render_change(form, %{background: "https://cdn.test/bg.png"})
+    assert html =~ "background-image: url("
+    assert html =~ "cdn.test/bg.png"
+
+    html = render_change(form, %{background: "https://cdn.test/x');color:red"})
+
+    assert html =~ "cdn.test/bg.png"
+    refute html =~ "cdn.test/x"
+  end
+
   test "row guides label rows by depth and span the chain edges", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/dashboard")
 

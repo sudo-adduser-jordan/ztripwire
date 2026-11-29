@@ -39,6 +39,7 @@ defmodule ZtripwireWeb.LiveComponents.SettingsLive do
   attr :presences, :map, default: %{}
   attr :current_user, :map, default: nil
   attr :demo?, :boolean, default: false
+  attr :admin?, :boolean, default: false
   attr :mask_members, :map, default: nil
   attr :mask_corporations, :map, default: nil
   attr :branding, :map, default: nil
@@ -105,6 +106,7 @@ defmodule ZtripwireWeb.LiveComponents.SettingsLive do
           />
           <ThemesLive.settings_themes_live settings_tab={@settings_tab} />
           <AdminLive.settings_admin_live
+            :if={@admin?}
             settings_tab={@settings_tab}
             character={@character}
             masks={@admin_masks}

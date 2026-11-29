@@ -2,57 +2,106 @@ defmodule ZtripwireWeb.ApiController do
   use ZtripwireWeb, :controller
 
   alias Ztripwire.Mapping
+  alias Ztripwire.Masks
 
   plug :require_api_token
 
-  def signatures(conn, %{"mask_id" => mask_id}) do
-    with {mask_id, ""} <- Integer.parse(mask_id) do
-      systems = Mapping.list_systems(mask_id)
+  def signatures(conn, params) do
+    respond(conn, params["mask_id"], fn mask ->
+      systems = Mapping.list_systems(mask.id)
 
       data =
         Enum.flat_map(systems, fn s ->
           Enum.map(Mapping.list_signatures(s.id), &sig_json(&1, s))
         end)
 
-      json(conn, %{signatures: data})
-    else
-      _ -> conn |> put_status(:bad_request) |> json(%{error: "mask_id required"})
-    end
+      %{signatures: data}
+    end)
   end
 
-  def wormholes(conn, %{"mask_id" => mask_id}) do
-    with {mask_id, ""} <- Integer.parse(mask_id) do
+  def wormholes(conn, params) do
+    respond(conn, params["mask_id"], fn mask ->
       data =
-        Enum.map(Mapping.list_connections_with_endpoints(mask_id), fn {c, from, to} ->
+        Enum.map(Mapping.list_connections_with_endpoints(mask.id), fn {c, from, to} ->
           wormhole_json(c, from, to)
         end)
 
-      json(conn, %{wormholes: data})
-    else
-      _ -> conn |> put_status(:bad_request) |> json(%{error: "mask_id required"})
-    end
+      %{wormholes: data}
+    end)
   end
 
-  def comments(conn, %{"mask_id" => mask_id}) do
-    with {mask_id, ""} <- Integer.parse(mask_id) do
-      systems = Mapping.list_systems(mask_id)
+  def comments(conn, params) do
+    respond(conn, params["mask_id"], fn mask ->
+      systems = Mapping.list_systems(mask.id)
 
       data =
         Enum.flat_map(systems, fn s ->
           Enum.map(Mapping.list_comments(s.id), &comment_json(&1, s))
         end)
 
-      json(conn, %{comments: data})
-    else
-      _ -> conn |> put_status(:bad_request) |> json(%{error: "mask_id required"})
+      %{comments: data}
+    end)
+  end
+
+  def statistics(conn, params) do
+    respond(conn, params["mask_id"], fn mask -> Mapping.map_statistics(mask.id) end)
+  end
+
+  defp respond(conn, mask_id, build) do
+    case fetch_mask(mask_id) do
+      {:ok, mask} ->
+        conn
+        |> track_mask(mask)
+        |> json(build.(mask))
+
+      {:error, :invalid} ->
+        conn |> put_status(:bad_request) |> json(%{error: "mask_id required"})
+
+      {:error, :unknown} ->
+        conn |> put_status(:not_found) |> json(%{error: "unknown mask"})
     end
   end
 
-  def statistics(conn, %{"mask_id" => mask_id}) do
-    with {mask_id, ""} <- Integer.parse(mask_id) do
-      json(conn, Mapping.map_statistics(mask_id))
-    else
-      _ -> conn |> put_status(:bad_request) |> json(%{error: "mask_id required"})
+  defp fetch_mask(mask_id) do
+    case Integer.parse(to_string(mask_id)) do
+      {id, ""} ->
+        case Masks.get_mask(id) do
+          %{} = mask -> if allowed_mask?(mask), do: {:ok, mask}, else: {:error, :unknown}
+          nil -> {:error, :unknown}
+        end
+
+      _ ->
+        {:error, :invalid}
+    end
+  end
+
+  defp allowed_mask?(mask) do
+    case allowed_mask_ids() do
+      [] -> true
+      ids -> mask.id in ids
+    end
+  end
+
+  defp allowed_mask_ids do
+    "ZTRIPWIRE_API_MASKS"
+    |> System.get_env()
+    |> to_string()
+    |> String.split(",", trim: true)
+    |> Enum.flat_map(fn value ->
+      case Integer.parse(String.trim(value)) do
+        {id, ""} -> [id]
+        _ -> []
+      end
+    end)
+  end
+
+  defp track_mask(conn, mask) do
+    case conn.private[:wide_event] do
+      %{} = event ->
+        put_private(conn, :wide_event, Ztripwire.Log.put(event, :mask_id, mask.id))
+
+      _ ->
+        conn
     end
   end
 

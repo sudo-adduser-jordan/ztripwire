@@ -131,6 +131,7 @@ defmodule ZtripwireWeb.AuthController do
         Ztripwire.Accounts.bump_stats(character.id, login_count: 1)
 
         conn
+        |> configure_session(renew: true)
         |> SessionUser.put(character)
         |> redirect(to: "/Jita")
 

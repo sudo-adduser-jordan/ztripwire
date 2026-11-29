@@ -1154,10 +1154,9 @@ defmodule ZtripwireWeb.DashboardLive do
 
   def handle_event("settings-tab", %{"tab" => tab}, socket)
       when tab in @settings_tabs do
-    if tab == "admin" and not admin?(socket) do
-      {:noreply, put_flash(socket, :error, "Admin access required")}
-    else
-      {:noreply, assign(socket, :settings_tab, tab)}
+    case authorize_tab(socket, tab) do
+      {:ok, socket} -> {:noreply, assign(socket, :settings_tab, tab)}
+      {:error, socket} -> {:noreply, socket}
     end
   end
 
@@ -1165,7 +1164,13 @@ defmodule ZtripwireWeb.DashboardLive do
 
   def handle_event("open-settings", %{"tab" => tab}, socket)
       when tab in @settings_tabs do
-    {:noreply, socket |> assign(:settings_open, true) |> assign(:settings_tab, tab)}
+    case authorize_tab(socket, tab) do
+      {:ok, socket} ->
+        {:noreply, socket |> assign(:settings_open, true) |> assign(:settings_tab, tab)}
+
+      {:error, socket} ->
+        {:noreply, assign(socket, :settings_open, true)}
+    end
   end
 
   def handle_event("open-settings", _params, socket), do: {:noreply, socket}
@@ -2239,7 +2244,18 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp admin?(%{assigns: %{character: character}}), do: Accounts.admin?(character)
+  defp admin?(%{character: character}), do: Accounts.admin?(character)
   defp admin?(_), do: false
+
+  defp authorize_tab(socket, "admin") do
+    if admin?(socket) do
+      {:ok, socket}
+    else
+      {:error, put_flash(socket, :error, "Admin access required")}
+    end
+  end
+
+  defp authorize_tab(socket, _tab), do: {:ok, socket}
 
   defp assign_branding(socket) do
     branding = Accounts.branding()
@@ -2603,7 +2619,7 @@ defmodule ZtripwireWeb.DashboardLive do
           errors: changeset_errors(changeset)
         })
 
-        assign(socket, key, value)
+        socket
     end
   end
 
@@ -2620,7 +2636,7 @@ defmodule ZtripwireWeb.DashboardLive do
           errors: changeset_errors(changeset)
         })
 
-        assign(socket, attrs)
+        socket
     end
   end
 

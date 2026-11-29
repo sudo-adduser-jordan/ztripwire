@@ -95,7 +95,15 @@ if config_env() == :prod do
     journal_mode: :wal,
     busy_timeout: 5000
 
-  host = System.get_env("PHX_HOST") || "example.com"
+  host = System.get_env("PHX_HOST")
+
+  if host in [nil, ""] do
+    raise """
+    environment variable PHX_HOST is missing.
+    Set it to the public host used for generated URLs and the LiveView origin check.
+    For example: tripwire.example.com
+    """
+  end
 
   config :ztripwire, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 

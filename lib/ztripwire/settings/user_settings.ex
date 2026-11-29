@@ -73,7 +73,9 @@ defmodule Ztripwire.Settings.UserSettings do
     |> validate_number(:line_weight, greater_than_or_equal_to: 1, less_than_or_equal_to: 5)
     |> validate_number(:node_spacing, greater_than_or_equal_to: 50, less_than_or_equal_to: 200)
     |> validate_number(:map_scale, greater_than_or_equal_to: 50, less_than_or_equal_to: 200)
-    |> validate_format(:map_background, ~r{^https://\S+$}, message: "must be an https URL")
+    |> validate_format(:map_background, ~r{\Ahttps://[A-Za-z0-9\-._~:/?#\[\]@!$&*+,;=%]+\z},
+      message: "must be an https URL"
+    )
     |> validate_length(:map_background, max: 2048)
   end
 end

@@ -16,6 +16,7 @@ defmodule ZtripwireWeb.ConnCase do
 
   setup tags do
     Ztripwire.DataCase.setup_sandbox(tags)
+    Ztripwire.RateLimit.reset()
     {:ok, conn: Phoenix.ConnTest.build_conn()}
   end
 end

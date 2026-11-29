@@ -72,6 +72,11 @@ defmodule ZtripwireWeb.Router do
 
   pipeline :api do
     plug :accepts, ["json"]
+    plug ZtripwireWeb.Plugs.RateLimit, bucket: :api, limit: 60, mode: :api
+  end
+
+  pipeline :auth_limit do
+    plug ZtripwireWeb.Plugs.RateLimit, bucket: :auth, limit: 30, mode: :browser
   end
 
   scope "/api", ZtripwireWeb do
@@ -90,7 +95,7 @@ defmodule ZtripwireWeb.Router do
   end
 
   scope "/auth", ZtripwireWeb do
-    pipe_through :browser
+    pipe_through [:browser, :auth_limit]
     post "/session/mask/:id", AuthController, :mask_session
     post "/session/:eve_id", AuthController, :switch_session
     get "/:provider", AuthController, :request

@@ -35,9 +35,20 @@ dev_bind_ip =
     _ -> {127, 0, 0, 1}
   end
 
+dev_port = String.to_integer(System.get_env("PORT", "4000"))
+
+dev_check_origin =
+  case System.get_env("DEV_BIND_ALL") do
+    value when value in ["1", "true"] ->
+      false
+
+    _ ->
+      ["http://localhost:#{dev_port}", "http://127.0.0.1:#{dev_port}"]
+  end
+
 config :ztripwire, ZtripwireWeb.Endpoint,
   http: [ip: dev_bind_ip],
-  check_origin: false,
+  check_origin: dev_check_origin,
   code_reloader: true,
   debug_errors: true,
   secret_key_base: secret_key_base,

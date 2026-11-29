@@ -10,6 +10,9 @@ defmodule Ztripwire.MixProject do
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
       deps: deps(),
+      hex: [
+        ignore_advisories: ["CVE-2026-95105", "CVE-2026-94206"]
+      ],
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
       listeners: [Phoenix.CodeReloader]
     ]

@@ -390,7 +390,7 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
         </ul>
         <div
           class="relative min-h-0 w-full flex-1 bg-cover bg-center bg-no-repeat"
-          style={if @map_background, do: "background-image: url('#{@map_background}')"}
+          style={background_style(@map_background)}
         >
           <svg
             :if={@show_row_guides}
@@ -718,6 +718,16 @@ defmodule ZtripwireWeb.LiveComponents.MapLive do
       nil -> nil
     end
   end
+
+  defp background_style(nil), do: nil
+
+  defp background_style(url) when is_binary(url) do
+    if Regex.match?(~r{\Ahttps://[A-Za-z0-9\-._~:/?#\[\]@!$&*+,;=%]+\z}, url) do
+      "background-image: url('#{url}')"
+    end
+  end
+
+  defp background_style(_), do: nil
 
   defp edge_ink(conn, from, to) do
     cond do

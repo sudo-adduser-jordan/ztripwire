@@ -135,6 +135,15 @@ defmodule Ztripwire.SettingsTest do
 
     assert %{map_background: [_]} = errors_on(changeset)
     assert {:error, _} = Settings.update(character, %{map_background: "javascript:alert(1)"})
+
+    assert {:error, _} =
+             Settings.update(character, %{map_background: "https://cdn.test/x');color:red"})
+
+    assert {:error, _} =
+             Settings.update(character, %{map_background: "https://cdn.test/a b.png"})
+
+    assert {:error, _} =
+             Settings.update(character, %{map_background: "https://cdn.test/a\"b.png"})
   end
 
   test "update/2 rejects invalid preferences", %{character: character} do

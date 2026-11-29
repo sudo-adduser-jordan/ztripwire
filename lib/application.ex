@@ -9,6 +9,7 @@ defmodule Ztripwire.Application do
       Ztripwire.Vault,
       Ztripwire.ESI.TokenCache,
       Ztripwire.ESI.Client,
+      Ztripwire.RateLimit,
       Ztripwire.Systems.Catalog,
       Ztripwire.Systems.Gates,
       {Phoenix.PubSub, name: Ztripwire.PubSub},
