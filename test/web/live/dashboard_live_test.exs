@@ -3088,10 +3088,11 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert map_system_id == system.id
   end
 
-  test "wormhole statistics replace the chart with the kill stream", %{
+  test "wormhole statistics show the kill graph and keep the feed toggle", %{
     conn: conn,
     character: character
   } do
+    {:ok, character} = Accounts.update_character(character, %{refresh_token: "refresh-token"})
     {mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
     [map] = Mapping.list_maps_for_mask(mask.id)
 
@@ -3105,9 +3106,39 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
     render_patch(view, "/" <> hole.name)
 
-    refute has_element?(view, "#system-chart")
-    refute has_element?(view, "#system-feed-toggle")
+    assert has_element?(view, "#system-chart")
+    assert has_element?(view, "#system-feed-toggle", "Feed")
+    refute has_element?(view, "#system-set-destination")
+    refute has_element?(view, ~s(button[phx-value-series="jumps"]))
+    refute has_element?(view, ~s(button[phx-value-series="npc_kills"]))
+    assert has_element?(view, ~s(button[phx-value-series="ship_kills"]))
+    assert has_element?(view, ~s(button[phx-value-series="pod_kills"]))
+
+    view |> element("#system-feed-toggle") |> render_click()
+
     assert render(view) =~ "Recent kills"
+    refute has_element?(view, "#system-chart")
+    assert has_element?(view, "#system-feed-toggle", "Graph")
+
+    view |> element("#system-feed-toggle") |> render_click()
+
+    assert has_element?(view, "#system-chart")
+    refute render(view) =~ "Recent kills"
+  end
+
+  test "k-space statistics keep the full legend and the destination action", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, character} = Accounts.update_character(character, %{refresh_token: "refresh-token"})
+    setup_with_system(%{character: character}, "Jita")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    assert has_element?(view, "#system-chart")
+    assert has_element?(view, "#system-set-destination")
+    assert has_element?(view, ~s(button[phx-value-series="jumps"]))
+    assert has_element?(view, ~s(button[phx-value-series="npc_kills"]))
   end
 
   test "the feed toggle swaps the graph for the kill stream", %{

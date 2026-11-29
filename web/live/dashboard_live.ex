@@ -404,6 +404,11 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
+  def handle_info({:set_destination, solar_system_id}, socket)
+      when is_integer(solar_system_id) and solar_system_id >= 31_000_000 do
+    {:noreply, put_flash(socket, :error, "Autopilot is available for k-space systems only")}
+  end
+
   def handle_info({:set_destination, solar_system_id}, socket) do
     case socket.assigns[:character] do
       %{refresh_token: token} = character when not is_nil(token) ->
@@ -620,7 +625,11 @@ defmodule ZtripwireWeb.DashboardLive do
        |> assign(:chart_data, data)
        |> push_event(
          "system-chart-data",
-         chart_payload(data, socket.assigns[:chart_hidden] || MapSet.new())
+         chart_payload(
+           data,
+           socket.assigns[:chart_hidden] || MapSet.new(),
+           chart_series(socket.assigns[:chart_system])
+         )
        )}
     else
       {:noreply, socket}
@@ -1264,7 +1273,14 @@ defmodule ZtripwireWeb.DashboardLive do
     {:noreply,
      socket
      |> put_setting(:chart_hidden, hidden)
-     |> push_event("system-chart-data", chart_payload(socket.assigns.chart_data, hidden))}
+     |> push_event(
+       "system-chart-data",
+       chart_payload(
+         socket.assigns.chart_data,
+         hidden,
+         chart_series(socket.assigns[:chart_system])
+       )
+     )}
   end
 
   def handle_event("chart-toggle-series", _params, socket), do: {:noreply, socket}
@@ -4270,7 +4286,7 @@ defmodule ZtripwireWeb.DashboardLive do
         end)
       end
 
-      if not demo? and (view == "feed" or not Ztripwire.Systems.esi_resolvable?(system)) do
+      if not demo? and view == "feed" do
         Task.start(fn ->
           send(
             pid,
@@ -4370,13 +4386,9 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp chart_fallback(system, labels, width, now, since) do
     {ship_kills, pod_kills} =
-      if Ztripwire.Systems.esi_resolvable?(system) do
-        case Ztripwire.ZKill.kill_history(system.solar_system_id, since: since) do
-          {:ok, kills} -> Ztripwire.ZKill.bucket(kills, now, length(labels), width)
-          {:error, _} -> {List.duplicate(0, length(labels)), List.duplicate(0, length(labels))}
-        end
-      else
-        {List.duplicate(0, length(labels)), List.duplicate(0, length(labels))}
+      case Ztripwire.ZKill.kill_history(system.solar_system_id, since: since) do
+        {:ok, kills} -> Ztripwire.ZKill.bucket(kills, now, length(labels), width)
+        {:error, _} -> {List.duplicate(0, length(labels)), List.duplicate(0, length(labels))}
       end
 
     {jumps, npc_kills} =
@@ -4405,7 +4417,7 @@ defmodule ZtripwireWeb.DashboardLive do
   defp range_labels("week"), do: ["7d", "6d", "5d", "4d", "3d", "2d", "1d", "0d"]
   defp range_labels(_), do: ["24h", "21h", "18h", "15h", "12h", "9h", "6h", "3h", "0h"]
 
-  defp chart_payload(data, hidden) do
+  defp chart_payload(data, hidden, series) do
     data = data || %{labels: [], jumps: [], ship_kills: [], pod_kills: [], npc_kills: []}
 
     %{
@@ -4414,8 +4426,17 @@ defmodule ZtripwireWeb.DashboardLive do
       "ship_kills" => data.ship_kills,
       "pod_kills" => data.pod_kills,
       "npc_kills" => data.npc_kills,
-      "hidden" => MapSet.to_list(hidden)
+      "hidden" => MapSet.to_list(hidden),
+      "series" => series
     }
+  end
+
+  defp chart_series(nil), do: []
+
+  defp chart_series(system) do
+    if Ztripwire.Systems.esi_resolvable?(system),
+      do: ["jumps", "ship_kills", "pod_kills", "npc_kills"],
+      else: ["ship_kills", "pod_kills"]
   end
 
   defp flash_changeset_errors(socket, changeset) do

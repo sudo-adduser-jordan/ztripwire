@@ -152,6 +152,7 @@ function readDataset(dom) {
     return {
         labels: parse('labels'),
         hidden: parse('hidden'),
+        series: parse('series'),
         values: {
             ship_kills: parse('shipKills'),
             pod_kills: parse('podKills'),
@@ -161,17 +162,18 @@ function readDataset(dom) {
     }
 }
 
-function applyData({ labels, hidden, values }) {
+function applyData({ labels, hidden, series, values }) {
     if (!stackedChart) return
     const hiddenSet = new Set(hidden || [])
-    const series = seriesTemplates
-        .filter(({ key }) => !hiddenSet.has(key))
+    const activeSet = Array.isArray(series) && series.length > 0 ? new Set(series) : null
+    const seriesOptions = seriesTemplates
+        .filter(({ key }) => !hiddenSet.has(key) && (!activeSet || activeSet.has(key)))
         .map((template) => seriesOption(template, (values || {})[template.key]))
 
     stackedChart.setOption(
         {
             xAxis: [{ data: labels || [] }],
-            series,
+            series: seriesOptions,
         },
         { replaceMerge: ['series'] }
     )
@@ -200,6 +202,7 @@ function updateSystemChart(payload) {
     applyData({
         labels: payload.labels || [],
         hidden: payload.hidden || [],
+        series: payload.series || [],
         values: {
             ship_kills: payload.ship_kills || [],
             pod_kills: payload.pod_kills || [],

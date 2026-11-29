@@ -226,25 +226,15 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
                 {link.label}
               </a>
               <button
-                :if={character?(@character)}
+                :if={character?(@character) and waypoint_available?(@chart_system)}
                 id="system-set-destination"
                 type="button"
                 class="link link-hover opacity-70 hover:opacity-100 disabled:opacity-40"
-                disabled={
-                  !waypoint_available?(@chart_system) or
-                    !scope?(@character, "esi-ui.write_waypoint.v1")
-                }
+                disabled={!scope?(@character, "esi-ui.write_waypoint.v1")}
                 title={
-                  cond do
-                    not scope?(@character, "esi-ui.write_waypoint.v1") ->
-                      "Log in again to grant autopilot access"
-
-                    not waypoint_available?(@chart_system) ->
-                      "Autopilot is available for k-space systems only"
-
-                    true ->
-                      "Set autopilot destination"
-                  end
+                  if scope?(@character, "esi-ui.write_waypoint.v1"),
+                    do: "Set autopilot destination",
+                    else: "Log in again to grant autopilot access"
                 }
                 phx-click="set-destination"
                 phx-value-solar={@chart_system.solar_system_id}
@@ -286,6 +276,7 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
             data-pod-kills={Jason.encode!(@chart_data[:pod_kills] || [])}
             data-npc-kills={Jason.encode!(@chart_data[:npc_kills] || [])}
             data-hidden={Jason.encode!(hidden_series(@chart_hidden))}
+            data-series={Jason.encode!(chart_series(@chart_system))}
             phx-update="ignore"
             class="min-h-0 w-full flex-1"
           >
@@ -293,9 +284,10 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
           <.chart_legend
             :if={chart_visible?(@chart_system) and @chart_view == "graph"}
             chart_hidden={@chart_hidden}
+            system={@chart_system}
           />
           <.kill_stream
-            :if={@chart_system && (not chart_visible?(@chart_system) or @chart_view == "feed")}
+            :if={@chart_system && @chart_view == "feed"}
             kills={@kill_stream}
           />
           <.system_selector
@@ -319,7 +311,14 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
   defp range_title(_), do: "Show last 24 hours"
 
   defp chart_visible?(nil), do: false
-  defp chart_visible?(system), do: Systems.esi_resolvable?(system)
+  defp chart_visible?(%{solar_system_id: id}) when is_integer(id), do: true
+  defp chart_visible?(_), do: false
+
+  defp chart_series(system) do
+    if Systems.esi_resolvable?(system),
+      do: ["jumps", "ship_kills", "pod_kills", "npc_kills"],
+      else: ["ship_kills", "pod_kills"]
+  end
 
   defp character?(nil), do: false
   defp character?(%{refresh_token: token}), do: not is_nil(token)
@@ -453,11 +452,13 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
   end
 
   attr :chart_hidden, :any, default: nil
+  attr :system, :any, default: nil
 
   defp chart_legend(assigns) do
     ~H"""
     <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-2 pt-1 pb-3 text-[11px]">
       <.legend_toggle
+        :if={Systems.esi_resolvable?(@system)}
         series="jumps"
         label="Jumps"
         color="#91cc75"
@@ -476,6 +477,7 @@ defmodule ZtripwireWeb.LiveComponents.SystemLive do
         hidden={hidden?(@chart_hidden, "ship_kills")}
       />
       <.legend_toggle
+        :if={Systems.esi_resolvable?(@system)}
         series="npc_kills"
         label="NPC Kills"
         color="#5470c6"
