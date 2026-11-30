@@ -50,6 +50,13 @@
       "skillPath": "skills/logs/SKILL.md",
       "computedHash": "3d0127e3adb88fc2d2c5edc2e401a226d6a7f21cad1d441b51c12420411d90b7"
     },
+    "modern-web-guidance": {
+      "source": "GoogleChrome/modern-web-guidance",
+      "commit": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
+      "sourceType": "github",
+      "skillPath": "skills/modern-web-guidance/SKILL.md",
+      "computedHash": "1a97aea5d1c5abbf1b7b022ae7a2833a014627f741ba3cbd8cb6249a3ab359db"
+    },
     "security-best-practices": {
       "source": "openai/skills",
       "commit": "49f948faa9258a0c61caceaf225e179651397431",
