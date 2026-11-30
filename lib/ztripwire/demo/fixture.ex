@@ -1129,7 +1129,7 @@ defmodule Ztripwire.Demo.Fixture do
       systems: @systems,
       links: @links,
       signatures: @signatures,
-      notes: [@paste]
+      notes: []
     }
   end
 

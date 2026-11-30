@@ -23,7 +23,6 @@ defmodule Ztripwire.DemoTest do
 
     jita = Enum.find(systems, &(&1.name == "Jita"))
     notes = Demo.list_comments(state, jita.id)
-    assert Enum.any?(notes, &(&1.body == Fixture.paste()))
     assert Enum.map(notes, & &1.body) |> Enum.any?(&String.starts_with?(&1, "# Shortcuts"))
   end
 
