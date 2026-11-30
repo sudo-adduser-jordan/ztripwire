@@ -34,11 +34,13 @@ defmodule ZtripwireWeb.DashboardLive do
   def mount(_params, session, socket) do
     case session_character(session) do
       {:ok, character} ->
-        {:ok,
-         socket
-         |> provision(character, session)
-         |> track_viewer()
-         |> ensure_character_pollers()}
+        case provision(socket, character, session) do
+          {:ok, socket} ->
+            {:ok, socket |> track_viewer() |> ensure_character_pollers()}
+
+          {:error, socket} ->
+            {:ok, socket}
+        end
 
       :expired ->
         {:ok,
@@ -2727,11 +2729,26 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp provision(socket, character, session) do
     characters = session_characters(session, character)
-    default_mask = ensure_character_masks(character, characters)
-    masks = Masks.list_masks_for_characters(characters)
-    mask = restore_mask(default_mask, session, masks)
-    {map, socket} = personal_map(socket, mask)
 
+    case ensure_character_masks(character, characters) do
+      {:ok, default_mask} ->
+        masks = Masks.list_masks_for_characters(characters)
+        mask = restore_mask(default_mask, session, masks)
+
+        case mount_map(socket, mask) do
+          {:ok, map, socket} ->
+            {:ok, provision_chain(socket, character, characters, masks, mask, map)}
+
+          {:error, reason} ->
+            provision_error(socket, character, reason)
+        end
+
+      {:error, reason} ->
+        provision_error(socket, character, reason)
+    end
+  end
+
+  defp provision_chain(socket, character, characters, masks, mask, map) do
     admin_masks = admin_masks_for(character)
     socket = ensure_jita_system(socket, map)
     settings = Settings.assigns(character)
@@ -2767,6 +2784,21 @@ defmodule ZtripwireWeb.DashboardLive do
     |> subscribe_to_mask(map.mask_id)
     |> schedule_topbar_load()
     |> schedule_chart_refresh()
+  end
+
+  defp provision_error(socket, character, reason) do
+    Ztripwire.Log.error(%{
+      event: "provision_failed",
+      character_id: character.id,
+      error: Ztripwire.Log.error_from(reason)
+    })
+
+    socket =
+      socket
+      |> put_flash(:error, "Could not load your chain, try again")
+      |> redirect(to: "/")
+
+    {:error, socket}
   end
 
   defp assign_blank_view(socket) do
@@ -2810,15 +2842,33 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp ensure_character_masks(character, characters) do
-    {:ok, mask} = Masks.ensure_personal_mask(character)
-    _ = Masks.add_membership(mask, character)
+    case Masks.ensure_personal_mask(character) do
+      {:ok, mask} ->
+        _ = Masks.add_membership(mask, character)
 
-    Enum.each(Enum.uniq_by([character | characters], & &1.id), fn entry ->
-      _ = Masks.ensure_corporation_mask(entry)
-      _ = Masks.ensure_alliance_mask(entry)
-    end)
+        Enum.each(Enum.uniq_by([character | characters], & &1.id), fn entry ->
+          _ = Masks.ensure_corporation_mask(entry)
+          _ = Masks.ensure_alliance_mask(entry)
+        end)
 
-    mask
+        {:ok, mask}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp mount_map(socket, mask) do
+    case Data.list_maps_for_mask(data(socket), mask.id) do
+      [map | _] ->
+        {:ok, map, socket}
+
+      [] ->
+        case Data.create_map(data(socket), %{name: "Home", mask_id: mask.id}) do
+          {{:ok, map}, data} -> {:ok, map, put_data(socket, data)}
+          {{:error, reason}, _data} -> {:error, reason}
+        end
+    end
   end
 
   defp personal_map(socket, mask) do
@@ -2903,7 +2953,22 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp switch_character(socket, character) do
-    mask = ensure_character_masks(character, socket.assigns.characters)
+    case ensure_character_masks(character, socket.assigns.characters) do
+      {:ok, mask} ->
+        switch_character_to(socket, character, mask)
+
+      {:error, reason} ->
+        Ztripwire.Log.error(%{
+          event: "character_switch_failed",
+          character_id: character.id,
+          error: Ztripwire.Log.error_from(reason)
+        })
+
+        put_flash(socket, :error, "Could not switch character, try again")
+    end
+  end
+
+  defp switch_character_to(socket, character, mask) do
     {map, socket} = personal_map(socket, mask)
     socket = ensure_jita_system(socket, map)
     settings = Settings.assigns(character)
