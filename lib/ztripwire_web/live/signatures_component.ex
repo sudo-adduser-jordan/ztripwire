@@ -113,7 +113,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
   defp mass_label("critical"), do: "Critical"
   defp mass_label(other), do: to_string(other)
 
-  defp mass_text_class("stable"), do: "opacity-60"
+  defp mass_text_class("stable"), do: "text-success"
   defp mass_text_class("destab"), do: "text-warning"
   defp mass_text_class("critical"), do: "text-error"
   defp mass_text_class(_), do: "opacity-40"
@@ -692,7 +692,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
   defp life_label(:critical), do: "Critical"
   defp life_label(:expired), do: "Expired"
 
-  defp life_text_class(:stable), do: "opacity-60"
+  defp life_text_class(:stable), do: "text-success"
   defp life_text_class(:eol), do: "text-warning"
   defp life_text_class(:critical), do: "text-error"
   defp life_text_class(:expired), do: "text-error"
