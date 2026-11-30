@@ -251,8 +251,27 @@ defmodule ZtripwireWeb.DashboardLive do
     tracked = tracked_character(socket) || socket.assigns.character
     presence = tracked && Map.get(presences, tracked.eve_id, %{})
 
+    known_space_locations =
+      state
+      |> Demo.characters()
+      |> Enum.reduce(%{}, fn character, acc ->
+        location = Map.get(state.locations, character.eve_id, %{})
+
+        case location[:solar_system_id] do
+          solar when is_integer(solar) ->
+            Map.put(acc, character.eve_id, %{
+              solar_system_id: solar,
+              system_name: location[:system_name]
+            })
+
+          _ ->
+            acc
+        end
+      end)
+
     socket
     |> assign(:presences, presences)
+    |> assign(:known_space_locations, known_space_locations)
     |> assign(:current_system_name, presence[:system_name])
     |> assign(:character_online, presence[:online])
     |> assign(:tq_online, true)
@@ -296,12 +315,17 @@ defmodule ZtripwireWeb.DashboardLive do
       |> assign(:maps, Demo.list_maps_for_mask(state, mask.id))
       |> assign_topbar_defaults()
       |> assign(settings)
+      |> assign(
+        :thera_entries,
+        if(settings.include_thera, do: Ztripwire.Demo.EVEScout.entries(), else: [])
+      )
       |> ensure_favorites()
       |> assign_layouts()
 
     socket
     |> assign(:systems, chain_systems(socket, map))
     |> assign(:connections, Demo.list_connections_with_endpoints(state, map.mask_id))
+    |> assign_demo_presence()
     |> refresh_occupants()
     |> apply_tree_layout(settings.map_layout)
     |> assign_blank_view()
@@ -309,7 +333,6 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:claim_admin_modal?, false)
     |> assign(:branding, branding)
     |> assign(:page_title, if(branding, do: branding.name, else: "zTripwire"))
-    |> assign_demo_presence()
     |> assign(:sso_configured?, Ztripwire.SSO.configured?())
     |> schedule_topbar_load()
     |> schedule_chart_refresh()
@@ -352,6 +375,38 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   @impl true
+  def handle_info(:load_thera, %{assigns: %{include_thera: true, map: map}} = socket)
+      when not is_nil(map) do
+    pid = self()
+    map_id = map.id
+
+    Task.start(fn ->
+      send(pid, {:thera_loaded, map_id, Ztripwire.EVEScout.signatures()})
+    end)
+
+    {:noreply, socket}
+  end
+
+  def handle_info(:load_thera, socket), do: {:noreply, socket}
+
+  def handle_info({:thera_loaded, map_id, result}, socket) do
+    active? =
+      socket.assigns[:include_thera] and
+        match?(%{id: ^map_id}, socket.assigns[:map])
+
+    if active? do
+      socket =
+        case result do
+          {:ok, entries} -> assign(socket, :thera_entries, entries)
+          _ -> assign(socket, :thera_entries, [])
+        end
+
+      {:noreply, apply_tree_layout(socket, socket.assigns.map_layout || "top")}
+    else
+      {:noreply, socket}
+    end
+  end
+
   def handle_info({:map_updated, mask_id}, %{assigns: %{map: map}} = socket)
       when not is_nil(map) and mask_id == map.mask_id do
     {:noreply,
@@ -656,18 +711,30 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_info({:topbar_loaded, data}, socket) do
-    {:noreply,
-     socket
-     |> assign(:tq_online, data.tq_online)
-     |> assign(:tq_players, data.tq_players)
-     |> assign(
-       :current_system_name,
-       data.current_system_name || socket.assigns.current_system_name
-     )
-     |> assign(:character_online, data.character_online)
-     |> assign(:presences, data.presences)
-     |> assign(:topbar_now, data.now)
-     |> refresh_occupants()}
+    previous_locations = socket.assigns[:known_space_locations] || %{}
+    locations = Map.get(data, :known_space_locations, %{})
+
+    socket =
+      socket
+      |> assign(:tq_online, data.tq_online)
+      |> assign(:tq_players, data.tq_players)
+      |> assign(
+        :current_system_name,
+        data.current_system_name || socket.assigns.current_system_name
+      )
+      |> assign(:character_online, data.character_online)
+      |> assign(:presences, data.presences)
+      |> assign(:known_space_locations, locations)
+      |> assign(:topbar_now, data.now)
+
+    socket =
+      if socket.assigns[:show_all] and locations != previous_locations and socket.assigns[:map] do
+        apply_tree_layout(socket, socket.assigns.map_layout || "top")
+      else
+        socket
+      end
+
+    {:noreply, refresh_occupants(socket)}
   end
 
   def handle_info({:system_info_loaded, solar_system_id, info}, socket) do
@@ -807,6 +874,7 @@ defmodule ZtripwireWeb.DashboardLive do
          |> assign(:systems, chain_systems(socket, map))
          |> assign(:connections, Data.list_connections_with_endpoints(data(socket), map.mask_id))
          |> refresh_map_favorites()
+         |> apply_tree_layout_with_home(socket.assigns[:map_layout] || "top", map)
          |> assign(:selected_system_id, nil)
          |> assign(:selected_system_name, nil)
          |> assign(:chart_system, nil)
@@ -1096,16 +1164,20 @@ defmodule ZtripwireWeb.DashboardLive do
         {:noreply, put_flash(socket, :error, "Open a map first")}
 
       map ->
-        socket = sync_thera_links(socket, map, true)
-        socket = socket |> apply_tree_layout_with_home(socket.assigns.map_layout || "top", map)
+        if socket.assigns[:include_thera] do
+          socket = sync_thera_links(socket, map, true)
+          socket = socket |> apply_tree_layout_with_home(socket.assigns.map_layout || "top", map)
 
-        zoom = map_zoom(socket)
-        {x, y} = Mapping.home_center(pan_systems(socket), map, zoom)
+          zoom = map_zoom(socket)
+          {x, y} = Mapping.home_center(pan_systems(socket), map, zoom)
 
-        {:noreply,
-         socket
-         |> assign(:maps, Data.list_maps_for_mask(data(socket), map.mask_id))
-         |> push_event("reset-pan", %{x: x, y: y, zoom: zoom})}
+          {:noreply,
+           socket
+           |> assign(:maps, Data.list_maps_for_mask(data(socket), map.mask_id))
+           |> push_event("reset-pan", %{x: x, y: y, zoom: zoom})}
+        else
+          {:noreply, put_flash(socket, :error, "Enable Include Thera chain first")}
+        end
     end
   end
 
@@ -2413,11 +2485,15 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp apply_tree_layout_with_home(%{assigns: assigns} = socket, layout, map) do
     spacing = spacing_factor(assigns[:node_spacing])
-    systems = chain_systems(socket, map)
-    connections = Data.list_connections_with_endpoints(data(socket), map.mask_id)
+    chain = chain_systems(socket, map)
+    chain_connections = Data.list_connections_with_endpoints(data(socket), map.mask_id)
+    thera = thera_overlay(socket, chain)
+    character_systems = known_space_systems(socket, chain ++ thera.systems)
+    systems = chain ++ thera.systems ++ character_systems
+    connections = chain_connections ++ thera.connections
     layout_connections = layout_connections(systems, connections)
-    {leaves, favorite_reason, favorite_cache} = favorite_leaves(socket, systems)
-    root_id = home_root_id(systems, map)
+    {leaves, favorite_reason, favorite_cache} = favorite_leaves(socket, chain)
+    root_id = home_root_id(chain, map)
 
     positions =
       layout_positions(
@@ -2428,25 +2504,88 @@ defmodule ZtripwireWeb.DashboardLive do
         root_id
       )
 
-    chain_positions = Map.take(positions, Enum.map(systems, & &1.id))
+    chain_positions = Map.take(positions, Enum.map(chain, & &1.id))
 
     {{:ok, _}, data} = Data.put_view_positions(data(socket), map, chain_positions)
     socket = put_data(socket, data)
 
-    systems =
-      Enum.map(systems, fn system ->
-        case Map.get(chain_positions, system.id) do
-          %{x: x, y: y} -> %{system | x: x, y: y}
-          _ -> system
-        end
-      end)
+    systems = Enum.map(systems, &place(&1, positions))
 
     socket
     |> assign(:systems, systems)
     |> assign(:connections, connections)
+    |> assign(:character_system_ids, MapSet.new(character_systems, & &1.id))
     |> assign(:favorite_leaves, position_leaves(leaves, positions, systems))
     |> assign(:favorite_reason, favorite_reason)
     |> assign(:favorite_cache, favorite_cache)
+  end
+
+  defp thera_overlay(%{assigns: %{include_thera: true} = assigns}, chain) do
+    Ztripwire.EVEScout.overlay(assigns[:thera_entries] || [], chain)
+  end
+
+  defp thera_overlay(_socket, _chain), do: %{systems: [], connections: []}
+
+  defp known_space_systems(%{assigns: %{show_all: true} = assigns}, existing) do
+    seen = MapSet.new(existing, & &1.solar_system_id)
+
+    assigns[:characters]
+    |> List.wrap()
+    |> Enum.reduce({seen, []}, fn character, {seen, systems} ->
+      with true <- Map.get(character, :character_on_chain, true) != false,
+           solar when is_integer(solar) <- character_solar(assigns, character),
+           false <- MapSet.member?(seen, solar) do
+        system = character_system(assigns, character, solar)
+        {MapSet.put(seen, solar), systems ++ [system]}
+      else
+        _ -> {seen, systems}
+      end
+    end)
+    |> elem(1)
+  end
+
+  defp known_space_systems(_socket, _existing), do: []
+
+  defp character_solar(assigns, character) do
+    location = Map.get(assigns[:known_space_locations] || %{}, character.eve_id, %{})
+    solar = location[:solar_system_id] || location["solar_system_id"]
+
+    cond do
+      is_integer(solar) ->
+        solar
+
+      true ->
+        case Tracking.presence(character.eve_id) do
+          %{} = presence when map_size(presence) > 0 ->
+            presence[:solar_system_id]
+
+          _ ->
+            presence = Map.get(assigns[:presences] || %{}, character.eve_id, %{})
+            presence[:solar_system_id]
+        end
+    end
+  end
+
+  defp character_system(assigns, character, solar) do
+    location = Map.get(assigns[:known_space_locations] || %{}, character.eve_id, %{})
+    presence = Tracking.presence(character.eve_id) || %{}
+
+    name =
+      location[:system_name] || presence[:system_name] || Systems.name_for(solar) ||
+        "System #{solar}"
+
+    attrs =
+      solar
+      |> Systems.sde_attrs(name)
+      |> Map.merge(%{
+        id: -solar,
+        solar_system_id: solar,
+        name: name,
+        x: 0.0,
+        y: 0.0
+      })
+
+    struct(Ztripwire.Mapping.MapSystem, attrs)
   end
 
   defp leaf_connections(leaves) do
@@ -2815,6 +2954,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:sso_configured?, Ztripwire.SSO.configured?())
     |> subscribe_to_mask(map.mask_id)
     |> schedule_topbar_load()
+    |> schedule_thera_load()
     |> schedule_chart_refresh()
   end
 
@@ -2934,6 +3074,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:systems, systems)
     |> assign(:connections, Data.list_connections_with_endpoints(data(socket), map.mask_id))
     |> refresh_map_favorites()
+    |> apply_tree_layout_with_home(socket.assigns[:map_layout] || "top", map)
     |> assign(:selected_system_id, nil)
     |> assign(:selected_system_name, nil)
     |> assign(:chart_system, nil)
@@ -3037,9 +3178,12 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:stale_ids, [])
     |> assign(:stale_system_id, nil)
     |> assign(:presences, %{})
+    |> assign(:known_space_locations, %{})
+    |> assign(:character_system_ids, MapSet.new())
     |> assign_claim_admin(character)
     |> assign(:claim_admin_modal?, claim_admin_modal?)
     |> ensure_character_pollers()
+    |> schedule_thera_load()
     |> request_topbar_data()
     |> patch_to_preferred(chain_systems(socket, map))
     |> update_viewer_targets()
@@ -3154,7 +3298,7 @@ defmodule ZtripwireWeb.DashboardLive do
   defp select_gate_system(socket, solar_system_id, opts \\ []) do
     case Enum.find(
            socket.assigns[:systems] || [],
-           &(not &1.unknown and &1.solar_system_id == solar_system_id)
+           &(not &1.unknown and &1.id > 0 and &1.solar_system_id == solar_system_id)
          ) do
       %{id: id, name: name} ->
         socket = select_system(socket, id)
@@ -3289,7 +3433,8 @@ defmodule ZtripwireWeb.DashboardLive do
   defp refresh_favorites(socket) do
     socket = assign(socket, :systems, chain_systems(socket))
 
-    if socket.assigns[:show_favorites] do
+    if socket.assigns[:show_favorites] or socket.assigns[:include_thera] or
+         socket.assigns[:show_all] do
       apply_tree_layout(socket, socket.assigns[:map_layout] || "top")
     else
       socket
@@ -3332,6 +3477,13 @@ defmodule ZtripwireWeb.DashboardLive do
             |> assign(:map_modal_open, false)
             |> assign(:map_errors, [])
             |> assign(:maps, Data.list_maps_for_mask(data(socket), socket.assigns.mask.id))
+
+          socket =
+            if show_all do
+              request_topbar_data(socket)
+            else
+              assign(socket, :known_space_locations, %{})
+            end
 
           zoom = map_zoom(socket)
           {x, y} = Mapping.home_center(pan_systems(socket), socket.assigns.map, zoom)
@@ -3488,94 +3640,41 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
-  defp sync_thera_links(%{assigns: %{demo?: true}} = socket, map, true) do
-    {{:ok, %{imported: imported}}, state} =
-      Ztripwire.Demo.EVEScout.import(data(socket), map, socket.assigns.character)
-
-    socket = put_data(socket, state)
-    socket = assign(socket, :systems, chain_systems(socket, map))
+  defp sync_thera_links(%{assigns: %{demo?: true}} = socket, _map, true) do
+    entries = Ztripwire.Demo.EVEScout.entries()
+    links = Ztripwire.EVEScout.thera_links(entries)
 
     socket
-    |> assign(:connections, Demo.list_connections_with_endpoints(state, map.mask_id))
-    |> put_flash(:info, "Imported #{imported} EVE-Scout Thera links (demo)")
+    |> assign(:thera_entries, entries)
+    |> put_flash(:info, "Loaded #{length(links)} EVE-Scout Thera links (demo)")
   end
 
-  defp sync_thera_links(%{assigns: %{demo?: true}} = socket, map, false) do
-    state = Ztripwire.Demo.EVEScout.clear_links(data(socket), map.mask_id)
-    socket = put_data(socket, state)
-    socket = assign(socket, :systems, chain_systems(socket, map))
-
-    assign(socket, :connections, Demo.list_connections_with_endpoints(state, map.mask_id))
+  defp sync_thera_links(%{assigns: %{demo?: true}} = socket, _map, false) do
+    assign(socket, :thera_entries, [])
   end
 
-  defp sync_thera_links(socket, map, true) do
+  defp sync_thera_links(socket, _map, true) do
     case Ztripwire.EVEScout.signatures() do
       {:ok, entries} ->
-        case Ztripwire.EVEScout.import(map, entries, socket.assigns.character) do
-          {:ok, %{imported: 0}} ->
-            put_flash(socket, :info, "No EVE-Scout Thera signatures are available right now")
+        links = Ztripwire.EVEScout.thera_links(entries)
+        socket = assign(socket, :thera_entries, entries)
 
-          {:ok, %{imported: imported}} ->
-            put_flash(socket, :info, "Imported #{imported} EVE-Scout Thera links")
+        if links == [] do
+          put_flash(socket, :info, "No EVE-Scout Thera signatures are available right now")
+        else
+          put_flash(socket, :info, "Loaded #{length(links)} EVE-Scout Thera links")
         end
 
       {:error, _reason} ->
         socket
-        |> ensure_thera_node(map)
-        |> put_flash(:error, "EVE-Scout is unavailable; only the Thera node was added")
+        |> assign(:thera_entries, [])
+        |> put_flash(:error, "EVE-Scout is unavailable")
     end
   end
 
   defp sync_thera_links(socket, map, false) do
-    if socket.assigns[:demo?] do
-      socket
-    else
-      _ = Ztripwire.Mapping.clear_escout_links(map.mask_id)
-      socket
-    end
-  end
-
-  defp ensure_thera_node(socket, map) do
-    solar = Mapping.thera_solar_system_id()
-    existing? = Enum.any?(socket.assigns.systems || [], &(&1.solar_system_id == solar))
-
-    if existing? do
-      socket
-    else
-      attrs =
-        case ESI.get_system(solar) do
-          {:ok, body} when is_map(body) ->
-            %{
-              solar_system_id: solar,
-              name: body["name"] || Mapping.thera_name(),
-              security: body["security_status"]
-            }
-
-          _ ->
-            %{solar_system_id: solar, name: Mapping.thera_name()}
-        end
-
-      case Data.ensure_chain_system(data(socket), map, attrs) do
-        {{:ok, thera, true}, data} ->
-          socket = put_data(socket, data)
-          link_target = (socket.assigns.systems || []) |> List.first()
-
-          if link_target do
-            {{:ok, _, _}, data} =
-              Data.upsert_connection(data(socket), map.mask_id, thera.id, link_target.id, %{})
-
-            put_data(socket, data)
-          else
-            socket
-          end
-
-        {{:ok, _thera, false}, data} ->
-          put_data(socket, data)
-
-        {_error, data} ->
-          put_data(socket, data)
-      end
-    end
+    _ = Ztripwire.Mapping.clear_escout_links(map.mask_id)
+    assign(socket, :thera_entries, [])
   end
 
   defp maybe_match_flash(socket, 0, updated),
@@ -4381,6 +4480,9 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:favorite_leaves, [])
     |> assign(:favorite_reason, nil)
     |> assign(:favorite_cache, nil)
+    |> assign(:thera_entries, [])
+    |> assign(:known_space_locations, %{})
+    |> assign(:character_system_ids, MapSet.new())
     |> assign(:widget_system, true)
     |> assign(:widget_notes, true)
     |> assign(:widget_signatures, true)
@@ -4553,6 +4655,15 @@ defmodule ZtripwireWeb.DashboardLive do
     socket
   end
 
+  defp schedule_thera_load(%{assigns: %{demo?: true}} = socket), do: socket
+
+  defp schedule_thera_load(%{assigns: %{include_thera: true}} = socket) do
+    if connected?(socket), do: send(self(), :load_thera)
+    socket
+  end
+
+  defp schedule_thera_load(socket), do: socket
+
   defp schedule_topbar_refresh do
     Process.send_after(self(), :refresh_topbar, @topbar_refresh_ms)
   end
@@ -4564,7 +4675,11 @@ defmodule ZtripwireWeb.DashboardLive do
       pid = self()
       character = tracked_character(socket) || socket.assigns.character
       characters = socket.assigns.characters
-      Task.start(fn -> send(pid, {:topbar_loaded, fetch_topbar_data(character, characters)}) end)
+      show_all = socket.assigns[:show_all]
+
+      Task.start(fn ->
+        send(pid, {:topbar_loaded, fetch_topbar_data(character, characters, show_all)})
+      end)
     end
 
     socket
@@ -4582,7 +4697,7 @@ defmodule ZtripwireWeb.DashboardLive do
     Application.get_env(:ztripwire, :topbar_esi, true)
   end
 
-  defp fetch_topbar_data(character, characters) do
+  defp fetch_topbar_data(character, characters, show_all) do
     {tq_online, tq_players} =
       case ESI.get_status() do
         {:ok, %{"players" => players}} -> {true, players}
@@ -4596,6 +4711,13 @@ defmodule ZtripwireWeb.DashboardLive do
       |> Map.get(character.eve_id, %{})
       |> then(&Map.merge(empty_presence(), &1))
 
+    known_space_locations =
+      if show_all do
+        fetch_known_space_locations(characters, presences)
+      else
+        %{}
+      end
+
     %{
       tq_online: tq_online,
       tq_players: tq_players,
@@ -4603,8 +4725,53 @@ defmodule ZtripwireWeb.DashboardLive do
       character_online: presence.online,
       ship_type_id: presence.ship_type_id,
       presences: presences,
+      known_space_locations: known_space_locations,
       now: DateTime.utc_now()
     }
+  end
+
+  defp fetch_known_space_locations(characters, presences) do
+    characters
+    |> List.wrap()
+    |> Enum.reduce(%{}, fn character, acc ->
+      presence = Map.get(presences, character.eve_id, %{})
+      solar = presence[:solar_system_id]
+
+      cond do
+        is_integer(solar) and Map.get(character, :tracked, true) ->
+          Map.put(acc, character.eve_id, %{
+            solar_system_id: solar,
+            system_name: presence[:system_name]
+          })
+
+        true ->
+          case fetch_known_space_location(character) do
+            {:ok, solar, name} ->
+              Map.put(acc, character.eve_id, %{solar_system_id: solar, system_name: name})
+
+            _ when is_integer(solar) ->
+              Map.put(acc, character.eve_id, %{
+                solar_system_id: solar,
+                system_name: presence[:system_name]
+              })
+
+            _ ->
+              acc
+          end
+      end
+    end)
+  end
+
+  defp fetch_known_space_location(%{refresh_token: nil}), do: :error
+
+  defp fetch_known_space_location(character) do
+    with {:ok, token} <- ESI.valid_access_token(character),
+         {:ok, %{"solar_system_id" => solar}} when is_integer(solar) <-
+           ESI.get_character_location(character.eve_id, token, character, source: :known_space) do
+      {:ok, solar, Systems.name_for(solar)}
+    else
+      _ -> :error
+    end
   end
 
   defp empty_presence,

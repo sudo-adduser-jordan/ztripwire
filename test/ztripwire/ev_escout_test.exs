@@ -1,11 +1,12 @@
 defmodule Ztripwire.EVEScoutTest do
   use Ztripwire.DataCase, async: false
 
-  alias Ztripwire.{Accounts, EVEScout, Mapping, Masks}
+  alias Ztripwire.{EVEScout, Mapping}
+  alias Ztripwire.Mapping.MapConnection
 
   setup do
-    {:ok, character} = Accounts.upsert_character(%{eve_id: 700_123, name: "Scout"})
-    {:ok, mask} = Masks.ensure_personal_mask(character)
+    {:ok, character} = Ztripwire.Accounts.upsert_character(%{eve_id: 700_123, name: "Scout"})
+    {:ok, mask} = Ztripwire.Masks.ensure_personal_mask(character)
     {:ok, map} = Mapping.create_map(%{name: "Home", mask_id: mask.id})
 
     %{character: character, mask: mask, map: map}
@@ -61,68 +62,49 @@ defmodule Ztripwire.EVEScoutTest do
     assert [%{"out_system_id" => 30_002_086}] = EVEScout.thera_links(links)
   end
 
-  test "imports Thera, far systems, connections and signatures", %{
-    character: character,
-    map: map
-  } do
-    entries = [
-      entry(%{}),
-      entry(%{
-        "out_system_id" => 31_001_815,
-        "out_system_name" => "J143557",
-        "wh_type" => "L031",
-        "remaining_hours" => 2,
-        "out_signature" => "UME-672"
-      })
-    ]
+  test "overlay links Thera only to systems already on the chain", %{map: map} do
+    {:ok, turnur} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 30_002_086, name: "Turnur"})
 
-    assert {:ok, %{imported: 2, thera: thera}} = EVEScout.import(map, entries, character)
-    assert thera.solar_system_id == Mapping.thera_solar_system_id()
+    chain = Mapping.list_chain_systems(map, true)
+    entries = [entry(%{}), entry(%{"out_system_id" => 31_001_815})]
 
-    turnur = Mapping.get_system_by_solar(map.mask_id, 30_002_086)
-    far = Mapping.get_system_by_solar(map.mask_id, 31_001_815)
-    assert turnur
-    assert far
+    %{systems: systems, connections: connections} = EVEScout.overlay(entries, chain)
 
-    connection = Mapping.connection_between(map.mask_id, thera.id, turnur.id)
+    assert [%MapConnection{} = connection] = connections
+    assert connection.from_system_id < 0
+    assert connection.to_system_id == turnur.id
     assert connection.hole_type == "J377"
     assert connection.source == "eve-scout"
-    assert connection.time_status == "stable"
-    assert connection.mass_status == "stable"
 
-    assert %{source: "eve-scout", type_name: "EVE-Scout Wormhole (J377)"} =
-             Mapping.get_signature_by_sig_id(thera.id, "KMR-176")
+    assert [%{solar_system_id: solar}] = systems
+    assert solar == Mapping.thera_solar_system_id()
 
-    assert %{source: "eve-scout"} = Mapping.get_signature_by_sig_id(turnur.id, "JQK-719")
+    refute Mapping.get_system_by_solar(map.mask_id, Mapping.thera_solar_system_id())
   end
 
-  test "anchors a detached Thera component to the home system", %{
-    character: character,
-    map: map
-  } do
-    {:ok, home} =
-      Mapping.add_system_to_map(map, %{solar_system_id: 30_000_142, name: "Jita"})
+  test "overlay prefers Thera when it is already on the chain", %{map: map} do
+    {:ok, thera} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: Mapping.thera_solar_system_id(),
+        name: Mapping.thera_name()
+      })
 
-    {:ok, map} =
-      Mapping.update_map(map, %{home_solar_system_id: home.solar_system_id, home_name: home.name})
+    {:ok, _turnur} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 30_002_086, name: "Turnur"})
 
-    assert {:ok, %{imported: 1, thera: thera}} = EVEScout.import(map, [entry(%{})], character)
-    assert Mapping.connection_between(map.mask_id, thera.id, home.id)
+    chain = Mapping.list_chain_systems(map, true)
+
+    %{systems: systems, connections: [connection]} = EVEScout.overlay([entry(%{})], chain)
+
+    assert systems == []
+    assert connection.from_system_id == thera.id
   end
 
-  test "re-import replaces only EVE-Scout links", %{character: character, map: map} do
-    first = entry(%{})
-    second = entry(%{"out_system_id" => 30_000_142, "out_system_name" => "Jita"})
+  test "overlay is empty when no EVE-Scout link touches the chain", %{map: map} do
+    chain = Mapping.list_chain_systems(map, true)
 
-    assert {:ok, %{imported: 2}} = EVEScout.import(map, [first, second], character)
-    assert {:ok, %{imported: 1}} = EVEScout.import(map, [first], character)
-
-    thera = Mapping.get_system_by_solar(map.mask_id, Mapping.thera_solar_system_id())
-    turnur = Mapping.get_system_by_solar(map.mask_id, 30_002_086)
-    jita = Mapping.get_system_by_solar(map.mask_id, 30_000_142)
-
-    assert Mapping.connection_between(map.mask_id, thera.id, turnur.id)
-    refute Mapping.connection_between(map.mask_id, thera.id, jita.id)
-    assert Mapping.get_signature_by_sig_id(jita.id, "JQK-719") == nil
+    assert %{systems: [], connections: []} =
+             EVEScout.overlay([entry(%{"out_system_id" => 30_000_142})], chain)
   end
 end

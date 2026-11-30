@@ -472,24 +472,19 @@ defmodule Ztripwire.DemoTest do
     assert Demo.set_branding(state, nil).branding == nil
   end
 
-  test "demo EVE-Scout import links Thera and clears its own rows" do
+  test "demo EVE-Scout entries build a view-only Thera overlay" do
     state = Demo.fixture()
-    map = hd(state.maps)
+    map = Enum.find(state.maps, &(&1.name == "Demo"))
+    entries = Ztripwire.Demo.EVEScout.entries()
+    chain = Demo.list_chain_systems(state, map, true)
 
-    {{:ok, %{imported: imported}}, state} =
-      Ztripwire.Demo.EVEScout.import(state, map, state.character)
+    overlay = Ztripwire.EVEScout.overlay(entries, chain)
 
-    assert imported == 4
-    assert Enum.any?(Demo.list_systems(state, map.mask_id), &(&1.name == "Thera"))
+    assert [%{solar_system_id: 31_000_005, name: "Thera"}] = overlay.systems
+    assert length(overlay.connections) == 4
+    assert Enum.all?(overlay.connections, &(&1.source == "eve-scout"))
 
-    tagged = Enum.filter(state.connections, &(&1.source == "eve-scout"))
-    assert length(tagged) == 5
-    assert Enum.any?(tagged, &is_nil(&1.hole_type))
-
-    signatures = Enum.filter(state.signatures, &(&1.source == "eve-scout"))
-    assert length(signatures) == 8
-
-    state = Ztripwire.Demo.EVEScout.clear_links(state, map.mask_id)
+    refute Enum.any?(Demo.list_systems(state, map.mask_id), &(&1.name == "Thera"))
     refute Enum.any?(state.connections, &(&1.source == "eve-scout"))
     refute Enum.any?(state.signatures, &(&1.source == "eve-scout"))
   end

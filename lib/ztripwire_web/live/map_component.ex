@@ -557,9 +557,11 @@ defmodule ZtripwireWeb.MapComponent do
                 class="cursor-pointer"
                 data-system-id={system.id}
                 data-unknown={to_string(system.unknown)}
+                data-ephemeral={to_string(system.id < 0)}
                 data-collapsed={to_string(Elixir.MapSet.member?(@collapsed_ids, system.id))}
-                phx-click="select-system"
+                phx-click={if system.id < 0, do: "select-solar-system", else: "select-system"}
                 phx-value-id={system.id}
+                phx-value-solar={system.solar_system_id}
                 phx-target={@myself}
               >
                 <g :if={badge = collapsed_badge(system.id, assigns)} transform="translate(4, -20)">

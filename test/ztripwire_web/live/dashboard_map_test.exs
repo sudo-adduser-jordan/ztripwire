@@ -1228,7 +1228,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert_push_event(view, "reset-pan", %{zoom: 0.8, force: true})
   end
 
-  test "refresh-thera falls back to the Thera node when EVE-Scout is unavailable", %{
+  test "refresh-thera requires the Include Thera chain setting", %{
     conn: conn,
     character: character
   } do
@@ -1239,8 +1239,8 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     view |> element("#map-edit") |> render_click()
     html = view |> element("#refresh-thera") |> render_click()
 
-    assert html =~ "EVE-Scout is unavailable"
-    assert Mapping.get_system_by_solar(mask.id, Mapping.thera_solar_system_id())
+    assert html =~ "Enable Include Thera chain first"
+    refute Mapping.get_system_by_solar(mask.id, Mapping.thera_solar_system_id())
   end
 
   test "known space reveals detached chains at level 0", %{
@@ -1467,6 +1467,41 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     assert has_element?(all_view, "#node-#{home.id}")
     assert has_element?(all_view, "#node-#{orphan.id}")
+  end
+
+  test "known space shows other added characters' systems without storing them", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, map, home} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, map} =
+      Mapping.update_map(map, %{
+        home_solar_system_id: home.solar_system_id,
+        home_name: home.name
+      })
+
+    {:ok, other} = Accounts.upsert_character(%{eve_id: 42_500, name: "Alt Pilot"})
+
+    Ztripwire.Tracking.Presence.put(other.eve_id, %{
+      solar_system_id: 31_000_777,
+      system_name: "J150777",
+      character_on_chain: true
+    })
+
+    {:ok, _view, html} = live(login(conn, character), ~p"/dashboard")
+
+    refute html =~ "J150777"
+
+    {:ok, _} = Settings.update(character, %{show_all: true})
+
+    {:ok, all_view, html} = live(login(conn, character), ~p"/dashboard")
+
+    assert html =~ "J150777"
+    assert has_element?(all_view, "#node--31000777[data-ephemeral='true']")
+    refute Mapping.get_system_by_solar(mask.id, 31_000_777)
+
+    assert render_click(all_view, "switch-map", %{"id" => to_string(map.id)}) =~ "J150777"
   end
 
   test "layout reloads connections so edges follow the new node positions", %{
