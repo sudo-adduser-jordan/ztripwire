@@ -30,6 +30,9 @@ defmodule Ztripwire.SettingsTest do
     assert settings.show_node_badges
     assert settings.show_row_guides
     assert settings.show_row_counts
+    assert settings.background_image == nil
+    assert settings.show_background_image
+    assert settings.show_background_video
     refute settings.include_thera
     refute settings.show_all
     refute settings.show_favorites
@@ -61,7 +64,7 @@ defmodule Ztripwire.SettingsTest do
              node_spacing: 100,
              node_roundness: "oval",
              map_scale: 100,
-             map_background: nil
+             background_image: nil
            }
   end
 
@@ -130,26 +133,39 @@ defmodule Ztripwire.SettingsTest do
     refute Map.has_key?(assigns, :inserted_at)
   end
 
-  test "update/2 accepts an https map background and rejects other URLs", %{character: character} do
+  test "update/2 accepts an https background image and rejects other URLs", %{
+    character: character
+  } do
     assert {:ok, _} =
-             Settings.update(character, %{map_background: "https://example.com/map-bg.jpg"})
+             Settings.update(character, %{background_image: "https://example.com/background.jpg"})
 
-    assert Settings.get(character).map_background == "https://example.com/map-bg.jpg"
+    assert Settings.get(character).background_image == "https://example.com/background.jpg"
 
     assert {:error, changeset} =
-             Settings.update(character, %{map_background: "http://example.com/map-bg.jpg"})
+             Settings.update(character, %{background_image: "http://example.com/background.jpg"})
 
-    assert %{map_background: [_]} = errors_on(changeset)
-    assert {:error, _} = Settings.update(character, %{map_background: "javascript:alert(1)"})
-
-    assert {:error, _} =
-             Settings.update(character, %{map_background: "https://cdn.test/x');color:red"})
+    assert %{background_image: [_]} = errors_on(changeset)
+    assert {:error, _} = Settings.update(character, %{background_image: "javascript:alert(1)"})
 
     assert {:error, _} =
-             Settings.update(character, %{map_background: "https://cdn.test/a b.png"})
+             Settings.update(character, %{background_image: "https://cdn.test/x');color:red"})
 
     assert {:error, _} =
-             Settings.update(character, %{map_background: "https://cdn.test/a\"b.png"})
+             Settings.update(character, %{background_image: "https://cdn.test/a b.png"})
+
+    assert {:error, _} =
+             Settings.update(character, %{background_image: "https://cdn.test/a\"b.png"})
+  end
+
+  test "update/2 persists the background visibility toggles", %{character: character} do
+    assert {:ok, _} =
+             Settings.update(character, %{
+               show_background_image: false,
+               show_background_video: false
+             })
+
+    refute Settings.get(character).show_background_image
+    refute Settings.get(character).show_background_video
   end
 
   test "update/2 rejects invalid preferences", %{character: character} do

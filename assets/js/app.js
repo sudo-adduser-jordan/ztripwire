@@ -16,6 +16,7 @@ import SearchSuggest from "./searchSuggest"
 import CardGrid from "./cardGrid"
 import CharacterSwitch from "./characterSwitch"
 import ThemeSelect from "./themeSelect"
+import BackgroundVideo from "./backgroundVideo"
 import SettingsShortcut from "./settingsShortcut"
 import DraggableModal from "./draggableModal"
 
@@ -105,6 +106,7 @@ const hooks = {
     CardGrid: CardGrid,
     CharacterSwitch: CharacterSwitch,
     ThemeSelect: ThemeSelect,
+    BackgroundVideo: BackgroundVideo,
     SettingsShortcut: SettingsShortcut,
     DraggableModal: DraggableModal,
 }
@@ -141,6 +143,8 @@ const startHeroVideo = () => {
     if (!source) return
 
     const start = () => {
+        if (video.dataset.backgroundVideo === "off") return
+        if (getComputedStyle(video).display === "none") return
         source.src = source.dataset.src
         source.removeAttribute("data-src")
         video.load()

@@ -12,7 +12,6 @@ defmodule ZtripwireWeb.Settings.MapComponent do
   attr :node_spacing, :integer, default: 100
   attr :node_roundness, :string, default: "oval"
   attr :map_scale, :integer, default: 100
-  attr :map_background, :string, default: nil
 
   def settings_map_live(assigns) do
     ~H"""
@@ -190,25 +189,6 @@ defmodule ZtripwireWeb.Settings.MapComponent do
                 {@node_spacing}%
               </span>
             </div>
-          </form>
-        </div>
-
-        <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <label for="map-background-input" class="settings-label">Background Image</label>
-          <form
-            id="map-background-form"
-            phx-change="map-background"
-            class="input input-sm min-w-0 max-w-full flex-1 sm:max-w-64"
-          >
-            <input
-              type="text"
-              id="map-background-input"
-              name="background"
-              value={@map_background || ""}
-              placeholder="https://example.com/map-bg.jpg"
-              autocomplete="off"
-              class="min-w-0 flex-1 bg-transparent outline-none"
-            />
           </form>
         </div>
       </div>

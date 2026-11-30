@@ -506,6 +506,22 @@ html[data-solid][data-mode="dark"] body {
 
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
+body:has(#page-background[data-custom-image="true"]) .eve-hero {
+  display: none;
+}
+
+body:has(#page-background[data-image="false"]) .eve-hero picture {
+  display: none;
+}
+
+body:has(#page-background[data-video="false"]) .eve-hero video {
+  display: none;
+}
+
+body:has(#page-background[data-image="false"][data-video="false"]) .eve-hero {
+  display: none;
+}
+
 .overlay-panel {
   --overlay-width: 32rem;
   position: fixed;

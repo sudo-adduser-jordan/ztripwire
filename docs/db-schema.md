@@ -282,7 +282,9 @@ erDiagram
     integer node_spacing
     string node_roundness
     integer map_scale
-    string map_background
+    string background_image
+    boolean show_background_image
+    boolean show_background_video
     boolean grid_locked
     boolean widget_system
     boolean widget_notes
@@ -290,6 +292,7 @@ erDiagram
     boolean widget_map
     boolean include_thera
     boolean show_all
+    boolean show_favorites
     string chart_range
     string chart_view
     array chart_hidden

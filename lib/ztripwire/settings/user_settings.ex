@@ -6,6 +6,7 @@ defmodule Ztripwire.Settings.UserSettings do
   @chart_ranges ~w(24h 48h week)
   @chart_views ~w(graph feed)
   @node_roundness ~w(square rounded oval)
+  @https_url ~r{\Ahttps://[A-Za-z0-9\-._~:/?#\[\]@!$&*+,;=%]+\z}
 
   schema "user_settings" do
     field :character_id, :integer
@@ -19,7 +20,9 @@ defmodule Ztripwire.Settings.UserSettings do
     field :node_spacing, :integer, default: 100
     field :node_roundness, :string, default: "oval"
     field :map_scale, :integer, default: 100
-    field :map_background, :string
+    field :background_image, :string
+    field :show_background_image, :boolean, default: true
+    field :show_background_video, :boolean, default: true
     field :grid_locked, :boolean, default: true
     field :widget_system, :boolean, default: true
     field :widget_notes, :boolean, default: true
@@ -52,7 +55,9 @@ defmodule Ztripwire.Settings.UserSettings do
       :node_spacing,
       :node_roundness,
       :map_scale,
-      :map_background,
+      :background_image,
+      :show_background_image,
+      :show_background_video,
       :grid_locked,
       :widget_system,
       :widget_notes,
@@ -75,9 +80,7 @@ defmodule Ztripwire.Settings.UserSettings do
     |> validate_number(:line_weight, greater_than_or_equal_to: 1, less_than_or_equal_to: 5)
     |> validate_number(:node_spacing, greater_than_or_equal_to: 50, less_than_or_equal_to: 200)
     |> validate_number(:map_scale, greater_than_or_equal_to: 50, less_than_or_equal_to: 200)
-    |> validate_format(:map_background, ~r{\Ahttps://[A-Za-z0-9\-._~:/?#\[\]@!$&*+,;=%]+\z},
-      message: "must be an https URL"
-    )
-    |> validate_length(:map_background, max: 2048)
+    |> validate_format(:background_image, @https_url, message: "must be an https URL")
+    |> validate_length(:background_image, max: 2048)
   end
 end

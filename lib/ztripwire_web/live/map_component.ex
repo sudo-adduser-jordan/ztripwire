@@ -86,8 +86,7 @@ defmodule ZtripwireWeb.MapComponent do
      |> assign_new(:show_node_badges, fn -> true end)
      |> assign_new(:show_favorites, fn -> false end)
      |> assign_new(:line_weight, fn -> 2 end)
-     |> assign_new(:node_roundness, fn -> "oval" end)
-     |> assign_new(:map_background, fn -> nil end)}
+     |> assign_new(:node_roundness, fn -> "oval" end)}
   end
 
   defp node_radius("square", _node_h), do: 0.0
@@ -408,10 +407,7 @@ defmodule ZtripwireWeb.MapComponent do
             </span>
           </li>
         </ul>
-        <div
-          class="relative min-h-0 w-full flex-1 bg-cover bg-center bg-no-repeat"
-          style={background_style(@map_background)}
-        >
+        <div class="relative min-h-0 w-full flex-1">
           <svg
             :if={@show_row_guides}
             id="map-row-guides"
@@ -830,16 +826,6 @@ defmodule ZtripwireWeb.MapComponent do
   defp count_style(route_class) do
     "--class-ink: #{Ztripwire.Systems.color(%{sys_class: route_class})}"
   end
-
-  defp background_style(nil), do: nil
-
-  defp background_style(url) when is_binary(url) do
-    if Regex.match?(~r{\Ahttps://[A-Za-z0-9\-._~:/?#\[\]@!$&*+,;=%]+\z}, url) do
-      "background-image: url('#{url}')"
-    end
-  end
-
-  defp background_style(_), do: nil
 
   defp edge_ink(conn, from, to) do
     cond do

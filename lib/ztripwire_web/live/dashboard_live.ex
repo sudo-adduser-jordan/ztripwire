@@ -1499,14 +1499,33 @@ defmodule ZtripwireWeb.DashboardLive do
 
   def handle_event("node-roundness", _params, socket), do: {:noreply, socket}
 
-  def handle_event("map-background", %{"background" => background}, socket) do
+  def handle_event("background-image", %{"background" => background}, socket) do
     background = background |> to_string() |> String.trim()
 
-    {:noreply,
-     put_setting(socket, :map_background, if(background == "", do: nil, else: background))}
+    attrs =
+      if background == "" do
+        %{background_image: nil}
+      else
+        %{background_image: background, show_background_video: false}
+      end
+
+    {:noreply, put_settings(socket, attrs)}
   end
 
-  def handle_event("map-background", _params, socket), do: {:noreply, socket}
+  def handle_event("background-image", _params, socket), do: {:noreply, socket}
+
+  def handle_event("toggle-background-image", _params, socket) do
+    {:noreply, put_setting(socket, :show_background_image, !socket.assigns.show_background_image)}
+  end
+
+  def handle_event("toggle-background-video", _params, socket) do
+    if socket.assigns.background_image in [nil, ""] do
+      {:noreply,
+       put_setting(socket, :show_background_video, !socket.assigns.show_background_video)}
+    else
+      {:noreply, socket}
+    end
+  end
 
   def handle_event("toggle-new-mask", _params, socket) do
     {:noreply, update(socket, :new_mask_open, &(!&1))}
@@ -4387,7 +4406,9 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:node_spacing, 100)
     |> assign(:node_roundness, "oval")
     |> assign(:map_scale, 100)
-    |> assign(:map_background, nil)
+    |> assign(:background_image, nil)
+    |> assign(:show_background_image, true)
+    |> assign(:show_background_video, true)
     |> assign(:sso_configured?, false)
     |> assign(:occupants, [])
     |> assign(:system_info, nil)

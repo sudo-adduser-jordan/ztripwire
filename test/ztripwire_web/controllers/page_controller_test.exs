@@ -111,6 +111,8 @@ defmodule ZtripwireWeb.PageControllerTest do
     assert csp =~ "object-src 'none'"
     assert csp =~ "frame-ancestors 'none'"
     assert csp =~ "connect-src ws://www.example.com:80 'self'"
+    assert csp =~ "img-src 'self' data: https://images.evetech.net https:"
+    assert csp =~ "media-src 'self'"
     refute csp =~ "ws: wss:"
     refute csp =~ "unsafe-eval"
 

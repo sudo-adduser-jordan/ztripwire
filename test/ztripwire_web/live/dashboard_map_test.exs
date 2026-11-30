@@ -1,17 +1,17 @@
 defmodule ZtripwireWeb.Dashboard.MapTest do
   use ZtripwireWeb.DashboardCase, async: false
 
-  test "a rejected map background is not applied", %{conn: conn, character: character} do
+  test "a rejected page background is not applied", %{conn: conn, character: character} do
     {:ok, view, _html} = conn |> login(character) |> live(~p"/dashboard")
 
     open_settings(view)
-    view |> render_click("settings-tab", %{"tab" => "map"})
+    render_click(view, "settings-tab", %{"tab" => "themes"})
 
-    form = element(view, ~s|#settings-widget form[phx-change="map-background"]|)
+    form = element(view, ~s|#settings-widget form[phx-change="background-image"]|)
 
     html = render_change(form, %{background: "https://cdn.test/bg.png"})
-    assert html =~ "background-image: url("
-    assert html =~ "cdn.test/bg.png"
+    assert html =~ ~s|src="https://cdn.test/bg.png"|
+    assert html =~ ~s|data-custom-image="true"|
 
     html = render_change(form, %{background: "https://cdn.test/x');color:red"})
 
@@ -1130,12 +1130,11 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     html =
       view
-      |> element(~s|#settings-widget form[phx-change="map-background"]|)
-      |> render_change(%{background: "https://example.com/map-bg.jpg"})
+      |> element(~s|#settings-widget form[phx-change="background-image"]|)
+      |> render_change(%{background: "https://example.com/background.jpg"})
 
-    assert html =~ "background-image"
-    assert html =~ "https://example.com/map-bg.jpg"
-    assert Settings.get(character).map_background == "https://example.com/map-bg.jpg"
+    assert html =~ ~s|src="https://example.com/background.jpg"|
+    assert Settings.get(character).background_image == "https://example.com/background.jpg"
 
     view
     |> element(~s|#settings-widget form[phx-change="map-scale"]|)
@@ -1168,7 +1167,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
                show_jump_lines: false,
                show_line_glow: false,
                show_node_badges: false,
-               map_background: "https://example.com/map-bg.jpg"
+               background_image: "https://example.com/background.jpg"
              })
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
@@ -1190,9 +1189,10 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert settings.show_jump_lines
     assert settings.show_line_glow
     assert settings.show_node_badges
-    assert settings.map_background == nil
+    assert settings.background_image == nil
 
-    refute html =~ "background-image"
+    refute has_element?(view, "#page-background img")
+    assert has_element?(view, "#page-background[data-custom-image='false']")
     assert html =~ ~s|rx="44.0"|
     assert elem(view_pos(map, other.id), 1) == 220.0
     assert_push_event(view, "reset-pan", %{zoom: 0.8, force: true})
@@ -1209,7 +1209,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
                map_layout: "bottom",
                node_spacing: 200,
                map_scale: 150,
-               map_background: "https://example.com/map-bg.jpg"
+               background_image: "https://example.com/background.jpg"
              })
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
@@ -1224,7 +1224,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert settings.map_layout == "top"
     assert settings.node_spacing == 100
     assert settings.map_scale == 100
-    assert settings.map_background == nil
+    assert settings.background_image == nil
     assert render(view) =~ ~s|data-locked="true"|
     assert_push_event(view, "reset-pan", %{zoom: 0.8, force: true})
   end

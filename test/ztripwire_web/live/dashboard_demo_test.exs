@@ -303,12 +303,36 @@ defmodule ZtripwireWeb.Dashboard.DemoTest do
     assert has_element?(view, "#toggle-dark-mode")
     assert has_element?(view, "#toggle-solid-background")
     assert has_element?(view, "#font-select")
+    assert has_element?(view, "#toggle-background-image")
+    assert has_element?(view, "#background-image-form")
+    assert has_element?(view, "#toggle-background-video")
+    refute has_element?(view, "#background-video-form")
     refute has_element?(view, "#theme-container-mapper")
 
     for theme <- ~w(light dark native native-dark eve ztripwire wanderer) do
       refute core =~ ~s|id="theme-button-#{theme}"|
       refute pirate =~ ~s|id="theme-button-#{theme}"|
     end
+  end
+
+  test "demo background media is kept in memory", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    open_settings(view)
+    render_click(view, "settings-tab", %{"tab" => "themes"})
+
+    view
+    |> element("#background-image-form")
+    |> render_change(%{background: "https://cdn.test/demo-bg.jpg"})
+
+    assert view |> element("#page-background img") |> render() =~ "https://cdn.test/demo-bg.jpg"
+    assert has_element?(view, "#page-background[data-custom-image='true']")
+    assert has_element?(view, "#page-background[data-video='false']")
+
+    view |> element("#toggle-background-image") |> render_click()
+
+    refute has_element?(view, "#page-background img")
+    assert has_element?(view, "#page-background[data-image='false']")
   end
 
   test "demo wormhole signatures are labelled with their connection destination", %{conn: conn} do

@@ -18,7 +18,9 @@ defmodule ZtripwireWeb.SettingsComponent do
   attr :node_spacing, :integer, default: 100
   attr :node_roundness, :string, default: "oval"
   attr :map_scale, :integer, default: 100
-  attr :map_background, :string, default: nil
+  attr :background_image, :string, default: nil
+  attr :show_background_image, :boolean, default: true
+  attr :show_background_video, :boolean, default: true
   attr :settings_tab, :string, default: "account"
   attr :widget_system, :boolean, default: true
   attr :widget_notes, :boolean, default: true
@@ -90,7 +92,6 @@ defmodule ZtripwireWeb.SettingsComponent do
             node_spacing={@node_spacing}
             node_roundness={@node_roundness}
             map_scale={@map_scale}
-            map_background={@map_background}
           />
           <WidgetsComponent.settings_widgets_live
             settings_tab={@settings_tab}
@@ -105,7 +106,12 @@ defmodule ZtripwireWeb.SettingsComponent do
             active_layout={@active_layout}
             layout_errors={@layout_errors}
           />
-          <ThemesComponent.settings_themes_live settings_tab={@settings_tab} />
+          <ThemesComponent.settings_themes_live
+            settings_tab={@settings_tab}
+            background_image={@background_image}
+            show_background_image={@show_background_image}
+            show_background_video={@show_background_video}
+          />
           <AdminComponent.settings_admin_live
             :if={@admin?}
             settings_tab={@settings_tab}

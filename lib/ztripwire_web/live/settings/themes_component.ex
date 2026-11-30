@@ -48,7 +48,12 @@ defmodule ZtripwireWeb.Settings.ThemesComponent do
     |> EveImages.faction_logo(64)
   end
 
+  defp custom_background?(url), do: is_binary(url) and url != ""
+
   attr :settings_tab, :string, default: "account"
+  attr :background_image, :string, default: nil
+  attr :show_background_image, :boolean, default: true
+  attr :show_background_video, :boolean, default: true
 
   def settings_themes_live(assigns) do
     ~H"""
@@ -99,6 +104,57 @@ defmodule ZtripwireWeb.Settings.ThemesComponent do
             <option value="serif">Serif</option>
             <option value="theme">Theme default</option>
           </select>
+        </div>
+        <div class="flex min-w-0 flex-col gap-2">
+          <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
+            <label for="toggle-background-image" class="settings-label cursor-pointer">
+              Background Image
+            </label>
+            <input
+              id="toggle-background-image"
+              type="checkbox"
+              checked={@show_background_image}
+              phx-click="toggle-background-image"
+              title="Show or hide the background image"
+              class="toggle toggle-primary toggle-sm"
+            />
+          </div>
+          <form
+            id="background-image-form"
+            phx-change="background-image"
+            class="input input-sm ml-0 min-w-0 max-w-full flex-1 sm:ml-44 sm:max-w-64"
+          >
+            <input
+              id="background-image-url"
+              type="text"
+              name="background"
+              value={@background_image || ""}
+              placeholder="https://example.com/background.jpg"
+              aria-label="Background image URL"
+              autocomplete="off"
+              class="min-w-0 flex-1 bg-transparent outline-none"
+            />
+          </form>
+        </div>
+        <div class="flex min-w-0 flex-col gap-2">
+          <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
+            <label for="toggle-background-video" class="settings-label cursor-pointer">
+              Background Video
+            </label>
+            <input
+              id="toggle-background-video"
+              type="checkbox"
+              checked={@show_background_video && !custom_background?(@background_image)}
+              disabled={custom_background?(@background_image)}
+              phx-click="toggle-background-video"
+              title={
+                if custom_background?(@background_image),
+                  do: "A custom background image replaces the EVE background video",
+                  else: "Show or hide the EVE background video"
+              }
+              class="toggle toggle-primary toggle-sm"
+            />
+          </div>
         </div>
         <%= for section <- theme_sections() do %>
           <div class="flex min-h-0 w-full max-w-full flex-col gap-2">

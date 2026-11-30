@@ -14,7 +14,7 @@ defmodule Ztripwire.Settings do
     :node_spacing,
     :node_roundness,
     :map_scale,
-    :map_background
+    :background_image
   ]
 
   @assign_keys [
@@ -28,7 +28,9 @@ defmodule Ztripwire.Settings do
     :node_spacing,
     :node_roundness,
     :map_scale,
-    :map_background,
+    :background_image,
+    :show_background_image,
+    :show_background_video,
     :grid_locked,
     :widget_system,
     :widget_notes,

@@ -36,7 +36,7 @@ defmodule ZtripwireWeb.Router do
         "form-action 'self'",
         "script-src 'self' 'nonce-#{nonce}'",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: https://images.evetech.net",
+        "img-src 'self' data: https://images.evetech.net https:",
         "font-src 'self'",
         "media-src 'self'",
         "connect-src #{connect_src(conn)}"

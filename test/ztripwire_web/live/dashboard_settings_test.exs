@@ -274,4 +274,76 @@ defmodule ZtripwireWeb.Dashboard.SettingsTest do
     assert view |> element("#chain-map") |> render() =~
              ~s|viewBox="#{pan_x} #{pan_y} #{view_w} #{view_h}"|
   end
+
+  test "a custom background image replaces the EVE hero and turns the video off", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    assert has_element?(view, "#page-background[data-custom-image='false']")
+    assert has_element?(view, "#page-background[data-video='true']")
+
+    open_settings(view)
+    render_click(view, "settings-tab", %{"tab" => "themes"})
+
+    view
+    |> element("#background-image-form")
+    |> render_change(%{background: "https://cdn.test/background.jpg"})
+
+    assert has_element?(view, "#page-background[data-custom-image='true']")
+    assert has_element?(view, "#page-background[data-video='false']")
+    assert has_element?(view, "#toggle-background-video[disabled]")
+
+    assert view |> element("#page-background img") |> render() =~
+             "https://cdn.test/background.jpg"
+
+    assert Settings.get(character).background_image == "https://cdn.test/background.jpg"
+    refute Settings.get(character).show_background_video
+  end
+
+  test "the image toggle hides the custom background image", %{conn: conn, character: character} do
+    {:ok, _} = Settings.update(character, %{background_image: "https://cdn.test/background.jpg"})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    assert has_element?(view, "#page-background img")
+
+    open_settings(view)
+    render_click(view, "settings-tab", %{"tab" => "themes"})
+    view |> element("#toggle-background-image") |> render_click()
+
+    refute has_element?(view, "#page-background img")
+    assert has_element?(view, "#page-background[data-image='false']")
+    refute Settings.get(character).show_background_image
+  end
+
+  test "the video toggle hides the EVE background video", %{conn: conn, character: character} do
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    assert has_element?(view, "#page-background[data-video='true']")
+
+    open_settings(view)
+    render_click(view, "settings-tab", %{"tab" => "themes"})
+    view |> element("#toggle-background-video") |> render_click()
+
+    assert has_element?(view, "#page-background[data-video='false']")
+    refute Settings.get(character).show_background_video
+  end
+
+  test "turning both background toggles off hides the EVE hero", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    open_settings(view)
+    render_click(view, "settings-tab", %{"tab" => "themes"})
+    view |> element("#toggle-background-image") |> render_click()
+    view |> element("#toggle-background-video") |> render_click()
+
+    assert has_element?(view, "#page-background[data-image='false'][data-video='false']")
+    refute Settings.get(character).show_background_image
+    refute Settings.get(character).show_background_video
+  end
 end
