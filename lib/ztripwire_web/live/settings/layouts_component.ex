@@ -64,7 +64,7 @@ defmodule ZtripwireWeb.Settings.LayoutsComponent do
           <div
             :for={layout <- @core}
             id={"layout-" <> dom_id(layout.id)}
-            class="settings-card flex w-fit max-w-full min-w-0 flex-wrap items-center gap-2 self-start border border-base-300"
+            class="settings-card flex w-full max-w-xl min-w-0 flex-wrap items-center gap-2 self-start border border-base-300"
           >
             <div class="min-w-0 flex-1">
               <p class="text-sm font-medium">{layout.name}</p>
@@ -91,7 +91,7 @@ defmodule ZtripwireWeb.Settings.LayoutsComponent do
           <div
             :for={layout <- @saved}
             id={"layout-" <> dom_id(layout.id)}
-            class="settings-card flex w-fit max-w-full min-w-0 flex-wrap items-center gap-2 self-start border border-base-300"
+            class="settings-card flex w-full max-w-xl min-w-0 flex-wrap items-center gap-2 self-start border border-base-300"
           >
             <div class="min-w-0 flex-1">
               <p class="text-sm font-medium">{layout.name}</p>
