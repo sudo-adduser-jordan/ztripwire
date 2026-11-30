@@ -60,6 +60,7 @@ function unwatchViewport(el) {
 function initGrid(el) {
     if (!el) return null
     if (el.gridstack) {
+        el.classList.add('gs-ready')
         syncLock(el)
         reveal(el)
         watchViewport(el, el.gridstack)
@@ -77,6 +78,7 @@ function initGrid(el) {
     }, el)
 
     window.ZtripwireGrid = grid
+    el.classList.add('gs-ready')
     syncLock(el)
     reveal(el)
     watchViewport(el, grid)
@@ -87,9 +89,11 @@ function initGrid(el) {
 
 function destroyGrid() {
     if (window.ZtripwireGrid) {
-        unwatchViewport(window.ZtripwireGrid.el)
+        const el = window.ZtripwireGrid.el
+        unwatchViewport(el)
         window.ZtripwireGrid.destroy(false)
         window.ZtripwireGrid = null
+        if (el && el.classList) el.classList.remove('gs-ready')
     }
 }
 
@@ -132,9 +136,25 @@ function restoreItem(grid, node) {
     }
 }
 
+function nodesOutOfSync(el, grid) {
+    const nodes = (grid.engine && grid.engine.nodes) || []
+    const children = Array.from(el.children).filter(
+        (child) => child.classList && child.classList.contains('grid-stack-item')
+    )
+    if (nodes.length !== children.length) return true
+    if (nodes.some((node) => !node || !node.el || !el.contains(node.el))) return true
+    return children.some((child) => !child.gridstackNode)
+}
+
 function touchGrid(el) {
     const grid = el && el.gridstack
     if (!grid || !grid.engine) return
+
+    if (nodesOutOfSync(el, grid)) {
+        suppressLayoutChange(el)
+        reconcile(el, grid)
+        repack(grid)
+    }
 
     grid.engine.nodes.forEach((node) => {
         if (!node || node._moving || node._resizing) return
@@ -163,6 +183,8 @@ function reconcile(el, grid) {
 function refreshGrid(el) {
     const grid = el && el.gridstack
     if (!grid || !grid.engine) return
+
+    el.classList.add('gs-ready')
 
     const sig = itemSignature(el)
     if (el._gridSig === sig) {

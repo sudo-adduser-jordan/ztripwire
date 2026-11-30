@@ -17,7 +17,10 @@ const GridWidget = {
 
     _register() {
         const container = this.el.closest ? this.el.closest('.grid-stack') : null
-        const grid = (container && container.gridstack) || window.ZtripwireGrid
+        let grid = (container && container.gridstack) || window.ZtripwireGrid
+        if (!grid && container && window.ZtripwireGridStack) {
+            grid = window.ZtripwireGridStack.init(container)
+        }
         if (!grid) {
             if (this._tries < 20) {
                 this._tries += 1

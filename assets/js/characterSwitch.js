@@ -25,7 +25,6 @@ const CharacterSwitch = {
 
   destroyed() {
     if (this._heightObserver) this._heightObserver.disconnect()
-    document.documentElement.style.removeProperty("--topbar-height")
   },
 
   _publishHeight() {

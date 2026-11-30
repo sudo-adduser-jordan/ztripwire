@@ -38,6 +38,7 @@ const GridStack = {
     },
 
     _ensure() {
+        if (!this.el.isConnected) return
         if (window.ZtripwireGridStack) {
             window.ZtripwireGridStack.init(this.el)
             window.ZtripwireGridStack.refresh(this.el)
@@ -128,6 +129,15 @@ window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 liveSocket.connect()
 
 window.liveSocket = liveSocket
+
+const reinitGrid = () => {
+    const el = document.getElementById("grid-stack")
+    if (!el || el.gridstack || !window.ZtripwireGridStack) return
+    window.ZtripwireGridStack.init(el)
+    window.ZtripwireGridStack.refresh(el)
+}
+
+window.addEventListener("phx-connected", reinitGrid)
 
 const focusPrimaryAction = () => {
     const target = document.querySelector("[data-autofocus]")
