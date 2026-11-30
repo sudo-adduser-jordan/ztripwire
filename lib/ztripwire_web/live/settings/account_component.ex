@@ -125,9 +125,6 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
                   {presence_line(@presences, entry)}
                 </div>
                 <div class="mt-0.5 flex min-w-0 flex-row flex-wrap gap-1">
-                  <div :if={entry.alliance_name} class="badge badge-info badge-xs truncate max-w-full">
-                    {entry.alliance_name}
-                  </div>
                   <div class={[
                     "badge badge-xs",
                     if(presence_field(@presences, entry, :online) == true,
