@@ -239,6 +239,10 @@ defmodule ZtripwireWeb.SystemComponent do
               >
                 {link.label}
               </a>
+              <span
+                class="h-4 w-px shrink-0 bg-base-content/20"
+                aria-hidden="true"
+              ></span>
               <button
                 :if={character?(@character) and waypoint_available?(@chart_system)}
                 id="system-set-destination"
