@@ -64,6 +64,11 @@ credentials the demo button takes focus and the SSO link is disabled.
 | `ZTRIPWIRE_USER_AGENT` | ESI user agent with a real contact |
 | `ZTRIPWIRE_ESI_COMPATIBILITY_DATE` | `X-Compatibility-Date` (default `2026-05-18`) |
 | `ZTRIPWIRE_CSP_CONNECT_SRC` | extra CSP `connect-src` origins |
+| `ZTRIPWIRE_CLIENT` | `1` enables the experimental remote client at `/connect` |
+| `ZTRIPWIRE_CLIENT_ALLOWED_HOSTS` | comma-separated hosts the remote client may reach |
+| `ZTRIPWIRE_CLIENT_ALLOW_HTTP` | `1` allows plain `http://` server addresses |
+| `ZTRIPWIRE_CLIENT_POLL_MS` | remote poll interval (default `3000`) |
+| `ZTRIPWIRE_CLIENT_READ_ONLY` | `0` lets the remote client write to a server |
 | `ZTRIPWIRE_TRUST_PROXY` | `1` to take the client IP from `x-forwarded-for` |
 | `POOL_SIZE` | database pool size (default `10`) |
 | `DEV_BIND_ALL` | `1` to bind the dev server to `0.0.0.0` |
@@ -119,6 +124,45 @@ with a `retry-after` header. Responses are JSON and never include encrypted toke
 ```sh
 curl -s -H "x-api-token: $TRIPWIRE_API" "http://localhost:4000/api/signatures?mask_id=1"
 ```
+
+## Remote client
+
+> Experimental, off by default, and not the application's focus.
+
+With `ZTRIPWIRE_CLIENT=1` the instance also serves `/connect`, where a visitor signs in
+to an **existing Tripwire server** and reads its chain through this interface instead of a
+chain of its own. Without the variable the route answers `404`, no client process is
+started and nothing else about the instance changes.
+
+Two deployments are supported by the same code:
+
+- **Public client** — one instance, many visitors, each pointing at their own server.
+  Every visitor's chain lives only in that connection's memory; nothing is written to the
+  database and one visitor can never see another's chain.
+- **Local client** — `task dev`, or a release, pointing at one server you own.
+
+The client speaks the same PHP endpoints the Tripwire front end uses, over a
+username/password sign-in, and it resolves system names, classes, statics, gates, zKill
+history and blue-loot prices from **its own** SDE rather than from the remote server.
+
+What works today: sign-in, session handling, the mask list, the full chain read
+(signatures, wormholes, notes) and a delta poll with change counters. Rendering a remote
+chain in the dashboard is not built yet — `/connect` reports what was read.
+
+Security is not optional here, because accepting an arbitrary address is an SSRF surface:
+
+- `ZTRIPWIRE_CLIENT_ALLOWED_HOSTS` restricts which hosts may be reached. When it is set,
+  every other host is refused. When it is unset any **public** host is allowed and
+  loopback, link-local, private and reserved addresses are refused, so a LAN server needs
+  to be named in the allowlist.
+- Addresses must be `https://` unless `ZTRIPWIRE_CLIENT_ALLOW_HTTP=1`.
+- Credentials are never persisted — not in the database, not in the session, not in a log.
+  The connection lives in memory and is gone when the process stops.
+- `ZTRIPWIRE_CLIENT_READ_ONLY` defaults to read-only; writes to a remote server are opt-in.
+
+A deployed client reaches the server from **this** process, not from the visitor's browser,
+so the server must be reachable from wherever this instance runs. An instance behind a
+corporate VPN cannot be reached from a public deployment.
 
 ## Deploy
 

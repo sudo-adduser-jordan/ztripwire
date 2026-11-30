@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Experimental, off by default.
+
+### Added
+
+- Remote client mode (`ZTRIPWIRE_CLIENT=1`): sign in to an existing Tripwire server at
+  `/connect`, read its mask list and chain over the PHP endpoints it already serves, and
+  poll for changes. Chain rendering in the dashboard is not built yet.
+
 ## 0.0.1 — 2026-11-29
 
 First release.
