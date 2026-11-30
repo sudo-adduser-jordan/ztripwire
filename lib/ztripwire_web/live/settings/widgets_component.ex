@@ -22,7 +22,7 @@ defmodule ZtripwireWeb.Settings.WidgetsComponent do
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
         <p class="text-sm font-semibold">Widgets</p>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">System</p>
+          <label for="toggle-widget-system" class="settings-label cursor-pointer">System</label>
           <input
             id="toggle-widget-system"
             type="checkbox"
@@ -34,7 +34,7 @@ defmodule ZtripwireWeb.Settings.WidgetsComponent do
         </div>
 
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Notes</p>
+          <label for="toggle-widget-notes" class="settings-label cursor-pointer">Notes</label>
           <input
             id="toggle-widget-notes"
             type="checkbox"
@@ -46,7 +46,7 @@ defmodule ZtripwireWeb.Settings.WidgetsComponent do
         </div>
 
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Signatures</p>
+          <label for="toggle-widget-signatures" class="settings-label cursor-pointer">Signatures</label>
           <input
             id="toggle-widget-signatures"
             type="checkbox"
@@ -58,7 +58,7 @@ defmodule ZtripwireWeb.Settings.WidgetsComponent do
         </div>
 
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Map</p>
+          <label for="toggle-widget-map" class="settings-label cursor-pointer">Map</label>
           <input
             id="toggle-widget-map"
             type="checkbox"

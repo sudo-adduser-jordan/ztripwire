@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="csrf-token" content={get_csrf_token()} />
 
     <.live_title default={(assigns[:branding] && assigns[:branding].name) || "zTripwire"}>
@@ -202,18 +203,24 @@
     <div class="eve-hero" aria-hidden="true">
       <picture>
         <source media="(max-width: 900px)" srcset={~p"/images/FracturedSkies-mobile2.jpg"} />
-        <img src={~p"/images/FracturedSkies-bg.jpg"} alt="" />
+        <img
+          src={~p"/images/FracturedSkies-bg.jpg"}
+          alt=""
+          width="1920"
+          height="1080"
+          fetchpriority="high"
+        />
       </picture>
       <video
         autoplay
         muted
         playsinline
-        preload="auto"
+        preload="none"
         poster={~p"/images/FracturedSkies-bg.jpg"}
         disablepictureinpicture
         disableremoteplayback
       >
-        <source src={~p"/images/FracturedSkies-WH.webm"} type="video/webm" />
+        <source data-src={~p"/images/FracturedSkies-WH.webm"} type="video/webm" />
       </video>
       <div class="eve-hero-shade"></div>
     </div>

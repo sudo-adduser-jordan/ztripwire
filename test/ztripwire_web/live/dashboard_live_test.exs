@@ -40,7 +40,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
 
     assert html =~ "No admin is configured"
     assert has_element?(view, "#claim-admin-modal")
-    assert view |> element("#claim-admin-modal") |> render() =~ "modal-backdrop"
+    assert view |> element("#claim-admin-modal") |> render() =~ "overlay-panel-modal"
     assert has_element?(view, "#claim-admin-banner")
   end
 

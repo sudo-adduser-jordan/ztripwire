@@ -461,6 +461,16 @@
   --color-warning-content: oklch(98% 0.022 95.277);
   --color-error: oklch(55% 0.23 22);
   --color-error-content: oklch(97% 0.015 22);
+  color-scheme: light dark;
+}
+
+html[data-mode="light"] {
+  color-scheme: light;
+}
+
+html[data-mode="dark"],
+html[data-theme-lock] {
+  color-scheme: dark;
 }
 
 @custom-variant phx-click-loading (.phx-click-loading&, .phx-click-loading &);
@@ -496,28 +506,54 @@ html[data-solid][data-mode="dark"] body {
 
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
-#sig-modal.modal-open,
-#map-modal.modal-open {
+.overlay-panel {
+  --overlay-width: 32rem;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(var(--overlay-width), calc(100vw - 1rem));
+  height: fit-content;
+  max-height: calc(100dvh - 1rem);
+  padding: 0;
+  border: 0;
   background-color: transparent;
-  pointer-events: none;
+  color: inherit;
+  overflow: visible;
 }
 
-#sig-modal > .modal-box,
-#map-modal > .modal-box {
-  pointer-events: auto;
+.overlay-panel-wide {
+  --overlay-width: 42rem;
+}
+
+.overlay-panel::backdrop {
+  background-color: transparent;
+}
+
+.overlay-panel-modal::backdrop {
+  background-color: color-mix(in oklch, black 55%, transparent);
+}
+
+.overlay-panel > .modal-box {
+  width: 100%;
+  max-width: none;
+  max-height: calc(100dvh - 1rem);
   background-color: var(--theme-base-300);
+  scale: 1;
+  opacity: 1;
+}
+
+.overlay-panel [data-overlay-handle] {
   cursor: grab;
+  touch-action: none;
 }
 
-#sig-modal.modal-dragging > .modal-box,
-#map-modal.modal-dragging > .modal-box {
+.overlay-panel.overlay-dragging [data-overlay-handle] {
   cursor: grabbing;
-  user-select: none;
 }
 
-#sig-modal > .modal-box :is(input, select, textarea),
-#map-modal > .modal-box :is(input, select, textarea) {
-  cursor: auto;
+.overlay-panel.overlay-dragging > .modal-box {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 #grid-stack {
@@ -750,6 +786,19 @@ html[data-font="serif"] {
     letter-spacing: 0.05em;
     opacity: 0.7;
   }
+
+  #settings-widget .settings-label {
+    width: 7rem;
+    flex-shrink: 0;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
+  @media (min-width: 640px) {
+    #settings-widget .settings-label {
+      width: 10rem;
+    }
+  }
 }
 
 @layer components {
@@ -766,16 +815,23 @@ html[data-font="serif"] {
     min-width: 0;
     overflow-x: auto;
     overflow-y: hidden;
-    scrollbar-width: none;
-  }
-
-  .widget-header-tabs::-webkit-scrollbar {
-    display: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-base-300) transparent;
   }
 
   .widget-table th,
   .widget-table td {
     white-space: nowrap;
+  }
+
+  .signatures-scroll {
+    container-type: inline-size;
+  }
+
+  @container (width < 32rem) {
+    .widget-table .cell-truncate {
+      max-width: 7rem;
+    }
   }
 
   .widget-table .cell-truncate {
@@ -841,10 +897,6 @@ html[data-font="serif"] {
     padding-left: 0.5rem;
     padding-right: 0.5rem;
     font-size: 0.75rem;
-  }
-
-  .widget-table .cell-truncate {
-    max-width: 7rem;
   }
 }
 

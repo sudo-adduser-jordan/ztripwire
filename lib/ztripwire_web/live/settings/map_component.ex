@@ -40,9 +40,11 @@ defmodule ZtripwireWeb.Settings.MapComponent do
           </button>
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Map Layout</p>
+          <label for="select-map-layout" class="settings-label">
+            Map Layout
+          </label>
           <form id="map-layout-form" phx-change="map-layout" class="min-w-0">
-            <select name="layout" class="select select-sm w-full max-w-48">
+            <select id="select-map-layout" name="layout" class="select select-sm w-full max-w-48">
               <option value="top" selected={@map_layout == "top"}>Top</option>
               <option value="bottom" selected={@map_layout == "bottom"}>Bottom</option>
               <option value="left" selected={@map_layout == "left"}>Left</option>
@@ -52,7 +54,9 @@ defmodule ZtripwireWeb.Settings.MapComponent do
         </div>
 
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Node Corners</p>
+          <label for="select-node-roundness" class="settings-label">
+            Node Corners
+          </label>
           <form id="node-roundness-form" phx-change="node-roundness" class="min-w-0">
             <select
               id="select-node-roundness"
@@ -67,7 +71,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
         </div>
 
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Show Jump Lines</p>
+          <label for="toggle-jump-lines" class="settings-label cursor-pointer">Show Jump Lines</label>
           <input
             id="toggle-jump-lines"
             type="checkbox"
@@ -77,7 +81,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
           />
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Show Line Glow</p>
+          <label for="toggle-line-glow" class="settings-label cursor-pointer">Show Line Glow</label>
           <input
             id="toggle-line-glow"
             type="checkbox"
@@ -87,7 +91,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
           />
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Show Node Signatures</p>
+          <label for="toggle-node-badges" class="settings-label cursor-pointer">Show Node Signatures</label>
           <input
             id="toggle-node-badges"
             type="checkbox"
@@ -97,7 +101,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
           />
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Show Row Guides</p>
+          <label for="toggle-row-guides" class="settings-label cursor-pointer">Show Row Guides</label>
           <input
             id="toggle-row-guides"
             type="checkbox"
@@ -107,7 +111,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
           />
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Show Row Levels</p>
+          <label for="toggle-row-counts" class="settings-label cursor-pointer">Show Row Levels</label>
           <input
             id="toggle-row-counts"
             type="checkbox"
@@ -117,7 +121,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
           />
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Map Scale</p>
+          <label for="map-scale-range" class="settings-label">Map Scale</label>
           <form
             id="map-scale-form"
             phx-change="map-scale"
@@ -126,6 +130,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
             <div class="flex items-center gap-2">
               <input
                 type="range"
+                id="map-scale-range"
                 name="scale"
                 min="50"
                 max="200"
@@ -140,7 +145,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
           </form>
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Line Weight</p>
+          <label for="line-weight-range" class="settings-label">Line Weight</label>
           <form
             id="line-weight-form"
             phx-change="line-weight"
@@ -149,6 +154,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
             <div class="flex items-center gap-2">
               <input
                 type="range"
+                id="line-weight-range"
                 name="weight"
                 min="1"
                 max="5"
@@ -163,7 +169,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
           </form>
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Node Spacing</p>
+          <label for="node-spacing-range" class="settings-label">Node Spacing</label>
           <form
             id="node-spacing-form"
             phx-change="node-spacing"
@@ -172,6 +178,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
             <div class="flex items-center gap-2">
               <input
                 type="range"
+                id="node-spacing-range"
                 name="spacing"
                 min="50"
                 max="200"
@@ -187,7 +194,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
         </div>
 
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Background Image</p>
+          <label for="map-background-input" class="settings-label">Background Image</label>
           <form
             id="map-background-form"
             phx-change="map-background"
@@ -195,6 +202,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
           >
             <input
               type="text"
+              id="map-background-input"
               name="background"
               value={@map_background || ""}
               placeholder="https://example.com/map-bg.jpg"

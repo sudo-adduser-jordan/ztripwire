@@ -69,7 +69,7 @@ defmodule ZtripwireWeb.Settings.ThemesComponent do
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3">
         <p class="text-sm font-semibold">Themes</p>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Dark mode</p>
+          <p class="settings-label">Dark mode</p>
           <input
             id="toggle-dark-mode"
             data-mode-toggle
@@ -81,7 +81,7 @@ defmodule ZtripwireWeb.Settings.ThemesComponent do
           />
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Solid background</p>
+          <p class="settings-label">Solid background</p>
           <input
             id="toggle-solid-background"
             data-solid-toggle
@@ -91,7 +91,7 @@ defmodule ZtripwireWeb.Settings.ThemesComponent do
           />
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
-          <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Font</p>
+          <p class="settings-label">Font</p>
           <select id="font-select" data-font-select class="select select-sm w-full max-w-48">
             <option value="eve">EVE Online</option>
             <option value="sans">Sans</option>

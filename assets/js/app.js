@@ -132,11 +132,36 @@ const focusPrimaryAction = () => {
     if (target && !target.disabled) target.focus()
 }
 
+const startHeroVideo = () => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    if (navigator.connection && navigator.connection.saveData) return
+
+    const video = document.querySelector(".eve-hero video")
+    const source = video && video.querySelector("source[data-src]")
+    if (!source) return
+
+    const start = () => {
+        source.src = source.dataset.src
+        source.removeAttribute("data-src")
+        video.load()
+        const playback = video.play()
+        if (playback && typeof playback.catch === "function") playback.catch(() => {})
+    }
+
+    if ("requestIdleCallback" in window) {
+        window.requestIdleCallback(start, { timeout: 2500 })
+    } else {
+        setTimeout(start, 1200)
+    }
+}
+
 if (document.readyState === "loading") {
     window.addEventListener("DOMContentLoaded", focusPrimaryAction)
 } else {
     focusPrimaryAction()
 }
+
+startHeroVideo()
 
 if (process.env.NODE_ENV === "development") {
     window.addEventListener("phx:live_reload:attached", ({ detail: reloader }) => {

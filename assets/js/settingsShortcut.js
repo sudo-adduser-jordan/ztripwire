@@ -5,7 +5,7 @@ const SettingsShortcut = {
       const target = event.target
       if (target && target.closest) {
         if (target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return
-        if (target.closest(".modal")) return
+        if (target.closest(".modal, [data-overlay]")) return
       }
       this.pushEvent("toggle-settings", {})
     }

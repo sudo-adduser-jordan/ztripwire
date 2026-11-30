@@ -71,6 +71,21 @@ const ColumnReorder = {
             ev.preventDefault()
         }
 
+        this.onPointerDown = (ev) => {
+            const th = this.columnHeader(ev.target)
+            if (!th) return
+            th.draggable = !ev.target.closest("button")
+        }
+
+        this.onPointerUp = () => {
+            this.el.querySelectorAll("th[data-column]").forEach((th) => {
+                th.draggable = true
+            })
+        }
+
+        this.el.addEventListener("pointerdown", this.onPointerDown, true)
+        this.el.addEventListener("pointerup", this.onPointerUp, true)
+        this.el.addEventListener("pointercancel", this.onPointerUp, true)
         this.el.addEventListener("dragstart", this.onDragStart)
         this.el.addEventListener("dragover", this.onDragOver)
         this.el.addEventListener("dragleave", this.onDragLeave)
@@ -84,6 +99,9 @@ const ColumnReorder = {
     },
 
     destroyed() {
+        this.el.removeEventListener("pointerdown", this.onPointerDown, true)
+        this.el.removeEventListener("pointerup", this.onPointerUp, true)
+        this.el.removeEventListener("pointercancel", this.onPointerUp, true)
         this.el.removeEventListener("dragstart", this.onDragStart)
         this.el.removeEventListener("dragover", this.onDragOver)
         this.el.removeEventListener("dragleave", this.onDragLeave)

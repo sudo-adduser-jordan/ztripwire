@@ -208,12 +208,21 @@
     </div>
   </div>
 
-  <div :if={@sig_modal_open} id="sig-modal" class="modal modal-open" phx-hook="DraggableModal">
-    <div class="modal-box max-w-2xl">
-      <div class="flex items-start justify-between gap-3">
-        <h3 class="text-lg font-bold">
+  <dialog
+    :if={@sig_modal_open}
+    id="sig-modal"
+    class="overlay-panel overlay-panel-wide"
+    popover="manual"
+    data-overlay
+    data-close-event="close-sig-modal"
+    aria-labelledby="sig-modal-title"
+    phx-hook="DraggableModal"
+  >
+    <div class="modal-box">
+      <div class="flex items-start justify-between gap-3" data-overlay-handle>
+        <h2 id="sig-modal-title" class="text-lg font-bold">
           {if @sig_edit_id, do: "Edit Signature", else: "Add Signature"}
-        </h3>
+        </h2>
         <button
           type="button"
           class="btn btn-ghost btn-sm btn-circle"
@@ -516,11 +525,22 @@
         <option :for={{label, _short} <- leads_chips()} value={label} />
       </datalist>
     </div>
-  </div>
+  </dialog>
 
-  <div :if={@map_modal_open} id="map-modal" class="modal modal-open" phx-hook="DraggableModal">
+  <dialog
+    :if={@map_modal_open}
+    id="map-modal"
+    class="overlay-panel"
+    popover="manual"
+    data-overlay
+    data-close-event="close-map-modal"
+    aria-labelledby="map-modal-title"
+    phx-hook="DraggableModal"
+  >
     <div class="modal-box">
-      <h3 class="text-lg font-bold">Edit Map</h3>
+      <div class="flex items-start justify-between gap-3" data-overlay-handle>
+        <h2 id="map-modal-title" class="text-lg font-bold">Edit Map</h2>
+      </div>
       <p :if={@map_errors != []} class="alert alert-error mt-2 py-2 text-sm">
         {Enum.join(@map_errors, ", ")}
       </p>
@@ -607,23 +627,30 @@
         </div>
       </form>
     </div>
-  </div>
+  </dialog>
 
-  <div :if={@claim_admin_modal?} id="claim-admin-modal" class="modal modal-open">
+  <dialog
+    :if={@claim_admin_modal?}
+    id="claim-admin-modal"
+    class="overlay-panel overlay-panel-modal"
+    data-overlay
+    data-close-event="defer-claim-admin"
+    aria-labelledby="claim-admin-title"
+    phx-hook="DraggableModal"
+  >
     <div class="modal-box">
-      <h3 class="text-lg font-bold">No admin configured</h3>
+      <h2 id="claim-admin-title" class="text-lg font-bold">No admin configured</h2>
       <p class="mt-2 text-sm">
         Make {@character.name} the admin to unlock mask administration? You can also decide later.
       </p>
       <div class="modal-action justify-between">
-        <button type="button" class="btn btn-sm" phx-click="defer-claim-admin">Later</button>
+        <button type="button" class="btn btn-sm" phx-click="defer-claim-admin" autofocus>
+          Later
+        </button>
         <button type="button" class="btn btn-primary btn-sm" phx-click="claim-admin">
           Make admin
         </button>
       </div>
     </div>
-    <div class="modal-backdrop">
-      <button type="button" phx-click="defer-claim-admin">Close</button>
-    </div>
-  </div>
+  </dialog>
 </ZtripwireWeb.Layouts.app>

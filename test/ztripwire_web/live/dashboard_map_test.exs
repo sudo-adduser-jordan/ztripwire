@@ -592,12 +592,19 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     |> render_click()
 
     sig_modal = view |> element("#sig-modal") |> render()
+    assert sig_modal =~ "<dialog"
+    assert sig_modal =~ ~s|popover="manual"|
+    assert sig_modal =~ "data-overlay"
+    assert sig_modal =~ ~s|data-close-event="close-sig-modal"|
     assert sig_modal =~ ~s|phx-hook="DraggableModal"|
     refute sig_modal =~ "modal-backdrop"
 
     view |> element("#map-edit") |> render_click()
 
     map_modal = view |> element("#map-modal") |> render()
+    assert map_modal =~ "<dialog"
+    assert map_modal =~ ~s|popover="manual"|
+    assert map_modal =~ ~s|data-close-event="close-map-modal"|
     assert map_modal =~ ~s|phx-hook="DraggableModal"|
     refute map_modal =~ "modal-backdrop"
     refute render(view) =~ "sig-modal"

@@ -24,6 +24,17 @@ defmodule ZtripwireWeb.PageControllerTest do
     )
   end
 
+  test "GET / defers the decorative hero video and declares its color scheme", %{conn: conn} do
+    conn = get(conn, ~p"/")
+    html = html_response(conn, 200)
+
+    assert html =~ ~s|<meta name="color-scheme" content="light dark"|
+    assert html =~ ~s|fetchpriority="high"|
+    assert html =~ ~s|<source data-src="/images/FracturedSkies-WH.webm"|
+    refute html =~ ~s|<source src="/images/FracturedSkies-WH.webm"|
+    assert html =~ ~s|preload="none"|
+  end
+
   test "GET / shows the landing page when SSO credentials are configured", %{conn: conn} do
     with_env(
       %{

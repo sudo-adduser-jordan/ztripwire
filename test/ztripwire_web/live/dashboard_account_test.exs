@@ -536,7 +536,7 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
              "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{other.id}'] .avatar-offline"
            )
 
-    assert has_element?(view, "#topbar .dropdown-start div[role='button']", character.name)
+    assert has_element?(view, "#topbar .dropdown-start button", character.name)
 
     view
     |> element("#topbar button[phx-click='toggle-character-tracked'][phx-value-id='#{other.id}']")
@@ -552,7 +552,7 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
              "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{character.id}'] .avatar-offline"
            )
 
-    assert has_element?(view, "#topbar .dropdown-start div[role='button']", "Other Char")
+    assert has_element?(view, "#topbar .dropdown-start button", "Other Char")
   end
 
   test "account cards show every character's ship and location and switch on selection", %{

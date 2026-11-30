@@ -112,13 +112,13 @@ defmodule ZtripwireWeb.NavigationComponent do
       </div>
       <div class="ml-auto flex flex-wrap items-center gap-2">
         <div class="dropdown dropdown-start">
-          <div
+          <button
+            type="button"
             tabindex="0"
-            role="button"
             class="rounded-field hover:cursor-pointer hover:underline text-xs"
           >
             {@character}
-          </div>
+          </button>
           <ul
             tabindex="-1"
             class="menu dropdown-content bg-base-200 rounded-box z-1 mt-4 w-64 p-2 shadow-sm"
@@ -174,15 +174,15 @@ defmodule ZtripwireWeb.NavigationComponent do
         </div>
         <p class="text-xs">&gt;</p>
         <div class="dropdown dropdown-end">
-          <div
+          <button
             id="topbar-mask"
+            type="button"
             tabindex="0"
-            role="button"
             title="Switch mask"
             class="rounded-field hover:cursor-pointer hover:underline text-xs"
           >
             {mask_name(@mask)}
-          </div>
+          </button>
           <ul
             tabindex="-1"
             class="menu dropdown-content bg-base-200 rounded-box z-1 mt-4 w-52 p-2 shadow-sm"

@@ -1,4 +1,9 @@
-import * as echarts from 'echarts'
+import * as echarts from 'echarts/core'
+import { LineChart } from 'echarts/charts'
+import { AxisPointerComponent, GridComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
+
+echarts.use([LineChart, AxisPointerComponent, GridComponent, TooltipComponent, CanvasRenderer])
 
 let stackedChart = null
 let colorContext = null
@@ -94,9 +99,6 @@ const stackedChartOptions = {
                 backgroundColor: '#6a7985',
             },
         },
-    },
-    legend: {
-        show: false,
     },
     xAxis: [
         {

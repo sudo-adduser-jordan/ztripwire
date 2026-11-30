@@ -1,6 +1,9 @@
 const DRAG_IGNORE =
   'input, select, textarea, button, a[href], label, summary, option, [contenteditable="true"], [role="button"], [tabindex]:not([tabindex="-1"])'
 
+const FOCUSABLE =
+  'input:not([type="hidden"]), select, textarea, button, a[href], [tabindex]:not([tabindex="-1"])'
+
 function clamp(value, low, high) {
   return Math.min(high, Math.max(low, value))
 }
@@ -11,25 +14,28 @@ const DraggableModal = {
     this.y = 0
     this.drag = null
     this.box = this.el.querySelector(":scope > .modal-box")
-    this._syncTouch()
+    this.returnFocus = document.activeElement
+
+    this._open()
+    this._focusFirst()
 
     this._onPointerDown = (ev) => this._start(ev)
     this._onPointerMove = (ev) => this._move(ev)
     this._onPointerUp = (ev) => this._end(ev)
     this._onBlur = () => this._end()
     this._onResize = () => this._reclamp()
+    this._onKeyDown = (ev) => this._dismiss(ev)
 
     this.el.addEventListener("pointerdown", this._onPointerDown)
     window.addEventListener("blur", this._onBlur)
     window.addEventListener("resize", this._onResize)
+    window.addEventListener("keydown", this._onKeyDown, true)
   },
 
   updated() {
     const box = this.el.querySelector(":scope > .modal-box")
-    if (box !== this.box) {
-      this.box = box
-      this._syncTouch()
-    }
+    if (box !== this.box) this.box = box
+    this._open()
     this._apply()
   },
 
@@ -38,6 +44,8 @@ const DraggableModal = {
     this.el.removeEventListener("pointerdown", this._onPointerDown)
     window.removeEventListener("blur", this._onBlur)
     window.removeEventListener("resize", this._onResize)
+    window.removeEventListener("keydown", this._onKeyDown, true)
+    this._restoreFocus()
   },
 
   endListeners() {
@@ -46,17 +54,50 @@ const DraggableModal = {
     window.removeEventListener("pointercancel", this._onPointerUp)
   },
 
-  _syncTouch() {
-    if (!this.box) return
-    this.box.style.touchAction = this.box.scrollHeight > this.box.clientHeight ? "pan-y" : "none"
+  _open() {
+    if (this.el.hasAttribute("popover")) {
+      if (typeof this.el.showPopover !== "function" || this.el.matches(":popover-open")) return
+      try {
+        this.el.showPopover()
+      } catch (_error) {}
+      return
+    }
+
+    if (typeof this.el.showModal !== "function" || this.el.open) return
+    try {
+      this.el.showModal()
+    } catch (_error) {}
+  },
+
+  _focusFirst() {
+    const target =
+      this.el.querySelector("[autofocus]") ||
+      (this.box && this.box.querySelector(FOCUSABLE))
+    if (target && typeof target.focus === "function") target.focus({ preventScroll: true })
+  },
+
+  _restoreFocus() {
+    const target = this.returnFocus
+    this.returnFocus = null
+    if (target && target.isConnected && typeof target.focus === "function") {
+      target.focus({ preventScroll: true })
+    }
+  },
+
+  _dismiss(ev) {
+    if (ev.key !== "Escape" || ev.repeat || ev.defaultPrevented) return
+    const event = this.el.dataset.closeEvent
+    if (!event) return
+    ev.preventDefault()
+    ev.stopImmediatePropagation()
+    this.pushEvent(event, {})
   },
 
   _start(ev) {
     const box = this.box
     if (!box || ev.button !== 0 || this.drag) return
-    if (ev.target.closest && ev.target.closest(DRAG_IGNORE)) return
-    if (ev.target === box && (ev.offsetX >= box.clientWidth || ev.offsetY >= box.clientHeight)) return
-    if (ev.pointerType === "touch" && box.scrollHeight > box.clientHeight) return
+    if (!ev.target.closest || !ev.target.closest("[data-overlay-handle]")) return
+    if (ev.target.closest(DRAG_IGNORE)) return
 
     ev.preventDefault()
     const rect = box.getBoundingClientRect()
@@ -71,7 +112,7 @@ const DraggableModal = {
       baseX: this.x,
       baseY: this.y,
     }
-    this.el.classList.add("modal-dragging")
+    this.el.classList.add("overlay-dragging")
     window.addEventListener("pointermove", this._onPointerMove, { passive: false })
     window.addEventListener("pointerup", this._onPointerUp)
     window.addEventListener("pointercancel", this._onPointerUp)
@@ -92,9 +133,8 @@ const DraggableModal = {
   _end(ev) {
     if (!this.drag || (ev && ev.pointerId !== this.drag.id)) return
     this.drag = null
-    this.el.classList.remove("modal-dragging")
+    this.el.classList.remove("overlay-dragging")
     this.endListeners()
-    this._syncTouch()
   },
 
   _bounds(drag) {
@@ -118,7 +158,6 @@ const DraggableModal = {
     if (rect.width <= vw && rect.right > vw) this.x -= rect.right - vw
     if (rect.height <= vh && rect.top < 0) this.y -= rect.top
     if (rect.height <= vh && rect.bottom > vh) this.y -= rect.bottom - vh
-    this._syncTouch()
     this._apply()
   },
 

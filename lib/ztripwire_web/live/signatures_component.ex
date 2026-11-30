@@ -321,7 +321,12 @@ defmodule ZtripwireWeb.SignaturesComponent do
             </li>
           </ul>
         </div>
-        <div class="min-h-0 w-full max-w-full flex-1 overflow-auto">
+        <div
+          class="signatures-scroll min-h-0 w-full max-w-full flex-1 overflow-auto"
+          role="region"
+          aria-label="Signatures"
+          tabindex="0"
+        >
           <table
             id="signatures-table"
             class="widget-table table table-xs w-full"
@@ -561,7 +566,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
   defp sort_aria(%{column: column, dir: :asc}, column), do: "ascending"
   defp sort_aria(%{column: column, dir: :desc}, column), do: "descending"
-  defp sort_aria(_sort, _column), do: "none"
+  defp sort_aria(_sort, _column), do: nil
 
   defp sort_signatures(signatures, nil, _wh_links, _wh_mass), do: signatures
 
