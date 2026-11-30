@@ -11,7 +11,9 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     refute html =~ "Demo User"
     refute html =~ "J150321"
     assert html =~ character.name
-    assert html =~ "Jita"
+
+    {:ok, mask} = Masks.ensure_personal_mask(character)
+    assert Mapping.list_systems(mask.id) == []
   end
 
   test "legacy sessions with nested atom keys still provision the character", %{

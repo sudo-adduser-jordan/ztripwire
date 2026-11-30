@@ -228,10 +228,9 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
          conn: conn,
          character: character
        } do
-    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
 
-    [map] = Repo.all(Mapping.Map)
-    [system] = Mapping.list_systems(map.mask_id)
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
     on_exit(fn -> Ztripwire.Tracking.stop_poller(character) end)
 
     {:ok, _} =
@@ -1403,7 +1402,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert Mapping.get_system(system.id)
   end
 
-  test "deleting the only map restores the default Jita map", %{
+  test "deleting the only map restores an empty Home map", %{
     conn: conn,
     character: character
   } do
@@ -1417,11 +1416,10 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert [restored] = Mapping.list_maps_for_mask(mask.id)
     assert restored.id != map.id
     assert restored.name == "Home"
-    assert Enum.any?(Mapping.list_systems(restored.mask_id), &(&1.name == "Jita"))
+    assert Mapping.list_systems(restored.mask_id) == []
 
     html = render(view)
     assert html =~ "Deleted Home"
-    assert html =~ "Jita"
     assert has_element?(view, "#chainTabs button[title='Home']")
   end
 
@@ -1547,6 +1545,8 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
   end
 
   test "map-layout rearranges the tree", %{conn: conn, character: character} do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
     open_settings(view)
@@ -1555,12 +1555,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     |> element(~s|#settings-widget form[phx-change="map-layout"]|)
     |> render_change(%{layout: "bottom"})
 
-    {:ok, mask} = Masks.ensure_personal_mask(character)
-    [map] = Mapping.list_maps_for_mask(mask.id)
-
-    home = Enum.find(Mapping.list_systems(map.mask_id), &(&1.name == "Jita"))
-
-    node = view |> element("#node-#{home.id}") |> render()
+    node = view |> element("#node-#{system.id}") |> render()
 
     assert node =~ ", 590.0)"
     refute node =~ ", 60.0)"

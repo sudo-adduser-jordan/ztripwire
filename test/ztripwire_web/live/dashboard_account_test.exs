@@ -383,7 +383,7 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
     assert html =~ "Show Foreign Vis&#39;s ship on chain"
   end
 
-  test "switching to a mask seeds its map with Jita and the welcome notes", %{
+  test "switching to a mask creates an empty Home map", %{
     conn: conn,
     character: character
   } do
@@ -402,7 +402,8 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
       |> render_click()
 
       assert [map] = Mapping.list_maps_for_mask(mask.id)
-      assert_jita_welcome_notes(map)
+      assert map.name == "Home"
+      assert Mapping.list_systems(map.mask_id) == []
     end
   end
 
@@ -697,7 +698,7 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
 
     assert view |> element("#topbar-mask") |> render() =~ "Persisted Corp"
     assert [map] = Mapping.list_maps_for_mask(mask.id)
-    assert Enum.any?(Mapping.list_systems(map.mask_id), &(&1.name == "Jita"))
+    assert Mapping.list_systems(map.mask_id) == []
   end
 
   test "switching masks stores the choice in the session", %{

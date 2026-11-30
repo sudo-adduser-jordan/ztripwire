@@ -219,18 +219,16 @@ defmodule ZtripwireWeb.Dashboard.SettingsTest do
   end
 
   test "persisted layout and scale apply on the next mount", %{conn: conn, character: character} do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
     {:ok, _} =
       Settings.update(character, %{map_layout: "bottom", map_scale: 150, widget_notes: false})
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
-    {:ok, mask} = Masks.ensure_personal_mask(character)
-    [map] = Mapping.list_maps_for_mask(mask.id)
     systems = map |> Mapping.list_chain_systems(Settings.get(character).show_all)
 
-    home = Enum.find(Mapping.list_systems(map.mask_id), &(&1.name == "Jita"))
-
-    node = view |> element("#node-#{home.id}") |> render()
+    node = view |> element("#node-#{system.id}") |> render()
 
     assert node =~ ", 590.0)"
     refute has_element?(view, "#notes")

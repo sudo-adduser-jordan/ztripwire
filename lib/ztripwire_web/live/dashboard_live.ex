@@ -797,7 +797,6 @@ defmodule ZtripwireWeb.DashboardLive do
 
       mask ->
         {map, socket} = map_for_mask(socket, mask)
-        socket = ensure_jita_system(socket, map)
         socket = resubscribe_mask(socket, map.mask_id)
 
         {:noreply,
@@ -2784,7 +2783,6 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp provision_chain(socket, character, characters, masks, mask, map) do
     admin_masks = admin_masks_for(character)
-    socket = ensure_jita_system(socket, map)
     settings = Settings.assigns(character)
 
     socket =
@@ -2962,10 +2960,7 @@ defmodule ZtripwireWeb.DashboardLive do
     {map, put_data(socket, data)}
   end
 
-  defp default_map(socket, mask) do
-    {map, socket} = personal_map(socket, mask)
-    {map, ensure_jita_system(socket, map)}
-  end
+  defp default_map(socket, mask), do: personal_map(socket, mask)
 
   defp after_map_replaced(%{assigns: %{demo?: true}} = socket) do
     refresh_occupants(socket)
@@ -3004,7 +2999,6 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp switch_character_to(socket, character, mask) do
     {map, socket} = personal_map(socket, mask)
-    socket = ensure_jita_system(socket, map)
     settings = Settings.assigns(character)
     claim_admin_modal? = socket.assigns[:claim_admin_modal?]
 
@@ -4306,27 +4300,6 @@ defmodule ZtripwireWeb.DashboardLive do
     known = Enum.reject(systems, & &1.unknown)
 
     Enum.find(known, &(String.downcase(&1.name || "") == "jita")) || List.first(known)
-  end
-
-  defp ensure_jita_system(socket, map) do
-    case Data.list_systems(data(socket), map.mask_id) do
-      [] ->
-        attrs = %{
-          solar_system_id: 30_000_142,
-          name: "Jita",
-          security: 0.9,
-          x: 880.0,
-          y: 380.0
-        }
-
-        case Data.add_system_to_map(data(socket), map, attrs, fill?: false) do
-          {{:ok, _}, data} -> put_data(socket, data)
-          {_error, data} -> put_data(socket, data)
-        end
-
-      _systems ->
-        socket
-    end
   end
 
   defp push_system_patch(socket, name) do

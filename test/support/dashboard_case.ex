@@ -1,7 +1,6 @@
 defmodule ZtripwireWeb.DashboardCase do
   use ExUnit.CaseTemplate
 
-  import ExUnit.Assertions
   import Phoenix.LiveViewTest
 
   alias ExUnit.Callbacks
@@ -86,15 +85,6 @@ defmodule ZtripwireWeb.DashboardCase do
 
     {:ok, system} = Mapping.add_system_to_map(map, %{solar_system_id: 1, name: system_name})
     {mask, map, system}
-  end
-
-  def assert_jita_welcome_notes(map) do
-    jita = Enum.find(Mapping.list_systems(map.mask_id), &(&1.name == "Jita"))
-
-    assert jita
-    assert [%{body: shortcuts}, %{body: markdown}] = Mapping.list_comments(jita.id)
-    assert shortcuts =~ "# Shortcuts"
-    assert markdown =~ "**Bold**"
   end
 
   def track_ship(character, map, system, ship_name) do
