@@ -21,7 +21,7 @@ First release.
 - System widget with kill/jump charts, gate-neighbour navigation, favourites with
   jump-distance leaves and blue loot prices.
 - Settings for themes, fonts, map geometry, widgets, layouts and chart preferences.
-- Widget layouts: four presets plus per-character saved layouts.
+- Widget layouts: three presets plus per-character saved layouts.
 - Read-only `/api` endpoints for signatures, wormholes, comments and statistics.
 - Wide-event logging for requests, LiveView events, ESI calls and sync jobs.
 - Task automation for install, setup, migrate, dev, prod start/stop, Docker,

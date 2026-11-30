@@ -711,14 +711,26 @@ defmodule Ztripwire.Demo do
       end)
       |> Layouts.normalize_widgets()
 
-    case Settings.change(state.settings, %{widget_layout: merged, active_layout: active_id}) do
+    attrs =
+      Map.merge(
+        %{widget_layout: merged, active_layout: active_id},
+        Layouts.visibility_attrs(merged)
+      )
+
+    case Settings.change(state.settings, attrs) do
       {:ok, settings} -> {{:ok, settings}, %{state | settings: settings}}
       {:error, changeset} -> {{:error, changeset}, state}
     end
   end
 
   def reset_arrangement(%State{} = state) do
-    case Settings.change(state.settings, %{widget_layout: nil, active_layout: nil}) do
+    attrs =
+      Map.merge(
+        %{widget_layout: nil, active_layout: nil},
+        Layouts.visibility_attrs(Layouts.default_widgets())
+      )
+
+    case Settings.change(state.settings, attrs) do
       {:ok, settings} -> {{:ok, settings}, %{state | settings: settings}}
       {:error, changeset} -> {{:error, changeset}, state}
     end

@@ -801,7 +801,7 @@ html[data-font="serif"] {
   #settings-widget .settings-card {
     border-radius: 0;
     background-color: transparent;
-    padding: 0.5rem;
+    padding: 1rem;
   }
 
   #settings-widget .settings-empty {

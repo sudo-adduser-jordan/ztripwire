@@ -59,12 +59,12 @@ defmodule ZtripwireWeb.Settings.LayoutsComponent do
           {Enum.join(@layout_errors, ", ")}
         </p>
 
-        <div class="flex min-h-0 w-full max-w-full flex-col gap-2 overflow-hidden">
+        <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
           <p class="settings-section-label">Core Layouts</p>
           <div
             :for={layout <- @core}
             id={"layout-" <> dom_id(layout.id)}
-            class="settings-card flex min-w-0 flex-wrap items-center gap-2 border border-base-300"
+            class="settings-card flex w-fit max-w-full min-w-0 flex-wrap items-center gap-2 self-start border border-base-300"
           >
             <div class="min-w-0 flex-1">
               <p class="text-sm font-medium">{layout.name}</p>
@@ -83,7 +83,7 @@ defmodule ZtripwireWeb.Settings.LayoutsComponent do
           </div>
         </div>
 
-        <div class="flex min-h-0 w-full max-w-full flex-col gap-2 overflow-hidden">
+        <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
           <p class="settings-section-label">Saved Layouts</p>
           <p :if={@saved == []} id="no-saved-layouts" class="settings-empty">
             No saved layouts yet. Arrange the widgets, unlock the grid and save the result here.
@@ -91,7 +91,7 @@ defmodule ZtripwireWeb.Settings.LayoutsComponent do
           <div
             :for={layout <- @saved}
             id={"layout-" <> dom_id(layout.id)}
-            class="settings-card flex min-w-0 flex-wrap items-center gap-2 border border-base-300"
+            class="settings-card flex w-fit max-w-full min-w-0 flex-wrap items-center gap-2 self-start border border-base-300"
           >
             <div class="min-w-0 flex-1">
               <p class="text-sm font-medium">{layout.name}</p>

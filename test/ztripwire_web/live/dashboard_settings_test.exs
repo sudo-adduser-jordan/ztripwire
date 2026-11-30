@@ -39,14 +39,13 @@ defmodule ZtripwireWeb.Dashboard.SettingsTest do
     assert has_element?(view, "#layout-core-default")
     assert has_element?(view, "#layout-core-map-focus")
     assert has_element?(view, "#layout-core-signatures-focus")
-    assert has_element?(view, "#layout-core-compact")
     assert has_element?(view, "#apply-layout-core-default")
     refute has_element?(view, "#remove-layout-core-default")
     assert has_element?(view, "#no-saved-layouts")
     assert render(view) =~ "Map Focus"
   end
 
-  test "applying a layout moves widgets, hides widgets and persists the choice", %{
+  test "applying a layout moves widgets, keeps signatures and map, and persists the choice", %{
     conn: conn,
     character: character
   } do
@@ -62,19 +61,40 @@ defmodule ZtripwireWeb.Dashboard.SettingsTest do
     view |> element("#apply-layout-core-map-focus") |> render_click()
 
     assert has_element?(view, "#map[gs-y='0']")
-    refute has_element?(view, "#signatures")
+    assert has_element?(view, "#signatures[gs-y='12']")
+    assert has_element?(view, "#system-container[gs-y='18']")
     assert Layouts.active_layout(character) == "core:map-focus"
     assert render(view) =~ "Active"
 
     {:ok, reloaded, _html} = live(login(conn, character), ~p"/dashboard")
 
     assert has_element?(reloaded, "#map[gs-y='0']")
-    refute has_element?(reloaded, "#signatures")
+    assert has_element?(reloaded, "#signatures[gs-y='12']")
 
     render_click(view, "settings-tab", %{"tab" => "widgets"})
     view |> element("#toggle-widget-signatures") |> render_click()
 
     assert Layouts.active_layout(character) == nil
+  end
+
+  test "every core preset shows signatures and the map", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    open_settings(view)
+    render_click(view, "settings-tab", %{"tab" => "layouts"})
+
+    for id <- ~w(core:default core:map-focus core:signatures-focus) do
+      render_click(view, "apply-layout", %{"id" => id})
+
+      assert has_element?(view, "#signatures"), "missing signatures for #{id}"
+      assert has_element?(view, "#map"), "missing map for #{id}"
+      assert Layouts.active_layout(character) == id
+    end
   end
 
   test "saving the current layout stores positions, rejects duplicates and removes saved layouts",
@@ -173,13 +193,14 @@ defmodule ZtripwireWeb.Dashboard.SettingsTest do
 
     open_settings(view)
     render_click(view, "settings-tab", %{"tab" => "layouts"})
-    view |> element("#apply-layout-core-map-focus") |> render_click()
-    refute has_element?(view, "#signatures")
+    render_click(view, "toggle-widget", %{"widget" => "notes"})
+    refute has_element?(view, "#notes")
 
     assert has_element?(view, "#reset-layout")
     view |> element("#reset-layout") |> render_click()
 
     assert has_element?(view, "#system-container[gs-x='1'][gs-w='5']")
+    assert has_element?(view, "#notes")
     assert has_element?(view, "#signatures[gs-x='1'][gs-y='6']")
     assert has_element?(view, "#map[gs-y='12']")
     assert Settings.get(character).widget_layout == nil

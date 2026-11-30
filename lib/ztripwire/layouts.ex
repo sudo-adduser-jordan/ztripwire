@@ -8,6 +8,13 @@ defmodule Ztripwire.Layouts do
 
   @widget_ids ~w(system notes signatures map)
 
+  @visibility_keys %{
+    "system" => :widget_system,
+    "notes" => :widget_notes,
+    "signatures" => :widget_signatures,
+    "map" => :widget_map
+  }
+
   @core_layouts [
     %{
       id: "core:default",
@@ -24,37 +31,26 @@ defmodule Ztripwire.Layouts do
     %{
       id: "core:map-focus",
       name: "Map Focus",
-      description: "The chain fills the top of the dashboard; signatures are hidden.",
+      description:
+        "The chain fills the top of the dashboard; signatures, system and notes follow.",
       core?: true,
       widgets: %{
         "map" => %{"x" => 1, "y" => 0, "w" => 10, "h" => 12, "visible" => true},
-        "system" => %{"x" => 1, "y" => 12, "w" => 5, "h" => 6, "visible" => true},
-        "notes" => %{"x" => 6, "y" => 12, "w" => 5, "h" => 6, "visible" => true},
-        "signatures" => %{"x" => 1, "y" => 18, "w" => 10, "h" => 6, "visible" => false}
+        "signatures" => %{"x" => 1, "y" => 12, "w" => 10, "h" => 6, "visible" => true},
+        "system" => %{"x" => 1, "y" => 18, "w" => 5, "h" => 6, "visible" => true},
+        "notes" => %{"x" => 6, "y" => 18, "w" => 5, "h" => 6, "visible" => true}
       }
     },
     %{
       id: "core:signatures-focus",
       name: "Signatures Focus",
-      description: "The signature table is full width on top; the map is hidden.",
+      description: "The signature table is full width on top; system, notes and the map follow.",
       core?: true,
       widgets: %{
         "signatures" => %{"x" => 1, "y" => 0, "w" => 10, "h" => 8, "visible" => true},
         "system" => %{"x" => 1, "y" => 8, "w" => 5, "h" => 6, "visible" => true},
         "notes" => %{"x" => 6, "y" => 8, "w" => 5, "h" => 6, "visible" => true},
-        "map" => %{"x" => 1, "y" => 14, "w" => 10, "h" => 12, "visible" => false}
-      }
-    },
-    %{
-      id: "core:compact",
-      name: "Compact",
-      description: "System and signatures only; notes and the map are hidden.",
-      core?: true,
-      widgets: %{
-        "system" => %{"x" => 1, "y" => 0, "w" => 5, "h" => 4, "visible" => true},
-        "signatures" => %{"x" => 1, "y" => 4, "w" => 10, "h" => 6, "visible" => true},
-        "notes" => %{"x" => 6, "y" => 0, "w" => 5, "h" => 4, "visible" => false},
-        "map" => %{"x" => 1, "y" => 10, "w" => 10, "h" => 12, "visible" => false}
+        "map" => %{"x" => 1, "y" => 14, "w" => 10, "h" => 12, "visible" => true}
       }
     }
   ]
@@ -64,6 +60,12 @@ defmodule Ztripwire.Layouts do
   def core_layouts, do: @core_layouts
 
   def default_widgets, do: hd(@core_layouts).widgets
+
+  def visibility_attrs(widgets) do
+    Map.new(@visibility_keys, fn {key, assign_key} ->
+      {assign_key, Map.get(Map.get(widgets, key) || %{}, "visible", true)}
+    end)
+  end
 
   def list_layouts(%Character{} = character) do
     @core_layouts ++ Enum.map(list_saved(character), &normalize_layout/1)
@@ -136,14 +138,25 @@ defmodule Ztripwire.Layouts do
   end
 
   def put_arrangement(%Character{} = character, widgets, active_id \\ nil) do
-    Settings.update(character, %{
-      widget_layout: merge_arrangement(character, widgets),
-      active_layout: active_id
-    })
+    merged = merge_arrangement(character, widgets)
+
+    attrs =
+      Map.merge(
+        %{widget_layout: merged, active_layout: active_id},
+        visibility_attrs(merged)
+      )
+
+    Settings.update(character, attrs)
   end
 
   def reset_arrangement(%Character{} = character) do
-    Settings.update(character, %{widget_layout: nil, active_layout: nil})
+    attrs =
+      Map.merge(
+        %{widget_layout: nil, active_layout: nil},
+        visibility_attrs(default_widgets())
+      )
+
+    Settings.update(character, attrs)
   end
 
   def with_visibility(widgets, assigns) do

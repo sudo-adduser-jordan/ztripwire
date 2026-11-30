@@ -17,12 +17,16 @@ defmodule Ztripwire.LayoutsTest do
     assert Enum.map(layouts, & &1.id) == [
              "core:default",
              "core:map-focus",
-             "core:signatures-focus",
-             "core:compact"
+             "core:signatures-focus"
            ]
 
     assert Enum.all?(layouts, & &1.core?)
     assert Enum.all?(layouts, &Layouts.valid_widgets?(&1.widgets))
+
+    assert Enum.all?(layouts, fn layout ->
+             layout.widgets["signatures"]["visible"] and layout.widgets["map"]["visible"]
+           end)
+
     assert Layouts.default_widgets() == hd(layouts).widgets
     assert Layouts.default_widgets()["map"]["visible"]
   end
@@ -38,7 +42,7 @@ defmodule Ztripwire.LayoutsTest do
     assert layout.owner_character_id == character.id
 
     layouts = Layouts.list_layouts(character)
-    assert length(layouts) == 5
+    assert length(layouts) == 4
     assert List.last(layouts).id == "saved:#{layout.id}"
     refute List.last(layouts).core?
     assert Layouts.valid_widgets?(List.last(layouts).widgets)
@@ -128,15 +132,23 @@ defmodule Ztripwire.LayoutsTest do
 
   test "put_arrangement/3 stores the arrangement and active layout", %{character: character} do
     widgets =
-      Map.put(Layouts.default_widgets(), "system", %{
+      Layouts.default_widgets()
+      |> Map.put("system", %{
         "x" => 2,
         "y" => 3,
         "w" => 4,
         "h" => 5,
         "visible" => true
       })
+      |> Map.put("notes", %{
+        "x" => 6,
+        "y" => 0,
+        "w" => 5,
+        "h" => 6,
+        "visible" => false
+      })
 
-    assert {:ok, _} = Layouts.put_arrangement(character, widgets, "core:compact")
+    assert {:ok, _} = Layouts.put_arrangement(character, widgets, "core:map-focus")
 
     assert Layouts.arrangement(character)["system"] == %{
              "x" => 2,
@@ -146,11 +158,18 @@ defmodule Ztripwire.LayoutsTest do
              "visible" => true
            }
 
-    assert Layouts.active_layout(character) == "core:compact"
+    assert Layouts.active_layout(character) == "core:map-focus"
+
+    settings = Settings.get(character)
+    refute settings.widget_notes
+    assert settings.widget_system
+    assert settings.widget_signatures
+    assert settings.widget_map
 
     assert {:ok, _} = Layouts.reset_arrangement(character)
     assert Settings.get(character).widget_layout == nil
     assert Layouts.active_layout(character) == nil
+    assert Settings.get(character).widget_notes
     assert Layouts.arrangement(character) == Layouts.default_widgets()
   end
 

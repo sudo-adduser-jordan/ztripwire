@@ -508,9 +508,14 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
     open_settings(view)
     html = render_click(view, "settings-tab", %{"tab" => "account"})
 
-    assert html =~ ~r/<dt class="opacity-70">Added<\/dt>\s*<dd>5,555<\/dd>/
-    assert html =~ ~r/<dt class="opacity-70">Systems visited<\/dt>\s*<dd>2,000<\/dd>/
-    assert html =~ ~r/<dt class="opacity-70">Logins<\/dt>\s*<dd>33<\/dd>/
+    assert html =~
+             ~r/<dt class="whitespace-nowrap opacity-70">Added<\/dt>\s*<dd class="whitespace-nowrap">5,555<\/dd>/
+
+    assert html =~
+             ~r/<dt class="whitespace-nowrap opacity-70">Systems visited<\/dt>\s*<dd class="whitespace-nowrap">2,000<\/dd>/
+
+    assert html =~
+             ~r/<dt class="whitespace-nowrap opacity-70">Logins<\/dt>\s*<dd class="whitespace-nowrap">33<\/dd>/
   end
 
   test "only one character dot is tracked and the topbar name follows it", %{

@@ -181,7 +181,7 @@ function reconcile(el, grid) {
 
     nodes.slice().forEach((node) => {
         if (!node || !node.el) return
-        if (!el.contains(node.el)) grid.removeWidget(node.el, false)
+        if (!el.contains(node.el)) grid.removeWidget(node.el, false, false)
     })
 
     Array.from(el.children).forEach((child) => {

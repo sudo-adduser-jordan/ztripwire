@@ -273,73 +273,73 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
         <p :if={is_nil(@character)} class="text-xs opacity-60">
           Log in with EVE SSO to track personal statistics.
         </p>
-        <div class="grid w-full max-w-full grid-cols-1 gap-2 md:grid-cols-3">
-          <div class="settings-card border border-base-300">
+        <div class="flex w-full max-w-full flex-wrap gap-3">
+          <div class="settings-card w-44 max-w-full border border-base-300">
             <p class="text-xs font-semibold">Signatures</p>
-            <dl class="mt-1 space-y-0.5 text-xs tabular-nums">
-              <div class="flex justify-between gap-2">
-                <dt class="opacity-70">Added</dt>
-                <dd>{format_count(@stats.signatures_added)}</dd>
+            <dl class="mt-2 space-y-1 text-xs tabular-nums">
+              <div class="flex items-baseline justify-between gap-2">
+                <dt class="whitespace-nowrap opacity-70">Added</dt>
+                <dd class="whitespace-nowrap">{format_count(@stats.signatures_added)}</dd>
               </div>
-              <div class="flex justify-between gap-2">
-                <dt class="opacity-70">Updated</dt>
-                <dd>{format_count(@stats.signatures_updated)}</dd>
+              <div class="flex items-baseline justify-between gap-2">
+                <dt class="whitespace-nowrap opacity-70">Updated</dt>
+                <dd class="whitespace-nowrap">{format_count(@stats.signatures_updated)}</dd>
               </div>
-              <div class="flex justify-between gap-2">
-                <dt class="opacity-70">Deleted</dt>
-                <dd>{format_count(@stats.signatures_deleted)}</dd>
+              <div class="flex items-baseline justify-between gap-2">
+                <dt class="whitespace-nowrap opacity-70">Deleted</dt>
+                <dd class="whitespace-nowrap">{format_count(@stats.signatures_deleted)}</dd>
               </div>
             </dl>
           </div>
-          <div class="settings-card border border-base-300">
+          <div class="settings-card w-44 max-w-full border border-base-300">
             <p class="text-xs font-semibold">Wormholes</p>
-            <dl class="mt-1 space-y-0.5 text-xs tabular-nums">
-              <div class="flex justify-between gap-2">
-                <dt class="opacity-70">Added</dt>
-                <dd>{format_count(@stats.wormholes_added)}</dd>
+            <dl class="mt-2 space-y-1 text-xs tabular-nums">
+              <div class="flex items-baseline justify-between gap-2">
+                <dt class="whitespace-nowrap opacity-70">Added</dt>
+                <dd class="whitespace-nowrap">{format_count(@stats.wormholes_added)}</dd>
               </div>
-              <div class="flex justify-between gap-2">
-                <dt class="opacity-70">Updated</dt>
-                <dd>{format_count(@stats.wormholes_updated)}</dd>
+              <div class="flex items-baseline justify-between gap-2">
+                <dt class="whitespace-nowrap opacity-70">Updated</dt>
+                <dd class="whitespace-nowrap">{format_count(@stats.wormholes_updated)}</dd>
               </div>
-              <div class="flex justify-between gap-2">
-                <dt class="opacity-70">Deleted</dt>
-                <dd>{format_count(@stats.wormholes_deleted)}</dd>
+              <div class="flex items-baseline justify-between gap-2">
+                <dt class="whitespace-nowrap opacity-70">Deleted</dt>
+                <dd class="whitespace-nowrap">{format_count(@stats.wormholes_deleted)}</dd>
               </div>
             </dl>
           </div>
-          <div class="settings-card border border-base-300">
+          <div class="settings-card w-44 max-w-full border border-base-300">
             <p class="text-xs font-semibold">Comments</p>
-            <dl class="mt-1 space-y-0.5 text-xs tabular-nums">
-              <div class="flex justify-between gap-2">
-                <dt class="opacity-70">Added</dt>
-                <dd>{format_count(@stats.comments_added)}</dd>
+            <dl class="mt-2 space-y-1 text-xs tabular-nums">
+              <div class="flex items-baseline justify-between gap-2">
+                <dt class="whitespace-nowrap opacity-70">Added</dt>
+                <dd class="whitespace-nowrap">{format_count(@stats.comments_added)}</dd>
               </div>
-              <div class="flex justify-between gap-2">
-                <dt class="opacity-70">Updated</dt>
-                <dd>{format_count(@stats.comments_updated)}</dd>
+              <div class="flex items-baseline justify-between gap-2">
+                <dt class="whitespace-nowrap opacity-70">Updated</dt>
+                <dd class="whitespace-nowrap">{format_count(@stats.comments_updated)}</dd>
               </div>
-              <div class="flex justify-between gap-2">
-                <dt class="opacity-70">Deleted</dt>
-                <dd>{format_count(@stats.comments_deleted)}</dd>
+              <div class="flex items-baseline justify-between gap-2">
+                <dt class="whitespace-nowrap opacity-70">Deleted</dt>
+                <dd class="whitespace-nowrap">{format_count(@stats.comments_deleted)}</dd>
               </div>
             </dl>
           </div>
         </div>
-        <div class="settings-card border border-base-300">
+        <div class="settings-card w-fit max-w-full border border-base-300">
           <p class="text-xs font-semibold">Activity</p>
-          <dl class="mt-1 space-y-0.5 text-xs tabular-nums">
-            <div class="flex justify-between gap-2">
-              <dt class="opacity-70">Systems visited</dt>
-              <dd>{format_count(@stats.systems_visited)}</dd>
+          <dl class="mt-2 space-y-1 text-xs tabular-nums">
+            <div class="flex items-baseline justify-between gap-6">
+              <dt class="whitespace-nowrap opacity-70">Systems visited</dt>
+              <dd class="whitespace-nowrap">{format_count(@stats.systems_visited)}</dd>
             </div>
-            <div class="flex justify-between gap-2">
-              <dt class="opacity-70">Logins</dt>
-              <dd>{format_count(@stats.logins)}</dd>
+            <div class="flex items-baseline justify-between gap-6">
+              <dt class="whitespace-nowrap opacity-70">Logins</dt>
+              <dd class="whitespace-nowrap">{format_count(@stats.logins)}</dd>
             </div>
-            <div class="flex justify-between gap-2">
-              <dt class="opacity-70">Last login</dt>
-              <dd>{format_login(@stats.last_login)}</dd>
+            <div class="flex items-baseline justify-between gap-6">
+              <dt class="whitespace-nowrap opacity-70">Last login</dt>
+              <dd class="whitespace-nowrap">{format_login(@stats.last_login)}</dd>
             </div>
           </dl>
         </div>

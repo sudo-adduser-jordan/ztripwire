@@ -26,7 +26,7 @@ defmodule ZtripwireWeb.Settings.AdminComponent do
     />
     <div :if={admin?(@character)} class="tab-content w-full max-w-full p-3 sm:p-4">
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
-        <div class="settings-card border border-base-300">
+        <div class="settings-card w-full max-w-xl border border-base-300">
           <p class="text-sm font-semibold">Branding</p>
           <p class="mt-1 text-xs opacity-60">
             Use a corporation registered to the account as the site logo and name.
@@ -80,14 +80,14 @@ defmodule ZtripwireWeb.Settings.AdminComponent do
         <div
           :for={mask <- @masks}
           id={"admin-mask-#{mask.id}"}
-          class="settings-card border border-base-300"
+          class="settings-card w-full max-w-2xl border border-base-300"
         >
           <div class="flex flex-wrap items-center gap-2">
             <p class="text-sm font-semibold">{mask.name}</p>
             <button
               :if={mask.kind != "personal"}
               type="button"
-              class="btn btn-error btn-xs ml-auto"
+              class="btn btn-error btn-xs"
               phx-click="delete-mask"
               phx-value-id={mask.id}
               data-confirm="Delete this mask and all of its maps?"
@@ -105,7 +105,7 @@ defmodule ZtripwireWeb.Settings.AdminComponent do
                 <span>{member.name} ({member.eve_id})</span>
                 <button
                   type="button"
-                  class="btn btn-ghost btn-xs ml-auto"
+                  class="btn btn-ghost btn-xs"
                   phx-click="remove-mask-member"
                   phx-value-mask-id={mask.id}
                   phx-value-character-id={member.id}
@@ -152,7 +152,7 @@ defmodule ZtripwireWeb.Settings.AdminComponent do
                 <span>{corporation.name} ({corporation.corporation_id})</span>
                 <button
                   type="button"
-                  class="btn btn-ghost btn-xs ml-auto"
+                  class="btn btn-ghost btn-xs"
                   phx-click="remove-mask-corporation"
                   phx-value-mask-id={mask.id}
                   phx-value-corporation-id={corporation.corporation_id}
@@ -190,7 +190,7 @@ defmodule ZtripwireWeb.Settings.AdminComponent do
           </div>
         </div>
         <%= if Application.get_env(:ztripwire, :dev_routes) do %>
-          <div class="settings-card border border-base-300">
+          <div class="settings-card w-full max-w-xl border border-base-300">
             <p class="text-sm font-semibold">Developer tools</p>
             <p class="mt-1 text-xs opacity-60">Available in dev builds only.</p>
             <div class="mt-2 flex flex-wrap items-center gap-2">

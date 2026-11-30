@@ -48,7 +48,7 @@ const GridWidget = {
     destroyed() {
         if (this._onPointerDown) this.el.removeEventListener('pointerdown', this._onPointerDown)
         const grid = window.ZtripwireGrid
-        if (grid && this.el.gridstackNode) grid.removeWidget(this.el, false)
+        if (grid && this.el.gridstackNode) grid.removeWidget(this.el, false, false)
     },
 }
 
