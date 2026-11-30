@@ -874,6 +874,76 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert Mapping.list_systems(mask.id) |> Enum.map(& &1.solar_system_id) == [1]
   end
 
+  test "favorites stop at ten systems", %{conn: conn, character: character} do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "Perimeter")
+
+    seed_catalog([
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 1, name: "Perimeter", security: 0.5}
+    ])
+
+    favorites = [system.solar_system_id | Enum.map(1..9, &(30_100_000 + &1))]
+
+    {:ok, _} = Settings.update(character, %{favorite_systems: favorites})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/Perimeter")
+    assert render(view) =~ "hero-star-solid"
+
+    view |> element("#system-favorite") |> render_click()
+    render(view)
+
+    assert Enum.sort(Settings.get(character).favorite_systems) ==
+             Enum.sort(Enum.drop(favorites, 1))
+
+    refute render(view) =~ "hero-star-solid"
+
+    view |> element("#system-favorite") |> render_click()
+    render(view)
+
+    assert Enum.sort(Settings.get(character).favorite_systems) == Enum.sort(favorites)
+
+    render_patch(view, "/Jita")
+    view |> element("#system-favorite") |> render_click()
+
+    assert render(view) =~ "Favorites are limited to 10 systems"
+    assert Enum.sort(Settings.get(character).favorite_systems) == Enum.sort(favorites)
+    refute 30_000_142 in Settings.get(character).favorite_systems
+  end
+
+  test "keeps the favorite leaves when the chain is unchanged", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "Perimeter")
+
+    seed_catalog([
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 1, name: "Perimeter", security: 0.5}
+    ])
+
+    seed_gates([{1, 30_000_142}])
+
+    {:ok, _} = Settings.update(character, %{favorite_systems: [30_000_142]})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#show-favorite") |> render_click()
+    assert view |> element("#chain-map") |> render() =~ "1 from Perimeter"
+
+    Gates.clear()
+
+    open_settings(view)
+
+    view
+    |> element(~s|#settings-widget form[phx-change="map-layout"]|)
+    |> render_change(%{"layout" => "bottom"})
+
+    assert Settings.get(character).map_layout == "bottom"
+    assert view |> element("#chain-map") |> render() =~ "1 from Perimeter"
+  end
+
   test "favorites persist across masks", %{conn: conn, character: character} do
     {mask, _map, system} = setup_with_system(%{character: character}, "J150321")
 

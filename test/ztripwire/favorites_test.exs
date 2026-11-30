@@ -108,6 +108,37 @@ defmodule Ztripwire.FavoritesTest do
            ]
   end
 
+  test "orders leaves by chain system and then by favorite" do
+    seed()
+    Gates.put_stargates([{@jita, @perimeter}, {@amarr, @perimeter}, {@jita, @ec}, {@amarr, @ec}])
+    systems = [system(1, @jita, "Jita"), system(2, @amarr, "Amarr")]
+
+    assert {:ok, leaves} = Favorites.plan([@perimeter, @ec], systems)
+
+    assert Enum.map(leaves, &{&1.parent.solar_system_id, &1.system.solar_system_id, &1.system.id}) ==
+             [
+               {@jita, @ec, -1},
+               {@jita, @perimeter, -2},
+               {@amarr, @ec, -3},
+               {@amarr, @perimeter, -4}
+             ]
+  end
+
+  test "drops favorites missing from the gate table" do
+    seed()
+    Gates.put_stargates([{@jita, @perimeter}])
+    systems = [system(1, @jita, "Jita"), system(2, @amarr, "Amarr")]
+
+    assert {:ok, leaves} = Favorites.plan([@perimeter, 30_999_999], systems, root_solar: @jita)
+    assert Enum.map(leaves, & &1.system.solar_system_id) == [@perimeter]
+
+    assert Favorites.plan([30_999_999], systems, root_solar: @jita) == {:error, :no_route}
+  end
+
+  test "caps favorites at ten systems" do
+    assert Favorites.max() == 10
+  end
+
   defp seed_gates do
     Gates.put_stargates([
       {@jita, @perimeter},

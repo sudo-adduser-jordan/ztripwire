@@ -2387,7 +2387,7 @@ defmodule ZtripwireWeb.DashboardLive do
     systems = chain_systems(socket, map)
     connections = Data.list_connections_with_endpoints(data(socket), map.mask_id)
     layout_connections = layout_connections(systems, connections)
-    {leaves, favorite_reason} = favorite_leaves(socket, systems)
+    {leaves, favorite_reason, favorite_cache} = favorite_leaves(socket, systems)
     root_id = home_root_id(systems, map)
 
     positions =
@@ -2411,6 +2411,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:connections, Data.list_connections_with_endpoints(data(socket), map.mask_id))
     |> assign(:favorite_leaves, position_leaves(leaves, positions, systems))
     |> assign(:favorite_reason, favorite_reason)
+    |> assign(:favorite_cache, favorite_cache)
   end
 
   defp leaf_connections(leaves) do
@@ -2443,18 +2444,36 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp favorite_leaves(%{assigns: %{show_favorites: true}} = socket, systems) do
-    case Ztripwire.Favorites.plan(favorite_system_ids(socket), systems) do
-      {:ok, leaves} -> {leaves, nil}
-      {:error, reason} -> {[], reason}
+    ids = favorite_system_ids(socket)
+    key = favorite_cache_key(ids, systems)
+
+    case socket.assigns[:favorite_cache] do
+      {^key, leaves, reason} ->
+        {leaves, reason, socket.assigns[:favorite_cache]}
+
+      _ ->
+        {leaves, reason} =
+          case Ztripwire.Favorites.plan(ids, systems) do
+            {:ok, leaves} -> {leaves, nil}
+            {:error, reason} -> {[], reason}
+          end
+
+        {leaves, reason, {key, leaves, reason}}
     end
   end
 
-  defp favorite_leaves(_socket, _systems), do: {[], nil}
+  defp favorite_leaves(_socket, _systems), do: {[], nil, nil}
+
+  defp favorite_cache_key(ids, systems) do
+    chain = systems |> Enum.map(&{&1.id, &1.solar_system_id}) |> Enum.sort()
+    {chain, ids |> MapSet.to_list() |> Enum.sort()}
+  end
 
   defp refresh_map_favorites(%{assigns: %{map: nil}} = socket) do
     socket
     |> assign(:favorite_leaves, [])
     |> assign(:favorite_reason, nil)
+    |> assign(:favorite_cache, nil)
   end
 
   defp refresh_map_favorites(%{assigns: %{show_favorites: true}} = socket),
@@ -2464,6 +2483,7 @@ defmodule ZtripwireWeb.DashboardLive do
     socket
     |> assign(:favorite_leaves, [])
     |> assign(:favorite_reason, nil)
+    |> assign(:favorite_cache, nil)
   end
 
   defp layout_connections(systems, connections) do
@@ -3116,35 +3136,44 @@ defmodule ZtripwireWeb.DashboardLive do
         put_flash(socket, :error, "Select a system first")
 
       {system, solar_system_id} ->
-        ids = favorite_system_ids(socket)
-        favorite? = not MapSet.member?(ids, solar_system_id)
+        update_favorite(socket, system, solar_system_id)
+    end
+  end
 
+  defp update_favorite(socket, system, solar_system_id) do
+    ids = favorite_system_ids(socket)
+    favorite? = not MapSet.member?(ids, solar_system_id)
+
+    cond do
+      favorite? and MapSet.size(ids) >= Ztripwire.Favorites.max() ->
+        put_flash(socket, :error, "Favorites are limited to #{Ztripwire.Favorites.max()} systems")
+
+      true ->
         ids =
           if favorite?,
             do: MapSet.put(ids, solar_system_id),
             else: MapSet.delete(ids, solar_system_id)
 
-        socket =
-          case system do
-            nil ->
-              put_setting(socket, :favorite_systems, ids)
-
-            %{unknown: false} = system ->
-              case Data.update_system(data(socket), system, %{favorite: favorite?}) do
-                {{:ok, _}, data} ->
-                  socket |> put_data(data) |> put_setting(:favorite_systems, ids)
-
-                {{:error, changeset}, data} ->
-                  flash_changeset_errors(put_data(socket, data), changeset)
-              end
-
-            _ ->
-              socket
-          end
-
-        refresh_favorites(socket)
+        socket
+        |> write_favorite(system, favorite?, ids)
+        |> refresh_favorites()
     end
   end
+
+  defp write_favorite(socket, nil, _favorite?, ids),
+    do: put_setting(socket, :favorite_systems, ids)
+
+  defp write_favorite(socket, %{unknown: false} = system, favorite?, ids) do
+    case Data.update_system(data(socket), system, %{favorite: favorite?}) do
+      {{:ok, _}, data} ->
+        socket |> put_data(data) |> put_setting(:favorite_systems, ids)
+
+      {{:error, changeset}, data} ->
+        flash_changeset_errors(put_data(socket, data), changeset)
+    end
+  end
+
+  defp write_favorite(socket, _system, _favorite?, _ids), do: socket
 
   defp favorite_target(socket) do
     case selected_system(socket) do
@@ -4279,6 +4308,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:show_favorites, false)
     |> assign(:favorite_leaves, [])
     |> assign(:favorite_reason, nil)
+    |> assign(:favorite_cache, nil)
     |> assign(:widget_system, true)
     |> assign(:widget_notes, true)
     |> assign(:widget_signatures, true)
