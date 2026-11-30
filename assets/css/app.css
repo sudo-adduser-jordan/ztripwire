@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @source "../css";
 @source "../js";
-@source "../../web";
+@source "../../lib/ztripwire_web";
 
 @font-face {
   font-family: "EVE Sans Neue";
