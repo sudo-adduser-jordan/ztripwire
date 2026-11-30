@@ -16,6 +16,7 @@ vars:
   SDE_ETAG: priv/sde/sde.etag
   DOCKER_IMAGE: '{{.DOCKER_IMAGE | default "ztripwire:local"}}'
   DOCKER_DATA: '{{.DOCKER_DATA | default "ztripwire-data"}}'
+  DOCKER_SECRETS: '{{.DOCKER_SECRETS | default "ztripwire-secrets"}}'
   DOCKER_CONTAINER: ztripwire
 
 tasks:
@@ -28,6 +29,90 @@ tasks:
         msg: curl is required
     cmds:
       - 'true'
+
+  secrets:
+    desc: Generate missing development or production secrets under priv/secrets
+    vars:
+      TARGET_ENV: '{{.TARGET_ENV | default "dev"}}'
+    cmds:
+      - |
+        target_env="{{.TARGET_ENV}}"
+        dir="priv/secrets/$target_env"
+
+        if [ "$target_env" != "dev" ] && [ "$target_env" != "prod" ]; then
+          printf '%b[secrets]%b %bunknown environment: %s (expected dev or prod)%b\n' \
+            '{{.RED}}' '{{.RESET}}' '{{.CYAN}}' "$target_env" '{{.RESET}}'
+          exit 1
+        fi
+
+        install -d -m 700 priv/secrets "$dir"
+        chmod 700 priv/secrets "$dir"
+
+        ensure_secret() {
+          name="$1"
+          bytes="$2"
+          env_name="$3"
+          env_value="$4"
+          file="$dir/$name"
+
+          if [ -s "$file" ]; then
+            stored="$(cat "$file")"
+            if [ -n "$env_value" ] && [ "$stored" != "$env_value" ]; then
+              printf '%b[secrets]%b %b%s overrides %s; the stored value differs%b\n' \
+                '{{.YELLOW}}' '{{.RESET}}' '{{.CYAN}}' "$env_name" "$file" '{{.RESET}}'
+            fi
+            chmod 600 "$file"
+            return 0
+          fi
+
+          if [ -n "$env_value" ]; then
+            value="$env_value"
+            action="stored $env_name in"
+          elif [ "$target_env" = "dev" ] && [ "$name" = "cloak_key" ] && [ -f priv/db/ztripwire-dev.db ]; then
+            value="u2KOwkvRL9KJwyer7hu1+QYL89dFoMWivjrj+UNnd3I="
+            action="seeded the previous development key into"
+          elif [ "$target_env" = "prod" ] && [ "$name" = "cloak_key" ] && [ -f priv/db/ztripwire-prod.db ]; then
+            printf '%b[secrets]%b %bpriv/db/ztripwire-prod.db exists but %s is missing.%b\n' \
+              '{{.RED}}' '{{.RESET}}' '{{.CYAN}}' "$file" '{{.RESET}}'
+            printf '%b[secrets]%b Set ZTRIPWIRE_CLOAK_KEY to the key that encrypted it,\n' \
+              '{{.RED}}' '{{.RESET}}'
+            printf '%b[secrets]%b or restore %s. Refusing to generate a new key:\n' \
+              '{{.RED}}' '{{.RESET}}' "$file"
+            printf '%b[secrets]%b stored ESI refresh tokens would become unreadable.\n' \
+              '{{.RED}}' '{{.RESET}}'
+            exit 1
+          else
+            value="$(head -c "$bytes" /dev/urandom | base64 | tr -d '\n')"
+            action="generated"
+          fi
+
+          tmp="$file.tmp.$$"
+          install -m 600 /dev/null "$tmp"
+          printf '%s' "$value" > "$tmp"
+          chmod 600 "$tmp"
+
+          if ln "$tmp" "$file" 2>/dev/null; then
+            rm -f "$tmp"
+            printf '%b[secrets]%b %b%s %s (0600)%b\n' \
+              '{{.BLUE}}' '{{.RESET}}' '{{.CYAN}}' "$action" "$file" '{{.RESET}}'
+          else
+            rm -f "$tmp"
+
+            if [ -s "$file" ]; then
+              chmod 600 "$file"
+              printf '%b[secrets]%b %bkept %s%b\n' \
+                '{{.BLUE}}' '{{.RESET}}' '{{.CYAN}}' "$file" '{{.RESET}}'
+            else
+              printf '%s' "$value" > "$file"
+              chmod 600 "$file"
+              printf '%b[secrets]%b %brecovered empty %s (0600)%b\n' \
+                '{{.BLUE}}' '{{.RESET}}' '{{.CYAN}}' "$file" '{{.RESET}}'
+            fi
+          fi
+        }
+
+        ensure_secret "cloak_key" 32 "ZTRIPWIRE_CLOAK_KEY" "${ZTRIPWIRE_CLOAK_KEY:-}"
+        ensure_secret "phx_secret_key_base" 64 "PHX_SECRET_KEY_BASE" "${PHX_SECRET_KEY_BASE:-}"
 
   sde:
     internal: true
@@ -74,20 +159,18 @@ tasks:
       MIX_ENV: prod
     requires:
       vars: [ARGS]
-    preconditions:
-      - sh: test -n "${PHX_SECRET_KEY_BASE:-}" && test -n "${ZTRIPWIRE_CLOAK_KEY:-}"
-        msg: PHX_SECRET_KEY_BASE and ZTRIPWIRE_CLOAK_KEY must be set (see .env.example)
     cmds:
+      - task: secrets
+        vars: {TARGET_ENV: prod}
       - mix {{.ARGS}}
 
   serve-prod:
     internal: true
     env:
       MIX_ENV: prod
-    preconditions:
-      - sh: test -n "${PHX_SECRET_KEY_BASE:-}" && test -n "${ZTRIPWIRE_CLOAK_KEY:-}"
-        msg: PHX_SECRET_KEY_BASE and ZTRIPWIRE_CLOAK_KEY must be set (see .env.example)
     cmds:
+      - task: secrets
+        vars: {TARGET_ENV: prod}
       - |
         sh -c 'setsid nohup mix phx.server > logs/prod.log 2>&1 &
         pid=$!
@@ -141,6 +224,8 @@ tasks:
     desc: First-time setup of dependencies, SDE, database, assets, and log directories
     cmds:
       - task: install
+      - task: secrets
+        vars: {TARGET_ENV: dev}
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mkdir -p priv/sde logs/test logs/errors{{.RESET}}"
       - mkdir -p priv/sde logs/test logs/errors
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}chmod 600 .env priv/db/*.db{{.RESET}}"
@@ -162,6 +247,8 @@ tasks:
     desc: Migrate the dev and test databases, backfill system data, and sync the SDE
     deps: [check]
     cmds:
+      - task: secrets
+        vars: {TARGET_ENV: dev}
       - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
       - mix ecto.migrate
       - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
@@ -260,6 +347,8 @@ tasks:
       MIX_ENV: dev
     cmds:
       - task: stop
+      - task: secrets
+        vars: {TARGET_ENV: dev}
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mkdir -p logs/test logs/errors priv/sde{{.RESET}}"
       - mkdir -p logs/test logs/errors priv/sde
       - task: sde
@@ -291,6 +380,8 @@ tasks:
     env:
       MIX_ENV: prod
     cmds:
+      - task: secrets
+        vars: {TARGET_ENV: prod}
       - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
       - mix ecto.migrate
       - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
@@ -313,6 +404,7 @@ tasks:
           --restart unless-stopped \
           --publish 4000:4000 \
           --volume {{.DOCKER_DATA}}:/app/priv/db \
+          --volume {{.DOCKER_SECRETS}}:/app/priv/secrets \
           --env PHX_SECRET_KEY_BASE \
           --env ZTRIPWIRE_CLOAK_KEY \
           --env EVESSO_CLIENT_ID \
@@ -338,11 +430,12 @@ tasks:
         fi
 
   docker:remove:
-    desc: Remove the container, the image and the data volume
+    desc: Remove the container, the image, the data volume and the secrets volume
     cmds:
       - task: docker:stop
       - docker rmi {{.DOCKER_IMAGE}} 2>/dev/null || true
       - docker volume rm {{.DOCKER_DATA}} 2>/dev/null || true
+      - docker volume rm {{.DOCKER_SECRETS}} 2>/dev/null || true
       - echo -e "{{.GREEN}}[docker:remove]{{.RESET}} removed"
 
   diagram:

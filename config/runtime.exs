@@ -20,45 +20,115 @@ if callback_url = System.get_env("EVESSO_CALLBACK_URL") do
   end
 end
 
-cloak_key =
-  case System.get_env("ZTRIPWIRE_CLOAK_KEY") do
-    value when value in [nil, ""] -> nil
-    value -> value
+if config_env() in [:dev, :prod] do
+  secrets_dir = Path.expand("../priv/secrets/#{config_env()}", __DIR__)
+
+  present = fn
+    value when value in [nil, ""] ->
+      nil
+
+    value ->
+      case String.trim(value) do
+        "" -> nil
+        trimmed -> trimmed
+      end
   end
 
-if cloak_key do
+  read_secret = fn name ->
+    path = Path.join(secrets_dir, name)
+
+    case File.read(path) do
+      {:ok, value} ->
+        value |> String.trim() |> present.()
+
+      {:error, :enoent} ->
+        nil
+
+      {:error, reason} ->
+        raise """
+        could not read #{path}: #{:file.format_error(reason)}.
+        Check the permissions on priv/secrets/#{config_env()} or run: task secrets
+        """
+    end
+  end
+
+  fetch_secret = fn env_var, file, fallback ->
+    cond do
+      value = present.(System.get_env(env_var)) -> value
+      value = read_secret.(file) -> value
+      true -> fallback.()
+    end
+  end
+
+  cloak_key =
+    fetch_secret.("ZTRIPWIRE_CLOAK_KEY", "cloak_key", fn ->
+      if config_env() == :dev do
+        # The development key that shipped before secrets were generated. Keep it as a
+        # fallback so an existing priv/db/ztripwire-dev.db stays readable.
+        "u2KOwkvRL9KJwyer7hu1+QYL89dFoMWivjrj+UNnd3I="
+      else
+        raise """
+        ZTRIPWIRE_CLOAK_KEY is missing.
+
+        Set it to the base64-encoded 32-byte key that encrypts ESI refresh tokens, or
+        restore priv/secrets/prod/cloak_key. Run `task secrets` to create the file for a
+        new database. A new key must never be generated for an existing
+        priv/db/ztripwire-prod.db, because stored refresh tokens would become unreadable.
+        """
+      end
+    end)
+
+  cloak_key_bytes =
+    case Base.decode64(cloak_key) do
+      {:ok, key} when byte_size(key) == 32 ->
+        key
+
+      _ ->
+        raise """
+        ZTRIPWIRE_CLOAK_KEY (or priv/secrets/#{config_env()}/cloak_key) must be the
+        base64 encoding of exactly 32 bytes. Generate one with:
+        head -c 32 /dev/urandom | base64 | tr -d '\\n'
+        """
+    end
+
+  secret_key_base =
+    fetch_secret.("PHX_SECRET_KEY_BASE", "phx_secret_key_base", fn ->
+      if config_env() == :dev do
+        # The development key that shipped before secrets were generated. Sessions are
+        # disposable, but keeping it makes a direct `mix phx.server` work without `task`.
+        "d6Em9Z/PYa9kQOeMPRR/ChECGgNrfYgyGu61Rji27OuX/XAsGgxPDe0tIYyx8djf"
+      else
+        raise """
+        PHX_SECRET_KEY_BASE is missing.
+
+        Set it to a secret of at least 64 bytes, or restore
+        priv/secrets/prod/phx_secret_key_base. Run `task secrets` to create the file.
+        Generate one with: mix phx.gen.secret
+        """
+      end
+    end)
+
+  if byte_size(secret_key_base) < 64 do
+    raise """
+    PHX_SECRET_KEY_BASE (or priv/secrets/#{config_env()}/phx_secret_key_base) must be at
+    least 64 bytes. Generate one with: mix phx.gen.secret
+    """
+  end
+
   config :ztripwire, Ztripwire.Vault,
     ciphers: [
       default: {
         Cloak.Ciphers.AES.GCM,
-        tag: "AES.GCM.V1", key: Base.decode64!(cloak_key)
+        tag: "AES.GCM.V1", key: cloak_key_bytes
       }
     ]
+
+  config :ztripwire, ZtripwireWeb.Endpoint, secret_key_base: secret_key_base
 end
 
 if config_env() == :prod do
-  cloak_key = System.get_env("ZTRIPWIRE_CLOAK_KEY")
-
-  if cloak_key in [nil, ""] do
-    raise """
-    environment variable ZTRIPWIRE_CLOAK_KEY is missing.
-    Set it to the base64-encoded 32-byte key used to encrypt ESI refresh tokens.
-    For example: openssl rand -base64 32
-    """
-  end
-
-  secret_key_base = System.get_env("PHX_SECRET_KEY_BASE")
-
-  if secret_key_base in [nil, ""] do
-    raise """
-    environment variable PHX_SECRET_KEY_BASE is missing.
-    Generate one with: mix phx.gen.secret
-    """
-  end
-
   config :ztripwire, ZtripwireWeb.Endpoint,
     server: true,
-    secret_key_base: secret_key_base,
     http: [ip: {0, 0, 0, 0, 0, 0, 0, 0}]
 
   config :ztripwire, Ztripwire.Repo,

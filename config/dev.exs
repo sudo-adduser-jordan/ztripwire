@@ -8,19 +8,10 @@ config :ztripwire, Ztripwire.Repo,
   journal_mode: :wal,
   busy_timeout: 5000
 
-config :ztripwire, Ztripwire.Vault,
-  ciphers: [
-    default: {
-      Cloak.Ciphers.AES.GCM,
-      tag: "AES.GCM.V1", key: Base.decode64!("u2KOwkvRL9KJwyer7hu1+QYL89dFoMWivjrj+UNnd3I=")
-    }
-  ]
-
 config :ztripwire, ZtripwireWeb.Endpoint,
   http: [ip: {127, 0, 0, 1}],
   code_reloader: true,
   debug_errors: true,
-  secret_key_base: "d6Em9Z/PYa9kQOeMPRR/ChECGgNrfYgyGu61Rji27OuX/XAsGgxPDe0tIYyx8djf",
   watchers: [
     esbuild: {Esbuild, :install_and_run, [:ztripwire, ~w(--sourcemap=inline --watch)]},
     tailwind: {Tailwind, :install_and_run, [:ztripwire, ~w(--watch)]}

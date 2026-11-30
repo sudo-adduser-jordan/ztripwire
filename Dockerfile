@@ -79,14 +79,14 @@ RUN mix tailwind ztripwire --minify \
     && mix esbuild ztripwire --minify \
     && mix phx.digest
 
-RUN mkdir -p /app/logs/test /app/logs/errors /app/priv/db \
+RUN mkdir -p /app/logs/test /app/logs/errors /app/priv/db /app/priv/secrets \
     && chown -R 10001:10001 /app \
     && apt-get purge -y --auto-remove build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 ENV HOME=/app
 
-VOLUME ["/app/priv/db"]
+VOLUME ["/app/priv/db", "/app/priv/secrets"]
 
 EXPOSE 4000
 

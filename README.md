@@ -20,6 +20,9 @@ chmod 600 .env
 $EDITOR .env
 ```
 
+`task setup` generates the session and vault secrets under `priv/secrets/`, so `.env`
+only needs the EVE SSO credentials.
+
 ```sh
 task setup
 task dev
@@ -47,13 +50,22 @@ credentials the demo button takes focus and the SSO link is disabled.
 
 ## Variables
 
+`PHX_SECRET_KEY_BASE` and `ZTRIPWIRE_CLOAK_KEY` are generated into
+`priv/secrets/<env>/` (directory `0700`, files `0600`) by `task secrets`, which
+`task setup`, `task dev` and `task start` run automatically. Environment variables
+still override the stored files, so leave them unset unless you are rotating or
+restoring a key.
+
 | Variable | Purpose |
 |---|---|
-| `PHX_SECRET_KEY_BASE` | cookie signing (`mix phx.gen.secret`) |
-| `ZTRIPWIRE_CLOAK_KEY` | vault key for refresh tokens (`openssl rand -base64 32`) |
+| `PHX_SECRET_KEY_BASE` | optional override for cookie signing |
+| `ZTRIPWIRE_CLOAK_KEY` | optional override for the refresh-token vault key |
 | `EVESSO_CLIENT_ID` | EVE application client id |
 | `EVESSO_CLIENT_SECRET` | EVE application secret (alias `EVESSO_SECRET_KEY`) |
 | `EVESSO_CALLBACK_URL` | `http://localhost:4000/auth/evesso/callback` |
+
+Generate the two secrets by hand only if you prefer to pass them as environment
+variables:
 
 ```sh
 mix phx.gen.secret
@@ -84,18 +96,24 @@ task docker:stop
 task docker:remove
 ```
 
-Options: `DOCKER_IMAGE=ztripwire:local`, `DOCKER_DATA=ztripwire-data`, `NO_COLOR=1`.
+Options: `DOCKER_IMAGE=ztripwire:local`, `DOCKER_DATA=ztripwire-data`,
+`DOCKER_SECRETS=ztripwire-secrets`, `NO_COLOR=1`.
 
 ## Deploy
 
 ```sh
-export PHX_SECRET_KEY_BASE=$(mix phx.gen.secret)
-export ZTRIPWIRE_CLOAK_KEY=$(openssl rand -base64 32)
 export EVESSO_CLIENT_ID=...
 export EVESSO_CLIENT_SECRET=...
 export EVESSO_CALLBACK_URL=https://tripwire.example.com/auth/evesso/callback
 task start
 ```
+
+On a fresh deployment, the first `task start` generates
+`priv/secrets/prod/phx_secret_key_base` and `priv/secrets/prod/cloak_key` at mode
+`0600`. Back that directory up together with `priv/db/ztripwire-prod.db`: losing the
+Cloak key makes stored refresh tokens unreadable. Set
+`PHX_SECRET_KEY_BASE`/`ZTRIPWIRE_CLOAK_KEY` only to override the stored files, for
+example when restoring an existing deployment.
 
 `task start` builds and launches the release detached, with the database at
 `priv/db/ztripwire-prod.db`. To claim admin after the first login, enter the EVE
@@ -105,6 +123,9 @@ application client secret in the admin modal.
 task docker:start
 docker logs -f ztripwire
 ```
+
+The container stores the generated secrets in the `ztripwire-secrets` volume;
+`task docker:remove` deletes it along with the `ztripwire-data` database volume.
 
 ```sh
 task stop
@@ -134,8 +155,8 @@ The Docker build pins the EVE static data export by build number and sha256
 in development still follows the `latest` archive.
 
 The cookie signing and encryption salts are compiled into `lib/ztripwire_web/endpoint.ex`,
-and `config/dev.exs` ships a fixed development `secret_key_base`, so a development cookie
-is never valid against production.
+and dev and prod use separate generated `secret_key_base` values under `priv/secrets/`, so
+a development cookie is never valid against production.
 
 ## Development
 
