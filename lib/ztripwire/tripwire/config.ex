@@ -10,6 +10,8 @@ defmodule Ztripwire.Tripwire.Config do
 
   def poll_ms, do: positive_integer(:poll_ms, 3_000)
 
+  def req_options, do: get(:req_options, [])
+
   def allowed_hosts do
     @app
     |> Application.get_env(@key, [])

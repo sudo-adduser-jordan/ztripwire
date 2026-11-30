@@ -7,6 +7,8 @@ defmodule Ztripwire.Tripwire.Supervisor do
 
   @impl true
   def init(_opts) do
+    Ztripwire.Tripwire.Store.create()
+
     children = [
       {Registry, keys: :unique, name: Ztripwire.Tripwire.Registry},
       {DynamicSupervisor, name: Ztripwire.Tripwire.ConnectionSupervisor, strategy: :one_for_one}
