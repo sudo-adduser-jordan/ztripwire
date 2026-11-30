@@ -695,7 +695,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
   defp life_text_class(:stable), do: "opacity-60"
   defp life_text_class(:eol), do: "text-warning"
   defp life_text_class(:critical), do: "text-error"
-  defp life_text_class(:expired), do: "text-error line-through"
+  defp life_text_class(:expired), do: "text-error"
 
   defp format_age(sig) do
     sig |> age_seconds() |> format_duration()
