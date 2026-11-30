@@ -2610,6 +2610,7 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp toggle_favorite_leaves(socket) do
     show? = not socket.assigns[:show_favorites]
+    before_leaves = socket.assigns[:favorite_leaves] || []
     socket = put_setting(socket, :show_favorites, show?)
 
     socket =
@@ -2623,14 +2624,23 @@ defmodule ZtripwireWeb.DashboardLive do
           apply_tree_layout(socket, socket.assigns[:map_layout] || "top")
       end
 
-    zoom = map_zoom(socket)
-    {x, y} = Mapping.home_center(pan_systems(socket), socket.assigns[:map], zoom)
-    socket = push_event(socket, "reset-pan", %{x: x, y: y, zoom: zoom})
+    socket = center_favorite_layout(socket, before_leaves)
 
     cond do
       not show? -> socket
       socket.assigns[:favorite_leaves] != [] -> socket
       true -> put_flash(socket, :info, favorite_message(socket.assigns[:favorite_reason]))
+    end
+  end
+
+  defp center_favorite_layout(socket, before_leaves) do
+    leaves = socket.assigns[:favorite_leaves] || []
+    home_id = home_root_id(socket.assigns[:systems] || [], socket.assigns[:map])
+
+    if leaves != before_leaves and not is_nil(home_id) do
+      push_event(socket, "center-home", %{id: home_id})
+    else
+      socket
     end
   end
 

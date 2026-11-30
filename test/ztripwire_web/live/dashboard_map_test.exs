@@ -728,6 +728,46 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     refute render(view) =~ ~s(data-favorite="true")
   end
 
+  test "toggling favorite routes recenters on the home system without resetting the zoom", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, mask} = Masks.ensure_personal_mask(character)
+
+    {:ok, map} =
+      Mapping.create_map(%{
+        name: "Home",
+        mask_id: mask.id,
+        home_solar_system_id: 31_000_001,
+        home_name: "J150321"
+      })
+
+    {:ok, home} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 31_000_001, name: "J150321"})
+
+    {:ok, jita} = Mapping.add_system_to_map(map, %{solar_system_id: 30_000_142, name: "Jita"})
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, home.id, jita.id, %{hole_type: "K162"})
+
+    seed_catalog([
+      %{solar_system_id: 31_000_001, name: "J150321", security: nil},
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 30_000_144, name: "Perimeter", security: 1.0}
+    ])
+
+    seed_gates([{30_000_142, 30_000_144}])
+
+    {:ok, _} = Settings.update(character, %{favorite_systems: [30_000_144], map_scale: 150})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#show-favorite") |> render_click()
+
+    assert_push_event(view, "center-home", %{id: id})
+    assert id == home.id
+    refute_push_event(view, "reset-pan", %{})
+    assert Settings.get(character).map_scale == 150
+  end
+
   test "favorite leaves hang off every k-space chain system", %{
     conn: conn,
     character: character

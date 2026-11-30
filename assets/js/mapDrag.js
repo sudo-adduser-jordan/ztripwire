@@ -180,6 +180,17 @@ const MapDrag = {
       this.anchorTop()
     })
 
+    this.handleEvent("center-home", ({ id }) => {
+      if (this.isLocked()) return
+      const node = this.svg.querySelector(`#map-nodes g[data-system-id="${id}"]`)
+      const bounds = this.bounds()
+      if (!node || !bounds) return
+      const [x] = parseTransform(node.getAttribute("transform"))
+      const { w } = this.nodeSize()
+      this._bounds = bounds
+      this.setView(x + w / 2 - VIEW_W / this.zoom / 2, bounds.minY - PAD, this.zoom)
+    })
+
     this.svg.addEventListener("pointerdown", this.onPointerDown)
     this.svg.addEventListener("click", this.onClick, true)
     this.svg.addEventListener("pointerover", this.onTipOver)

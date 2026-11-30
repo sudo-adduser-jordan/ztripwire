@@ -355,6 +355,10 @@ defmodule ZtripwireWeb.Dashboard.DemoTest do
     assert has_element?(view, "#show-favorite[aria-pressed='true']")
     refute render(view) =~ "No gate route"
 
+    assert_push_event(view, "center-home", %{id: id})
+    assert is_integer(id)
+    refute_push_event(view, "reset-pan", %{})
+
     leaves = view |> element("#map-favorite-nodes") |> render()
 
     assert leaves =~ "Hek"
