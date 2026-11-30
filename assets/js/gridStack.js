@@ -24,6 +24,12 @@ function reveal(el) {
     }
 }
 
+function syncHeight(el) {
+    if (!el || !el.style) return
+    const height = el.style.height
+    if (height) document.documentElement.style.setProperty('--grid-stack-height', height)
+}
+
 function fitMap(el, grid) {
     const mapEl = el && el.querySelector('#map')
     if (!mapEl || !grid || !grid.engine || !mapEl.gridstackNode) return
@@ -33,6 +39,7 @@ function fitMap(el, grid) {
 
     if (mapEl.gridstackNode.h === rows) return
     grid.update(mapEl, { h: rows })
+    syncHeight(el)
 }
 
 function watchViewport(el, grid) {
@@ -65,6 +72,7 @@ function initGrid(el) {
         reveal(el)
         watchViewport(el, el.gridstack)
         fitMap(el, el.gridstack)
+        syncHeight(el)
         return el.gridstack
     }
 
@@ -83,6 +91,7 @@ function initGrid(el) {
     reveal(el)
     watchViewport(el, grid)
     fitMap(el, grid)
+    syncHeight(el)
 
     return grid
 }
@@ -95,6 +104,7 @@ function destroyGrid() {
         window.ZtripwireGrid = null
         if (el && el.classList) el.classList.remove('gs-ready')
     }
+    document.documentElement.style.removeProperty('--grid-stack-height')
 }
 
 function itemSignature(el) {
@@ -162,6 +172,7 @@ function touchGrid(el) {
     })
 
     if (typeof grid._updateContainerHeight === 'function') grid._updateContainerHeight()
+    syncHeight(el)
     syncLock(el)
 }
 
@@ -232,6 +243,7 @@ function refreshGrid(el) {
     })
 
     if (typeof grid._updateContainerHeight === 'function') grid._updateContainerHeight()
+    syncHeight(el)
     syncLock(el)
     reveal(el)
     watchViewport(el, grid)
@@ -299,6 +311,7 @@ function applyLayout(widgets) {
     })
 
     grid.el._gridSig = itemSignature(grid.el)
+    syncHeight(grid.el)
 }
 
 window.ZtripwireGridStack = {
@@ -307,4 +320,5 @@ window.ZtripwireGridStack = {
     destroy: destroyGrid,
     snapshot: snapshotWidgets,
     apply: applyLayout,
+    syncHeight: syncHeight,
 }

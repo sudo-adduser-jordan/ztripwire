@@ -8,6 +8,18 @@ function clamp(value, low, high) {
   return Math.min(high, Math.max(low, value))
 }
 
+let pageScroll = null
+let pageScrollAt = 0
+
+function capturePageScroll() {
+  pageScroll = window.scrollY
+  pageScrollAt = Date.now()
+}
+
+window.addEventListener("pointerdown", capturePageScroll, true)
+window.addEventListener("keydown", capturePageScroll, true)
+window.addEventListener("click", capturePageScroll, true)
+
 const DraggableModal = {
   mounted() {
     this.x = 0
@@ -18,6 +30,7 @@ const DraggableModal = {
 
     this._open()
     this._focusFirst()
+    this._restorePageScroll()
 
     this._onPointerDown = (ev) => this._start(ev)
     this._onPointerMove = (ev) => this._move(ev)
@@ -82,6 +95,24 @@ const DraggableModal = {
     if (target && target.isConnected && typeof target.focus === "function") {
       target.focus({ preventScroll: true })
     }
+  },
+
+  _restorePageScroll() {
+    const saved = pageScroll
+    pageScroll = null
+    if (saved === null || Date.now() - pageScrollAt > 1000) return
+
+    let frames = 2
+    const restore = () => {
+      if (Math.abs(window.scrollY - saved) < 1) return
+      if (document.documentElement.scrollHeight - window.innerHeight < saved) {
+        if (frames-- > 0) window.requestAnimationFrame(restore)
+        return
+      }
+      window.scrollTo({ top: saved, behavior: "instant" })
+    }
+
+    restore()
   },
 
   _dismiss(ev) {

@@ -69,6 +69,7 @@ const GridStack = {
         if (!grid || grid._layoutChangeBound) return
         grid._layoutChangeBound = true
         grid.on('change', () => {
+            window.ZtripwireGridStack?.syncHeight(grid.el)
             if (this.el._layoutApplying) return
             if (grid.opts && grid.opts.staticGrid) return
             this._queueLayoutChange()

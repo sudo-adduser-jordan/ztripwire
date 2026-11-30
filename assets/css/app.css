@@ -574,6 +574,7 @@ body:has(#page-background[data-image="false"][data-video="false"]) .eve-hero {
 }
 
 #grid-stack {
+  height: var(--grid-stack-height, auto);
   --gs-column-width: calc(100% / 12);
   --gs-cell-height: 80px;
   --gs-item-margin-top: 10px;
