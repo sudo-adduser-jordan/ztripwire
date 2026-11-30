@@ -385,6 +385,7 @@ defmodule Ztripwire.Demo do
 
   defp layout_systems(%State{} = state, %ChainMap{} = view, systems) do
     ids = MapSet.new(systems, & &1.id)
+    by_id = Map.new(state.systems, &{&1.id, &1})
 
     connections =
       state.connections
@@ -393,7 +394,7 @@ defmodule Ztripwire.Demo do
         MapSet.member?(ids, conn.from_system_id) and MapSet.member?(ids, conn.to_system_id)
       end)
       |> Enum.map(fn conn ->
-        {conn, get_system(state, conn.from_system_id), get_system(state, conn.to_system_id)}
+        {conn, Map.get(by_id, conn.from_system_id), Map.get(by_id, conn.to_system_id)}
       end)
       |> Mapping.drawn_connections()
 
@@ -439,10 +440,12 @@ defmodule Ztripwire.Demo do
   end
 
   def list_connections_with_endpoints(%State{} = state, mask_id) do
+    by_id = Map.new(state.systems, &{&1.id, &1})
+
     state
     |> list_connections(mask_id)
     |> Enum.map(fn conn ->
-      {conn, get_system(state, conn.from_system_id), get_system(state, conn.to_system_id)}
+      {conn, Map.get(by_id, conn.from_system_id), Map.get(by_id, conn.to_system_id)}
     end)
   end
 

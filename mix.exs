@@ -90,8 +90,7 @@ defmodule Ztripwire.MixProject do
         "ecto.setup"
       ],
       test: [
-        "ecto.create --quiet",
-        "ecto.migrate --quiet",
+        "do ecto.create --quiet + ecto.migrate --quiet",
         "test"
       ],
       "assets.setup": [

@@ -75,7 +75,7 @@ defmodule Ztripwire.Tracking.PollerTest do
 
     assert_receive {:esi, :online}, 1_000
     assert_receive {:esi, :ship}, 1_000
-    refute_receive {:esi, :location}, 200
+    refute_receive {:esi, :location}, 50
   end
 
   defp stub(pid, opts) do

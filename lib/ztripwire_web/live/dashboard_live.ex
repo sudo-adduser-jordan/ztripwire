@@ -2434,11 +2434,17 @@ defmodule ZtripwireWeb.DashboardLive do
     {{:ok, _}, data} = Data.put_view_positions(data(socket), map, chain_positions)
     socket = put_data(socket, data)
 
-    systems = chain_systems(socket, map)
+    systems =
+      Enum.map(systems, fn system ->
+        case Map.get(chain_positions, system.id) do
+          %{x: x, y: y} -> %{system | x: x, y: y}
+          _ -> system
+        end
+      end)
 
     socket
     |> assign(:systems, systems)
-    |> assign(:connections, Data.list_connections_with_endpoints(data(socket), map.mask_id))
+    |> assign(:connections, connections)
     |> assign(:favorite_leaves, position_leaves(leaves, positions, systems))
     |> assign(:favorite_reason, favorite_reason)
     |> assign(:favorite_cache, favorite_cache)

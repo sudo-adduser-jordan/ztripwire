@@ -70,12 +70,18 @@ defmodule ZtripwireWeb.Dashboard.SettingsTest do
 
     assert has_element?(reloaded, "#map[gs-y='0']")
     refute has_element?(reloaded, "#signatures")
+
+    render_click(view, "settings-tab", %{"tab" => "widgets"})
+    view |> element("#toggle-widget-signatures") |> render_click()
+
+    assert Layouts.active_layout(character) == nil
   end
 
-  test "saving the current layout stores positions and visibility", %{
-    conn: conn,
-    character: character
-  } do
+  test "saving the current layout stores positions, rejects duplicates and removes saved layouts",
+       %{
+         conn: conn,
+         character: character
+       } do
     {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
@@ -101,34 +107,12 @@ defmodule ZtripwireWeb.Dashboard.SettingsTest do
     assert has_element?(view, "#remove-layout-saved-#{layout.id}")
     assert Layouts.active_layout(character) == "saved:#{layout.id}"
     assert render(view) =~ "Active"
-  end
 
-  test "saving a layout with a duplicate name shows an error", %{
-    conn: conn,
-    character: character
-  } do
-    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
-    {:ok, _layout} = Layouts.save_layout(character, "Wide", Layouts.default_widgets())
-
-    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
-
-    open_settings(view)
-    render_click(view, "settings-tab", %{"tab" => "layouts"})
     view |> element("#save-layout-form") |> render_submit(%{"name" => "Wide"})
     view |> element("#grid-stack") |> render_hook("layout-captured", %{"widgets" => %{}})
 
     assert render(view) =~ "name has already been taken"
     assert length(Layouts.list_saved(character)) == 1
-  end
-
-  test "only saved layouts can be removed", %{conn: conn, character: character} do
-    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
-    {:ok, layout} = Layouts.save_layout(character, "Wide", Layouts.default_widgets())
-
-    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
-
-    open_settings(view)
-    render_click(view, "settings-tab", %{"tab" => "layouts"})
 
     view |> element("#remove-layout-saved-#{layout.id}") |> render_click()
 
@@ -139,22 +123,6 @@ defmodule ZtripwireWeb.Dashboard.SettingsTest do
 
     assert render(view) =~ "Core layouts cannot be removed"
     assert has_element?(view, "#layout-core-default")
-  end
-
-  test "changing widgets clears the active layout marker", %{conn: conn, character: character} do
-    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
-
-    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
-
-    open_settings(view)
-    render_click(view, "settings-tab", %{"tab" => "layouts"})
-    view |> element("#apply-layout-core-map-focus") |> render_click()
-    assert Layouts.active_layout(character) == "core:map-focus"
-
-    render_click(view, "settings-tab", %{"tab" => "widgets"})
-    view |> element("#toggle-widget-signatures") |> render_click()
-
-    assert Layouts.active_layout(character) == nil
   end
 
   test "dragging and resizing widgets remembers the arrangement across reloads", %{

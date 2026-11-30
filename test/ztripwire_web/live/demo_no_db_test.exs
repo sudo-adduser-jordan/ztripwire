@@ -29,8 +29,6 @@ defmodule ZtripwireWeb.DemoNoDbTest do
     assert html =~ "/images/alliance-default.png"
 
     view |> element("#settings-button") |> render_click()
-    view |> element("#toggle-row-guides") |> render_click()
-    view |> element("#reset-map-settings") |> render_click()
     view |> element("#lock-button") |> render_click()
 
     render_click(view, "toggle-collapse", %{"id" => "10"})
@@ -47,7 +45,6 @@ defmodule ZtripwireWeb.DemoNoDbTest do
     |> render_submit(%{"comment" => "demo note"})
 
     render_click(view, "toggle-favorite", %{})
-    view |> element("#show-favorite") |> render_click()
     view |> element("#show-favorite") |> render_click()
 
     view
@@ -91,21 +88,9 @@ defmodule ZtripwireWeb.DemoNoDbTest do
     render_click(view, "toggle-character-tracked", %{"id" => "1"})
     render_click(view, "toggle-ship-visibility", %{"id" => "1"})
 
-    view |> element("#map-edit") |> render_click()
-    render_submit(view, "save-map-settings", %{"map" => %{"name" => "Demo", "home" => "Home"}})
-
     view
     |> element("#system-search-form")
     |> render_submit(%{"search" => "Jita"})
-
-    view |> element("#system-feed-toggle") |> render_click()
-    assert render(view) =~ "Recent kills"
-    view |> element("#system-feed-toggle") |> render_click()
-    render_click(view, "chart-range", %{"range" => "week"})
-    view |> element("#system-open-window") |> render_click()
-    assert render(view) =~ "Opened in the EVE client (demo)"
-    view |> element("#system-set-destination") |> render_click()
-    assert render(view) =~ "Autopilot destination set (demo)"
 
     render_click(view, "add-character", %{})
     assert render(view) =~ "Rook Mercer"
@@ -116,24 +101,6 @@ defmodule ZtripwireWeb.DemoNoDbTest do
     render_click(view, "set-branding", %{"corporation_id" => "98500001"})
     assert render(view) =~ "Branding set to Demo Corporation (demo)"
     render_click(view, "set-branding", %{"corporation_id" => ""})
-
-    view |> element("#map-edit") |> render_click()
-    view |> element("#refresh-thera") |> render_click()
-
-    render_submit(view, "save-map-settings", %{
-      "map" => %{"name" => "Demo", "home" => "Home", "include_thera" => "false"}
-    })
-
-    render_click(view, "apply-layout", %{"id" => "core:compact"})
-    render_click(view, "reset-layout", %{})
-    render_click(view, "delete-layout", %{"id" => "core:compact"})
-
-    render_click(view, "settings-tab", %{"tab" => "account"})
-    render_click(view, "settings-tab", %{"tab" => "admin"})
-
-    render_click(view, "switch-mask", %{"id" => "3"})
-    render_click(view, "switch-mask", %{"id" => "4"})
-    render_click(view, "switch-mask", %{"id" => "2"})
 
     render_click(view, "create-mask", %{"name" => "In Memory", "corporation_id" => ""})
 

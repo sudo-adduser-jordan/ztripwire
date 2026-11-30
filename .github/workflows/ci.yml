@@ -48,8 +48,21 @@ jobs:
       - name: Compile with warnings as errors
         run: mix compile --warnings-as-errors
 
+      - name: Compile test environment
+        run: MIX_ENV=test mix compile --warnings-as-errors
+
       - name: Run tests
-        run: mix test
+        run: |
+          pids=""
+          status=0
+          for partition in 1 2 3 4; do
+            ERL_FLAGS="+S 2:2" MIX_TEST_PARTITION="$partition" mix test --partitions 4 --seed 0 --max-cases 2 &
+            pids="$pids $!"
+          done
+          for pid in $pids; do
+            wait "$pid" || status=1
+          done
+          exit $status
 
       - name: Audit dependencies
         run: mix hex.audit

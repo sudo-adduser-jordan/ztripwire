@@ -1,7 +1,10 @@
 import Config
 
+partition = System.get_env("MIX_TEST_PARTITION")
+partition_suffix = if partition in [nil, ""], do: "", else: "-#{partition}"
+
 config :ztripwire, Ztripwire.Repo,
-  database: Path.expand("../priv/db/ztripwire-test.db", __DIR__),
+  database: Path.expand("../priv/db/ztripwire-test#{partition_suffix}.db", __DIR__),
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: 1,
   journal_mode: :wal,
@@ -36,7 +39,12 @@ config :ztripwire, :topbar_esi, false
 config :ztripwire, :pollers_enabled, false
 config :ztripwire, :sde_enabled, false
 config :ztripwire, :seed_public_mask, false
-config :ztripwire, Ztripwire.Log, sample_rate: 0.0, error_path: "logs/test/errors"
+
+config :ztripwire, Ztripwire.Log,
+  sample_rate: 0.0,
+  test_path: "logs/test#{partition_suffix}",
+  error_path: "logs/test/errors#{partition_suffix}"
+
 config :logger, level: :warning
 config :phoenix, :plug_init_mode, :runtime
 

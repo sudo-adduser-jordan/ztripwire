@@ -361,6 +361,30 @@ tasks:
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix phx.server on http://localhost:4000{{.RESET}}"
       - mix phx.server
 
+  test:
+    desc: Run the test suite
+    deps: [check]
+    cmds:
+      - mix test
+
+  test:parallel:
+    desc: Run the test suite in parallel OS-process partitions
+    deps: [check]
+    vars:
+      PARTITIONS: '{{.PARTITIONS | default "4"}}'
+    cmds:
+      - |
+        pids=""
+        status=0
+        for partition in $(seq 1 {{.PARTITIONS}}); do
+          MIX_TEST_PARTITION="$partition" mix test --partitions {{.PARTITIONS}} --seed 0 --max-cases 2 &
+          pids="$pids $!"
+        done
+        for pid in $pids; do
+          wait "$pid" || status=1
+        done
+        exit $status
+
   docker:
     desc: Build the image and serve it in the background
     cmds:

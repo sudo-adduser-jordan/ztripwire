@@ -51,6 +51,11 @@ defmodule ZtripwireWeb.MapComponent do
 
     stats = Map.get_lazy(assigns, :stats, fn -> Data.list_system_stats(data, mask_id) end)
     occupants = Map.get(assigns, :occupants, [])
+    wh_sigs = wormhole_sigs(data, mask_id)
+    signature_by_system = signature_by_system(connections, wh_sigs)
+    footer_by_system = Map.new(signature_by_system, fn {id, sig} -> {id, sig && sig.sig_id} end)
+    groups = row_groups(visible)
+    occupant_members = occupant_members(occupants)
     zoom = map_zoom(Map.get(assigns, :map_scale))
     {pan_x, pan_y} = Mapping.home_center(visible ++ Enum.map(leaves, & &1.system), map, zoom)
     {view_w, view_h} = Mapping.view_size(zoom)
@@ -72,7 +77,13 @@ defmodule ZtripwireWeb.MapComponent do
      |> assign(:node_w, node_w)
      |> assign(:node_h, node_h)
      |> assign(:node_radius, node_radius(Map.get(assigns, :node_roundness), node_h))
-     |> assign(:wh_sigs, wormhole_sigs(data, mask_id))
+     |> assign(:wh_sigs, wh_sigs)
+     |> assign(:signature_by_system, signature_by_system)
+     |> assign(:footer_by_system, footer_by_system)
+     |> assign(:selected_name, selected_name(visible, Map.get(assigns, :selected_system_id)))
+     |> assign(:row_groups, groups)
+     |> assign(:row_levels, row_levels(groups, visible, map))
+     |> assign(:occupant_members, occupant_members)
      |> assign(:pan_map_id, map && map.id)
      |> assign_pan(pan_x, pan_y, map_changed?)
      |> assign_new(:view_w, fn -> view_w end)
@@ -190,7 +201,7 @@ defmodule ZtripwireWeb.MapComponent do
         {:noreply, socket}
 
       system_id ->
-        signature = node_signature(socket.assigns.connections, socket.assigns.wh_sigs, system_id)
+        signature = Map.get(socket.assigns.signature_by_system, system_id)
         send(self(), {:open_node_signature, system_id, signature && signature.id})
         {:noreply, socket}
     end
@@ -400,10 +411,10 @@ defmodule ZtripwireWeb.MapComponent do
               Reset Zoom
             </button>
             <span
-              :if={selected_name(@systems, @selected_system_id)}
+              :if={@selected_name}
               class="badge badge-primary badge-sm"
             >
-              {selected_name(@systems, @selected_system_id)}
+              {@selected_name}
             </span>
           </li>
         </ul>
@@ -417,7 +428,7 @@ defmodule ZtripwireWeb.MapComponent do
             aria-hidden="true"
           >
             <line
-              :for={{cy, _} <- row_groups(@systems)}
+              :for={{cy, _} <- @row_groups}
               x1="1%"
               x2="99%"
               y1={cy}
@@ -430,7 +441,7 @@ defmodule ZtripwireWeb.MapComponent do
           </svg>
           <div :if={@show_row_counts} class="pointer-events-none absolute inset-0 z-20">
             <span
-              :for={{cy, level} <- row_levels(@systems, @map)}
+              :for={{cy, level} <- @row_levels}
               data-guide-y={cy}
               class="absolute left-[1%] ml-1.5 -translate-y-full pb-1 text-[10px] leading-none text-base-content/60 tabular-nums"
               style={"top: #{(cy - @pan_y) / @view_h * 100}%"}
@@ -596,7 +607,7 @@ defmodule ZtripwireWeb.MapComponent do
                   stroke-width="2"
                 />
                 <g
-                  :if={tip = occupant_tip(@occupants, system, assigns)}
+                  :if={tip = occupant_tip(Map.get(@occupant_members, system.id, []), assigns)}
                   transform={"translate(#{tip.badge_x}, 0)"}
                   data-occupant-badge={system.id}
                 >
@@ -626,7 +637,7 @@ defmodule ZtripwireWeb.MapComponent do
                   />
                 </g>
                 <g
-                  :if={occupied_count(@occupants, system.id) > 1}
+                  :if={length(Map.get(@occupant_members, system.id, [])) > 1}
                   transform={"translate(#{@node_w - 2}, 12)"}
                 >
                   <circle r="8" class="fill-primary" />
@@ -635,11 +646,11 @@ defmodule ZtripwireWeb.MapComponent do
                     text-anchor="middle"
                     class="fill-primary-content text-[10px] font-bold"
                   >
-                    {occupied_count(@occupants, system.id)}
+                    {length(Map.get(@occupant_members, system.id, []))}
                   </text>
                 </g>
                 <g transform={
-                    "translate(0, #{node_text_offset(node_footer(@connections, @wh_sigs, system.id), @node_h)})"
+                    "translate(0, #{node_text_offset(Map.get(@footer_by_system, system.id), @node_h)})"
                   }>
                   <text
                     x={@node_w / 2}
@@ -659,7 +670,7 @@ defmodule ZtripwireWeb.MapComponent do
                     {node_label(system)}
                   </text>
                   <text
-                    :if={footer = node_footer(@connections, @wh_sigs, system.id)}
+                    :if={footer = Map.get(@footer_by_system, system.id)}
                     x={@node_w / 2}
                     y="61"
                     text-anchor="middle"
@@ -725,7 +736,7 @@ defmodule ZtripwireWeb.MapComponent do
           >
             <g
               :for={system <- @systems}
-              :if={tip = occupant_tip(@occupants, system, assigns)}
+              :if={tip = occupant_tip(Map.get(@occupant_members, system.id, []), assigns)}
               id={"occupant-tip-#{system.id}"}
               data-occupant-tip-id={system.id}
               data-tip-node-x={system.x}
@@ -909,8 +920,7 @@ defmodule ZtripwireWeb.MapComponent do
     systems |> Enum.group_by(&(&1.y + node_h / 2)) |> Enum.sort_by(&elem(&1, 0))
   end
 
-  defp row_levels(systems, map) do
-    groups = row_groups(systems)
+  defp row_levels(groups, systems, map) do
     base = map && map.home_solar_system_id
     base_row = home_row_index(groups, systems, base)
 
@@ -1013,28 +1023,25 @@ defmodule ZtripwireWeb.MapComponent do
 
   defp node_effect(system), do: Ztripwire.Systems.display_effect(system)
 
-  defp node_signature(connections, wh_sigs, system_id) do
-    case Enum.find(connections, fn {_conn, from, to} ->
-           from.id == system_id or to.id == system_id
-         end) do
-      nil ->
-        nil
+  defp signature_by_system(connections, wh_sigs) do
+    by_system =
+      Enum.reduce(connections, %{}, fn {_conn, from, to} = pair, acc ->
+        acc
+        |> Map.put_new(from.id, pair)
+        |> Map.put_new(to.id, pair)
+      end)
 
-      {conn, _, _} ->
-        code = conn.hole_type |> to_string() |> String.upcase()
+    Map.new(by_system, fn {system_id, {conn, _from, _to}} ->
+      code = conn.hole_type |> to_string() |> String.upcase()
 
+      signature =
         Enum.find(
           wh_sigs,
           &(&1.map_system_id == system_id and SigParser.wormhole_code(&1.type_name) == code)
         )
-    end
-  end
 
-  defp node_footer(connections, wh_sigs, system_id) do
-    case node_signature(connections, wh_sigs, system_id) do
-      nil -> nil
-      sig -> sig.sig_id
-    end
+      {system_id, signature}
+    end)
   end
 
   defp edge_stroke(conn, from, to, line_weight) do
@@ -1076,21 +1083,19 @@ defmodule ZtripwireWeb.MapComponent do
     "Likely #{size} wormhole (#{class1 || "?"} ➔ #{class2 || "?"})"
   end
 
-  defp system_occupants(occupants, system_id) do
+  defp occupant_members(occupants) do
     occupants
-    |> Enum.filter(&(&1.system_id == system_id))
-    |> Enum.sort_by(& &1.character_name)
+    |> Enum.group_by(& &1.system_id)
+    |> Map.new(fn {system_id, members} ->
+      {system_id, Enum.sort_by(members, & &1.character_name)}
+    end)
   end
 
   defp occupant_badge([occupant]), do: EveImages.character_portrait(occupant.eve_id, 64)
   defp occupant_badge(_members), do: EveImages.unknown_character_portrait(64)
 
-  defp occupied_count(occupants, system_id) do
-    length(system_occupants(occupants, system_id))
-  end
-
-  defp occupant_tip(occupants, system, assigns) do
-    case system_occupants(occupants, system.id) do
+  defp occupant_tip(members, assigns) do
+    case members do
       [] ->
         nil
 

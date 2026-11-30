@@ -3,8 +3,9 @@ defmodule Ztripwire.SSO.JWTTest do
 
   alias Ztripwire.SSO.JWT
 
-  setup do
+  setup_all do
     key = JOSE.JWK.generate_key({:rsa, 2048})
+    unrecognized_key = JOSE.JWK.generate_key({:rsa, 2048})
 
     {_fields, public} =
       key
@@ -13,7 +14,7 @@ defmodule Ztripwire.SSO.JWTTest do
 
     jwks = %{"keys" => [public |> Map.put("kid", "key-1") |> Map.put("alg", "RS256")]}
 
-    {:ok, key: key, jwks: jwks}
+    {:ok, key: key, unrecognized_key: unrecognized_key, jwks: jwks}
   end
 
   test "accepts a valid access token", %{key: key, jwks: jwks} do
@@ -42,8 +43,10 @@ defmodule Ztripwire.SSO.JWTTest do
     assert {:error, :invalid_issuer} = JWT.verify(token, jwks: jwks, client_id: "client-id")
   end
 
-  test "rejects a token signed by an unknown key", %{jwks: jwks} do
-    other = JOSE.JWK.generate_key({:rsa, 2048})
+  test "rejects a token signed by an unknown key", %{
+    jwks: jwks,
+    unrecognized_key: other
+  } do
     token = sign(other, claims())
 
     assert {:error, :invalid_signature} =
