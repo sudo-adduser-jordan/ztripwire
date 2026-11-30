@@ -105,16 +105,6 @@ defmodule Ztripwire.Accounts do
     )
   end
 
-  def admin_allowlisted?(%Character{} = character) do
-    character.eve_id in admin_character_ids() or
-      (is_integer(character.corporation_id) and
-         character.corporation_id in admin_corporation_ids())
-  end
-
-  def admin_allowlist_configured? do
-    admin_character_ids() != [] or admin_corporation_ids() != []
-  end
-
   def admin?(%Character{is_admin: true}), do: true
   def admin?(%Character{}), do: admin_exists?()
   def admin?(_character), do: false
@@ -122,10 +112,10 @@ defmodule Ztripwire.Accounts do
   def account_admin?(_character), do: admin_exists?()
 
   def ensure_admin(%Character{} = character) do
-    if admin_allowlisted?(character) or account_admin?(character) do
+    if account_admin?(character) do
       promote_account(character)
     else
-      {:error, :not_allowlisted}
+      {:error, :no_admin}
     end
   end
 
@@ -134,6 +124,14 @@ defmodule Ztripwire.Accounts do
   end
 
   def revoke_admin(%Character{} = character), do: {:ok, character}
+
+  def claim_admin(%Character{} = character, code) do
+    if Ztripwire.SSO.claim_code_valid?(code) do
+      claim_admin(character)
+    else
+      {:error, :invalid_code}
+    end
+  end
 
   def claim_admin(%Character{is_admin: true} = character), do: {:ok, character}
 
@@ -176,23 +174,6 @@ defmodule Ztripwire.Accounts do
 
   defp account_query(_character) do
     from(c in Character, where: c.eve_id != ^Ztripwire.Demo.character_eve_id())
-  end
-
-  defp admin_character_ids, do: env_ids("ZTRIPWIRE_ADMIN_CHARACTER_IDS")
-  defp admin_corporation_ids, do: env_ids("ZTRIPWIRE_ADMIN_CORPORATION_IDS")
-
-  defp env_ids(key) do
-    key
-    |> System.get_env()
-    |> to_string()
-    |> String.split(",", trim: true)
-    |> Enum.map(&String.trim/1)
-    |> Enum.flat_map(fn value ->
-      case Integer.parse(value) do
-        {id, ""} -> [id]
-        _ -> []
-      end
-    end)
   end
 
   def branding do

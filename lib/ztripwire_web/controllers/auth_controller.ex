@@ -188,28 +188,9 @@ defmodule ZtripwireWeb.AuthController do
   end
 
   defp sync_admin(character) do
-    cond do
-      Ztripwire.Accounts.admin_allowlisted?(character) ->
-        case Ztripwire.Accounts.ensure_admin(character) do
-          {:ok, updated} -> {updated, :granted}
-          _ -> {character, :none}
-        end
-
-      character.is_admin and Ztripwire.Accounts.admin_allowlist_configured?() ->
-        case Ztripwire.Accounts.update_character(character, %{is_admin: false}) do
-          {:ok, updated} -> {updated, :revoked}
-          {:error, _reason} -> {character, :none}
-        end
-
-      Ztripwire.Accounts.account_admin?(character) and
-          not Ztripwire.Accounts.admin_allowlist_configured?() ->
-        case Ztripwire.Accounts.ensure_admin(character) do
-          {:ok, updated} -> {updated, :granted}
-          _ -> {character, :none}
-        end
-
-      true ->
-        {character, :none}
+    case Ztripwire.Accounts.ensure_admin(character) do
+      {:ok, updated} -> {updated, :granted}
+      _ -> {character, :none}
     end
   end
 

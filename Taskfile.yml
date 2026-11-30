@@ -14,13 +14,9 @@ vars:
   SDE_URL: https://developers.eveonline.com/static-data/eve-online-static-data-latest-jsonl.zip
   SDE_ZIP: priv/sde/eve-online-static-data-latest-jsonl.zip
   SDE_ETAG: priv/sde/sde.etag
-  PROD_DB: ./priv/db/ztripwire-prod.db
   DOCKER_IMAGE: '{{.DOCKER_IMAGE | default "ztripwire:local"}}'
   DOCKER_DATA: '{{.DOCKER_DATA | default "ztripwire-data"}}'
   DOCKER_CONTAINER: ztripwire
-
-env:
-  PORT: '{{.PORT | default "4000"}}'
 
 tasks:
   check:
@@ -76,7 +72,6 @@ tasks:
     internal: true
     env:
       MIX_ENV: prod
-      DATABASE_PATH: '{{.DATABASE_PATH | default .PROD_DB}}'
     requires:
       vars: [ARGS]
     preconditions:
@@ -89,7 +84,6 @@ tasks:
     internal: true
     env:
       MIX_ENV: prod
-      DATABASE_PATH: '{{.DATABASE_PATH | default .PROD_DB}}'
     preconditions:
       - sh: test -n "${PHX_SECRET_KEY_BASE:-}" && test -n "${ZTRIPWIRE_CLOAK_KEY:-}"
         msg: PHX_SECRET_KEY_BASE and ZTRIPWIRE_CLOAK_KEY must be set (see .env.example)
@@ -98,7 +92,7 @@ tasks:
         sh -c 'setsid nohup mix phx.server > logs/prod.log 2>&1 &
         pid=$!
         for _ in $(seq 1 1800); do
-          if curl -fsS -o /dev/null "http://localhost:{{.PORT}}/health" 2>/dev/null; then
+          if curl -fsS -o /dev/null "http://localhost:4000/health" 2>/dev/null; then
             exit 0
           fi
           if ! kill -0 "$pid" 2>/dev/null; then
@@ -108,7 +102,7 @@ tasks:
           fi
           sleep 0.2
         done
-        printf "%b[start]%b server did not answer on port {{.PORT}}\n" "{{.RED}}" "{{.RESET}}"
+        printf "%b[start]%b server did not answer on port 4000\n" "{{.RED}}" "{{.RESET}}"
         tail -20 logs/prod.log
         exit 1'
 
@@ -218,9 +212,9 @@ tasks:
       - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}MIX_ENV=prod mix phx.digest{{.RESET}}"
       - task: prod
         vars: {ARGS: phx.digest}
-      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}mix phx.server on port {{.PORT}}{{.RESET}}"
+      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}mix phx.server on port 4000{{.RESET}}"
       - task: serve-prod
-      - echo -e "{{.GREEN}}[start]{{.RESET}} http://localhost:{{.PORT}}"
+      - echo -e "{{.GREEN}}[start]{{.RESET}} http://localhost:4000"
 
   stop:
     desc: Stop the Phoenix servers started from this checkout
@@ -254,8 +248,8 @@ tasks:
           printf "%b[stop]%b %bthese processes survived the kill sweep: %s%b\n" "{{.RED}}" "{{.RESET}}" "{{.CYAN}}" "$left" "{{.RESET}}"
           exit 1
         fi
-        if curl -fsS -o /dev/null "http://localhost:{{.PORT}}/" 2>/dev/null; then
-          printf "%b[stop]%b %bport {{.PORT}} is still answering; another process may own it%b\n" "{{.YELLOW}}" "{{.RESET}}" "{{.CYAN}}" "{{.RESET}}"
+        if curl -fsS -o /dev/null "http://localhost:4000/" 2>/dev/null; then
+          printf "%b[stop]%b %bport 4000 is still answering; another process may own it%b\n" "{{.YELLOW}}" "{{.RESET}}" "{{.CYAN}}" "{{.RESET}}"
         fi'
       - echo -e "{{.GREEN}}[stop]{{.RESET}} stopped"
 
@@ -275,7 +269,7 @@ tasks:
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
       - |
         mix ztripwire.sync_sde || echo -e "{{.YELLOW}}[dev]{{.RESET}} SDE sync failed; gate neighbours unavailable"
-      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix phx.server on http://localhost:{{.PORT}}{{.RESET}}"
+      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix phx.server on http://localhost:4000{{.RESET}}"
       - mix phx.server
 
   docker:
@@ -303,7 +297,7 @@ tasks:
       - mix ztripwire.backfill_system_data
       - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
       - mix ztripwire.sync_sde
-      - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix phx.server on http://0.0.0.0:{{.PORT}}{{.RESET}}"
+      - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix phx.server on http://0.0.0.0:4000{{.RESET}}"
       - mix phx.server
 
   docker:start:
@@ -317,25 +311,16 @@ tasks:
           --init \
           --name {{.DOCKER_CONTAINER}} \
           --restart unless-stopped \
-          --publish {{.PORT}}:4000 \
-          --volume {{.DOCKER_DATA}}:/data \
+          --publish 4000:4000 \
+          --volume {{.DOCKER_DATA}}:/app/priv/db \
           --env PHX_SECRET_KEY_BASE \
           --env ZTRIPWIRE_CLOAK_KEY \
-          --env PHX_HOST \
           --env EVESSO_CLIENT_ID \
           --env EVESSO_CLIENT_SECRET \
+          --env EVESSO_SECRET_KEY \
           --env EVESSO_CALLBACK_URL \
-          --env ZTRIPWIRE_ADMIN_CHARACTER_IDS \
-          --env ZTRIPWIRE_ADMIN_CORPORATION_IDS \
-          --env ZTRIPWIRE_USER_AGENT \
-          --env ZTRIPWIRE_ESI_COMPATIBILITY_DATE \
-          --env TRIPWIRE_API \
-          --env ZTRIPWIRE_API_MASKS \
-          --env ZTRIPWIRE_CSP_CONNECT_SRC \
-          --env ZTRIPWIRE_TRUST_PROXY \
-          --env POOL_SIZE \
           {{.DOCKER_IMAGE}}
-      - echo -e "{{.GREEN}}[docker:start]{{.RESET}} http://localhost:{{.PORT}}"
+      - echo -e "{{.GREEN}}[docker:start]{{.RESET}} http://localhost:4000"
 
   docker:stop:
     desc: Stop and remove the container

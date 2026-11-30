@@ -2,8 +2,8 @@ defmodule Ztripwire.Log do
   @levels [:info, :error]
   @default_retention_days 14
 
-  @redacted_keys ~w(access_token api_token authorization client_secret cookie
-                    password refresh_token secret set-cookie token x-api-token)
+  @redacted_keys ~w(access_token authorization client_secret cookie
+                    password refresh_token secret set-cookie token)
 
   @pretty_skip [:env, :level, :service, :timestamp]
 
@@ -279,9 +279,7 @@ defmodule Ztripwire.Log do
     end
   end
 
-  defp commit_hash do
-    System.get_env("ZTRIPWIRE_COMMIT") || System.get_env("GIT_COMMIT") || "unknown"
-  end
+  defp commit_hash, do: "unknown"
 
   defp node_name, do: Node.self() |> Atom.to_string()
 

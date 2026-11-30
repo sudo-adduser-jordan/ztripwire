@@ -31,6 +31,7 @@ config :ztripwire,
 
 config :ztripwire, ZtripwireWeb.Endpoint,
   url: [host: "localhost"],
+  check_origin: :conn,
   adapter: Bandit.PhoenixAdapter,
   render_errors: [
     formats: [html: ZtripwireWeb.ErrorHTML, json: ZtripwireWeb.ErrorJSON],

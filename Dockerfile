@@ -79,23 +79,21 @@ RUN mix tailwind ztripwire --minify \
     && mix esbuild ztripwire --minify \
     && mix phx.digest
 
-RUN mkdir -p /app/logs/test /app/logs/errors /data \
-    && chown -R 10001:10001 /app /data \
+RUN mkdir -p /app/logs/test /app/logs/errors /app/priv/db \
+    && chown -R 10001:10001 /app \
     && apt-get purge -y --auto-remove build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-ENV HOME=/app \
-    PHX_SERVER=true \
-    DATABASE_PATH=/data/ztripwire-prod.db
+ENV HOME=/app
 
-VOLUME ["/data"]
+VOLUME ["/app/priv/db"]
 
 EXPOSE 4000
 
 USER 10001:10001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=3 \
-  CMD curl -fsS -o /dev/null "http://127.0.0.1:${PORT:-4000}/health" || exit 1
+  CMD curl -fsS -o /dev/null "http://127.0.0.1:4000/health" || exit 1
 
 ENTRYPOINT ["task"]
 CMD ["docker:serve"]

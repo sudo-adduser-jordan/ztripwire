@@ -7,18 +7,9 @@ config :ztripwire, Ztripwire.Repo,
   journal_mode: :wal,
   busy_timeout: 15_000
 
-secret_key_base =
-  case System.get_env("PHX_SECRET_KEY_BASE") do
-    value when value in [nil, ""] ->
-      "8nwSJ80OFl6XkdKMV0Q/wsYTQ6W5inMjGlvXAy/T+dISRRj59zttctVr7Vh+gRU8"
-
-    value ->
-      value
-  end
-
 config :ztripwire, ZtripwireWeb.Endpoint,
   http: [ip: {127, 0, 0, 1}, port: 4002],
-  secret_key_base: secret_key_base,
+  secret_key_base: "8nwSJ80OFl6XkdKMV0Q/wsYTQ6W5inMjGlvXAy/T+dISRRj59zttctVr7Vh+gRU8",
   server: false
 
 config :ztripwire, Ztripwire.Vault,

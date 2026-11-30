@@ -65,15 +65,15 @@ defmodule ZtripwireWeb.Plugs.WideEventTest do
 
   test "put/2 and put/3 merge fields into the pending event" do
     conn =
-      Plug.Test.conn(:get, "/api/signatures")
+      Plug.Test.conn(:get, "/dashboard")
       |> WideEvent.call([])
       |> WideEvent.put(:mask_id, 7)
-      |> WideEvent.put(api: %{outcome: "ok"})
+      |> WideEvent.put(sso: %{outcome: "ok"})
 
     event =
       conn |> Plug.Conn.send_resp(200, "") |> Map.fetch!(:private) |> Map.fetch!(:wide_event)
 
     assert event.mask_id == 7
-    assert event.api == %{outcome: "ok"}
+    assert event.sso == %{outcome: "ok"}
   end
 end

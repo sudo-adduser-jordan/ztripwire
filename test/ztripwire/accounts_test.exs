@@ -238,37 +238,28 @@ defmodule Ztripwire.AccountsTest do
     refute Accounts.get_character(alt.id).is_admin
   end
 
-  test "admin_allowlisted?/1 reads character and corporation ids from the environment" do
-    {:ok, character} =
-      Accounts.upsert_character(%{
-        eve_id: 7001,
-        name: "Allowed Char",
-        corporation_id: 98_000_101
-      })
+  test "claim_admin/2 requires the configured EVE client secret" do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 7001, name: "Claim Char"})
 
-    System.put_env("ZTRIPWIRE_ADMIN_CHARACTER_IDS", "7001")
-    on_exit(fn -> System.delete_env("ZTRIPWIRE_ADMIN_CHARACTER_IDS") end)
+    System.put_env("EVESSO_CLIENT_SECRET", "claim-secret")
+    on_exit(fn -> System.delete_env("EVESSO_CLIENT_SECRET") end)
 
-    assert Accounts.admin_allowlisted?(character)
-    assert Accounts.admin_allowlist_configured?()
+    assert {:error, :invalid_code} = Accounts.claim_admin(character, "wrong")
+    refute Accounts.get_character(character.id).is_admin
+
+    assert {:ok, admin} = Accounts.claim_admin(character, "claim-secret")
+    assert admin.is_admin
   end
 
-  test "ensure_admin/1 only promotes allowlisted characters" do
-    {:ok, character} = Accounts.upsert_character(%{eve_id: 7002, name: "Not Allowed"})
+  test "ensure_admin/1 only promotes when an admin already exists" do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 7002, name: "No Admin"})
 
-    {:ok, corp} =
-      Accounts.upsert_character(%{
-        eve_id: 7003,
-        name: "Corp Allowed",
-        corporation_id: 98_000_102
-      })
+    assert {:error, :no_admin} = Accounts.ensure_admin(character)
 
-    System.put_env("ZTRIPWIRE_ADMIN_CORPORATION_IDS", "98000102")
-    on_exit(fn -> System.delete_env("ZTRIPWIRE_ADMIN_CORPORATION_IDS") end)
+    {:ok, _admin} = Accounts.upsert_character(%{eve_id: 7003, name: "Admin", is_admin: true})
 
-    assert {:error, :not_allowlisted} = Accounts.ensure_admin(character)
-    assert {:ok, admin} = Accounts.ensure_admin(corp)
-    assert admin.is_admin
+    assert {:ok, promoted} = Accounts.ensure_admin(character)
+    assert promoted.is_admin
   end
 
   test "revoke_admin/1 demotes an admin" do

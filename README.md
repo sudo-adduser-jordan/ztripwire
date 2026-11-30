@@ -49,24 +49,11 @@ credentials the demo button takes focus and the SSO link is disabled.
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_PATH` | SQLite file (prod; Docker `/data/ztripwire-prod.db`) |
 | `PHX_SECRET_KEY_BASE` | cookie signing (`mix phx.gen.secret`) |
 | `ZTRIPWIRE_CLOAK_KEY` | vault key for refresh tokens (`openssl rand -base64 32`) |
-| `PHX_HOST` | public host for generated URLs |
 | `EVESSO_CLIENT_ID` | EVE application client id |
 | `EVESSO_CLIENT_SECRET` | EVE application secret (alias `EVESSO_SECRET_KEY`) |
 | `EVESSO_CALLBACK_URL` | `http://localhost:4000/auth/evesso/callback` |
-| `PORT` | HTTP port (default `4000`) |
-| `ZTRIPWIRE_ADMIN_CHARACTER_IDS` | comma-separated EVE character ids promoted to admin |
-| `ZTRIPWIRE_ADMIN_CORPORATION_IDS` | comma-separated EVE corporation ids promoted to admin |
-| `ZTRIPWIRE_API_MASKS` | comma-separated mask ids the read-only `/api` may serve |
-| `TRIPWIRE_API` | token for `/api`; unset answers 403 |
-| `ZTRIPWIRE_USER_AGENT` | ESI user agent with a real contact |
-| `ZTRIPWIRE_ESI_COMPATIBILITY_DATE` | `X-Compatibility-Date` (default `2026-05-18`) |
-| `ZTRIPWIRE_CSP_CONNECT_SRC` | extra CSP `connect-src` origins |
-| `ZTRIPWIRE_TRUST_PROXY` | `1` to take the client IP from `x-forwarded-for` |
-| `POOL_SIZE` | database pool size (default `10`) |
-| `DEV_BIND_ALL` | `1` to bind the dev server to `0.0.0.0` |
 
 ```sh
 mix phx.gen.secret
@@ -81,7 +68,7 @@ task update      # deps.update --all, npm update
 task remove      # rm -rf _build deps assets/node_modules priv/static/assets cover
 task setup       # install, SDE download, wormhole data, ecto.setup, sync_sde, assets.build
 task migrate     # dev + test migrations, backfill, sync_sde
-task dev         # stop, migrate, sync_sde, mix phx.server on $PORT
+task dev         # stop, migrate, sync_sde, mix phx.server on port 4000
 task start       # stop, prod migrate, assets, digest, detached prod server
 task stop        # stop every server bound to this directory
 task diagram     # docs/db-schema.md, docs/architecture.md
@@ -97,42 +84,22 @@ task docker:stop
 task docker:remove
 ```
 
-Options: `PORT=4000`, `DOCKER_IMAGE=ztripwire:local`, `DOCKER_DATA=ztripwire-data`, `NO_COLOR=1`.
-
-## API
-
-Four read-only endpoints share one token, sent as the `x-api-token` header and compared
-against `TRIPWIRE_API`. With the variable unset every call answers `403`.
-
-```
-GET /api/signatures?mask_id=1
-GET /api/wormholes?mask_id=1
-GET /api/comments?mask_id=1
-GET /api/statistics?mask_id=1
-```
-
-`mask_id` is required: a missing or non-integer id answers `400`, an unknown mask or one
-not listed in `ZTRIPWIRE_API_MASKS` answers `404`, and an unset allowlist serves every
-mask. The endpoints are limited to 60 requests per minute per client IP and answer `429`
-with a `retry-after` header. Responses are JSON and never include encrypted tokens.
-
-```sh
-curl -s -H "x-api-token: $TRIPWIRE_API" "http://localhost:4000/api/signatures?mask_id=1"
-```
+Options: `DOCKER_IMAGE=ztripwire:local`, `DOCKER_DATA=ztripwire-data`, `NO_COLOR=1`.
 
 ## Deploy
 
 ```sh
 export PHX_SECRET_KEY_BASE=$(mix phx.gen.secret)
 export ZTRIPWIRE_CLOAK_KEY=$(openssl rand -base64 32)
-export PHX_HOST=tripwire.example.com
 export EVESSO_CLIENT_ID=...
 export EVESSO_CLIENT_SECRET=...
 export EVESSO_CALLBACK_URL=https://tripwire.example.com/auth/evesso/callback
 task start
 ```
 
-`task start` builds and launches the release detached, with `DATABASE_PATH` pointing at `priv/db/ztripwire-prod.db`.
+`task start` builds and launches the release detached, with the database at
+`priv/db/ztripwire-prod.db`. To claim admin after the first login, enter the EVE
+application client secret in the admin modal.
 
 ```sh
 task docker:start
@@ -151,9 +118,10 @@ curl -s localhost:4000/health
 
 The detached server logs to `logs/prod.log`; `.env`, `logs/` and the database stay out of git.
 
-Production terminates TLS at a proxy: `force_ssl` rewrites on `x-forwarded-proto` and emits
-`Strict-Transport-Security`, so the proxy must set that header. Probes use `/health`, which
-answers `200` without a session, a database read or an ESI call.
+Production terminates TLS at a proxy: `force_ssl` rewrites on `x-forwarded-proto`,
+`x-forwarded-host` and `x-forwarded-port` and emits `Strict-Transport-Security`, so the
+proxy must set those headers. Probes use `/health`, which answers `200` without a session,
+a database read or an ESI call.
 
 Assets are served from digested names. Both deploy paths (`task start` and the Docker build)
 run `mix phx.digest`, and the generated `-<hash>` copies and `.gz` variants are gitignored.
@@ -185,9 +153,8 @@ every push and pull request to `main`.
 ## Scaling and limits
 
 The app is designed for a single instance. Rate-limit counters, the ESI response and token
-caches, and the per-character refresh serialization are node-local even with `dns_cluster`
-configured. Run one instance, or add external rate limiting and sticky LiveView routing
-before scaling out.
+caches, and the per-character refresh serialization are node-local. Run one instance, or
+add external rate limiting and sticky LiveView routing before scaling out.
 
 ## Data and attribution
 

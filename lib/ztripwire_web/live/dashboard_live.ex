@@ -1182,13 +1182,17 @@ defmodule ZtripwireWeb.DashboardLive do
 
   def handle_event("open-settings", _params, socket), do: {:noreply, socket}
 
+  def handle_event("open-claim-admin", _params, socket) do
+    {:noreply, assign(socket, :claim_admin_modal?, true)}
+  end
+
   def handle_event("claim-admin", _params, %{assigns: %{demo?: true}} = socket) do
     {:noreply, socket}
   end
 
-  def handle_event("claim-admin", _params, socket) do
+  def handle_event("claim-admin", %{"code" => code}, socket) do
     with true <- socket.assigns[:claim_admin?],
-         {:ok, character} <- Accounts.claim_admin(socket.assigns.character) do
+         {:ok, character} <- Accounts.claim_admin(socket.assigns.character, code) do
       Ztripwire.Log.emit(:info, %{
         event: "admin_claimed",
         eve_id: character.eve_id,
@@ -1207,10 +1211,15 @@ defmodule ZtripwireWeb.DashboardLive do
       {:error, :admin_exists} ->
         {:noreply, put_flash(socket, :error, "An admin already exists")}
 
+      {:error, :invalid_code} ->
+        {:noreply, put_flash(socket, :error, "That client secret is not valid")}
+
       _ ->
         {:noreply, socket}
     end
   end
+
+  def handle_event("claim-admin", _params, socket), do: {:noreply, socket}
 
   def handle_event("defer-claim-admin", _params, socket) do
     {:noreply, assign(socket, :claim_admin_modal?, false)}

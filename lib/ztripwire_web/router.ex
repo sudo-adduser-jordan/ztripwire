@@ -54,7 +54,7 @@ defmodule ZtripwireWeb.Router do
   end
 
   defp connect_src(conn) do
-    [socket_origin(conn), "'self'" | configured_connect_srcs()]
+    [socket_origin(conn), "'self'"]
     |> Enum.uniq()
     |> Enum.join(" ")
   end
@@ -65,33 +65,14 @@ defmodule ZtripwireWeb.Router do
     "#{scheme}://#{host}:#{conn.port}"
   end
 
-  defp configured_connect_srcs do
-    :ztripwire
-    |> Application.get_env(:csp_connect_src, [])
-    |> List.wrap()
-  end
-
-  pipeline :api do
-    plug :accepts, ["json"]
-    plug ZtripwireWeb.Plugs.RateLimit, bucket: :api, limit: 60, mode: :api
-  end
-
   pipeline :auth_limit do
-    plug ZtripwireWeb.Plugs.RateLimit, bucket: :auth, limit: 30, mode: :browser
+    plug ZtripwireWeb.Plugs.RateLimit, bucket: :auth, limit: 30
   end
 
   scope "/", ZtripwireWeb do
     pipe_through []
 
     get "/health", HealthController, :index
-  end
-
-  scope "/api", ZtripwireWeb do
-    pipe_through :api
-    get "/signatures", ApiController, :signatures
-    get "/wormholes", ApiController, :wormholes
-    get "/comments", ApiController, :comments
-    get "/statistics", ApiController, :statistics
   end
 
   scope "/", ZtripwireWeb do

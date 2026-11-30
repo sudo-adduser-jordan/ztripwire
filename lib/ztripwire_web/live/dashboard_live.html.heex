@@ -72,7 +72,7 @@
       <span>
         No admin is configured. Make {@character.name} the admin to unlock mask administration.
       </span>
-      <button type="button" class="btn btn-primary btn-xs ml-auto" phx-click="claim-admin">
+      <button type="button" class="btn btn-primary btn-xs ml-auto" phx-click="open-claim-admin">
         Make admin
       </button>
     </div>
@@ -659,16 +659,29 @@
     <div class="modal-box">
       <h2 id="claim-admin-title" class="text-lg font-bold">No admin configured</h2>
       <p class="mt-2 text-sm">
-        Make {@character.name} the admin to unlock mask administration? You can also decide later.
+        Enter the EVE application client secret to make {@character.name} the admin.
+        You can also decide later.
       </p>
-      <div class="modal-action justify-between">
-        <button type="button" class="btn btn-sm" phx-click="defer-claim-admin" autofocus>
-          Later
-        </button>
-        <button type="button" class="btn btn-primary btn-sm" phx-click="claim-admin">
-          Make admin
-        </button>
-      </div>
+      <form id="claim-admin-form" phx-submit="claim-admin" class="mt-3 flex flex-col gap-3">
+        <label for="claim-admin-code" class="text-sm font-medium">Client secret</label>
+        <input
+          id="claim-admin-code"
+          name="code"
+          type="password"
+          autocomplete="off"
+          class="input input-bordered w-full"
+          required
+          autofocus
+        />
+        <div class="modal-action justify-between">
+          <button type="button" class="btn btn-sm" phx-click="defer-claim-admin">
+            Later
+          </button>
+          <button type="submit" class="btn btn-primary btn-sm">
+            Make admin
+          </button>
+        </div>
+      </form>
     </div>
   </dialog>
 </ZtripwireWeb.Layouts.app>

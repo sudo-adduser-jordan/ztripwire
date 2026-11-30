@@ -27,7 +27,7 @@ defmodule ZtripwireWeb.Plugs.RateLimit do
               retry_after_ms: retry_after_ms
             })
         )
-        |> reject(retry_after_ms, Keyword.get(opts, :mode, :api))
+        |> reject(retry_after_ms)
     end
   end
 
@@ -41,15 +41,7 @@ defmodule ZtripwireWeb.Plugs.RateLimit do
     }
   end
 
-  defp reject(conn, retry_after_ms, :api) do
-    conn
-    |> put_retry_after(retry_after_ms)
-    |> put_resp_content_type("application/json")
-    |> send_resp(429, ~s({"error":"too many requests"}))
-    |> halt()
-  end
-
-  defp reject(conn, retry_after_ms, :browser) do
+  defp reject(conn, retry_after_ms) do
     conn
     |> put_retry_after(retry_after_ms)
     |> Phoenix.Controller.put_flash(:error, "Too many requests, try again in a moment")

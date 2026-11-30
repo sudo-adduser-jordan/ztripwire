@@ -1,11 +1,7 @@
 import Config
 
 config :ztripwire, Ztripwire.Repo,
-  database:
-    (case System.get_env("DATABASE_PATH") do
-       path when path in [nil, ""] -> Path.expand("../priv/db/ztripwire-dev.db", __DIR__)
-       path -> path
-     end),
+  database: Path.expand("../priv/db/ztripwire-dev.db", __DIR__),
   pool_size: 5,
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,
@@ -20,38 +16,11 @@ config :ztripwire, Ztripwire.Vault,
     }
   ]
 
-secret_key_base =
-  case System.get_env("PHX_SECRET_KEY_BASE") do
-    value when value in [nil, ""] ->
-      "d6Em9Z/PYa9kQOeMPRR/ChECGgNrfYgyGu61Rji27OuX/XAsGgxPDe0tIYyx8djf"
-
-    value ->
-      value
-  end
-
-dev_bind_ip =
-  case System.get_env("DEV_BIND_ALL") do
-    value when value in ["1", "true"] -> {0, 0, 0, 0}
-    _ -> {127, 0, 0, 1}
-  end
-
-dev_port = String.to_integer(System.get_env("PORT", "4000"))
-
-dev_check_origin =
-  case System.get_env("DEV_BIND_ALL") do
-    value when value in ["1", "true"] ->
-      false
-
-    _ ->
-      ["http://localhost:#{dev_port}", "http://127.0.0.1:#{dev_port}"]
-  end
-
 config :ztripwire, ZtripwireWeb.Endpoint,
-  http: [ip: dev_bind_ip],
-  check_origin: dev_check_origin,
+  http: [ip: {127, 0, 0, 1}],
   code_reloader: true,
   debug_errors: true,
-  secret_key_base: secret_key_base,
+  secret_key_base: "d6Em9Z/PYa9kQOeMPRR/ChECGgNrfYgyGu61Rji27OuX/XAsGgxPDe0tIYyx8djf",
   watchers: [
     esbuild: {Esbuild, :install_and_run, [:ztripwire, ~w(--sourcemap=inline --watch)]},
     tailwind: {Tailwind, :install_and_run, [:ztripwire, ~w(--watch)]}

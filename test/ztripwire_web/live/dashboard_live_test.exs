@@ -54,13 +54,33 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     refute Accounts.get_character(character.id).is_admin
   end
 
+  test "a wrong client secret keeps the admin prompt", %{conn: conn, character: character} do
+    set_client_secret("claim-secret")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    html =
+      view
+      |> element("#claim-admin-form")
+      |> render_submit(%{"code" => "wrong"})
+
+    assert html =~ "That client secret is not valid"
+    assert has_element?(view, "#claim-admin-modal")
+    refute Accounts.get_character(character.id).is_admin
+  end
+
   test "claiming admin promotes the character and unlocks mask administration", %{
     conn: conn,
     character: character
   } do
+    set_client_secret("claim-secret")
+
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
-    html = view |> element("#claim-admin-modal button", "Make admin") |> render_click()
+    html =
+      view
+      |> element("#claim-admin-form")
+      |> render_submit(%{"code" => "claim-secret"})
 
     assert html =~ "You are now an admin"
     refute has_element?(view, "#claim-admin-modal")
@@ -86,11 +106,18 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     conn: conn,
     character: character
   } do
+    set_client_secret("claim-secret")
+
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
     {:ok, _faster} = Accounts.upsert_character(%{eve_id: 43_000, name: "Faster", is_admin: true})
 
-    html = view |> element("#claim-admin-banner button") |> render_click()
+    view |> element("#claim-admin-banner button") |> render_click()
+
+    html =
+      view
+      |> element("#claim-admin-form")
+      |> render_submit(%{"code" => "claim-secret"})
 
     assert html =~ "An admin already exists"
     refute Accounts.get_character(character.id).is_admin
@@ -154,4 +181,13 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert html =~ "data-timeout=\"4000\""
     refute html =~ "stale-toast"
   end
+
+  defp set_client_secret(secret) do
+    previous = System.get_env("EVESSO_CLIENT_SECRET")
+    System.put_env("EVESSO_CLIENT_SECRET", secret)
+    on_exit(fn -> restore_env("EVESSO_CLIENT_SECRET", previous) end)
+  end
+
+  defp restore_env(name, nil), do: System.delete_env(name)
+  defp restore_env(name, value), do: System.put_env(name, value)
 end
