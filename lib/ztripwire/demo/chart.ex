@@ -27,19 +27,19 @@ defmodule Ztripwire.Demo.Chart do
       security: 1.0,
       sovereignty: nil
     },
-    30_000_216 => %{
+    30_002_659 => %{
       region: "Sinq Laison",
       constellation: "Vieres",
       security: 0.9,
       sovereignty: nil
     },
-    30_002_537 => %{
+    30_002_510 => %{
       region: "Heimatar",
       constellation: "Eurgrana",
       security: 0.9,
       sovereignty: nil
     },
-    30_000_201 => %{
+    30_002_813 => %{
       region: "The Bleak Lands",
       constellation: "Narai",
       security: 0.2,

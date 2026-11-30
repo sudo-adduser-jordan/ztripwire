@@ -160,6 +160,8 @@ defmodule Ztripwire.Demo.Fixture do
     }
   ]
 
+  @favorite_systems [31_000_001, 30_002_053, 30_000_144, 30_001_363]
+
   @systems [
     %{
       solar_system_id: 31_000_001,
@@ -184,8 +186,8 @@ defmodule Ztripwire.Demo.Fixture do
     %{solar_system_id: 31_000_099, name: "J150325", sys_class: "C6", x: 480.0, y: 470.0},
     %{solar_system_id: 31_000_006, name: "J150326", sys_class: "C1", x: 880.0, y: 200.0},
     %{solar_system_id: 30_000_142, name: "Jita", security: 0.9, x: 880.0, y: 380.0},
-    %{solar_system_id: 30_000_201, name: "Tama", security: 0.2, x: 700.0, y: 540.0},
-    %{solar_system_id: 30_000_301, name: "1DQ1-A", security: -1.0, x: 450.0, y: 560.0},
+    %{solar_system_id: 30_002_813, name: "Tama", security: 0.2, x: 700.0, y: 540.0},
+    %{solar_system_id: 30_004_759, name: "1DQ1-A", security: -1.0, x: 450.0, y: 560.0},
     %{
       solar_system_id: 31_000_010,
       name: "Raravoss",
@@ -196,7 +198,7 @@ defmodule Ztripwire.Demo.Fixture do
     },
     %{solar_system_id: 31_000_011, name: "J150327", sys_class: "C4", x: 240.0, y: 300.0},
     %{solar_system_id: 31_000_012, name: "J150328", sys_class: "C2", x: 120.0, y: 460.0},
-    %{solar_system_id: 30_000_216, name: "Dodixie", security: 0.9, x: 240.0, y: 620.0},
+    %{solar_system_id: 30_002_659, name: "Dodixie", security: 0.9, x: 240.0, y: 620.0},
     %{solar_system_id: 31_000_013, name: "J150329", sys_class: "C5", x: 300.0, y: 30.0},
     %{solar_system_id: 31_000_014, name: "J150330", sys_class: "C2", x: 500.0, y: 20.0},
     %{solar_system_id: 30_002_187, name: "Amarr", security: 1.0, x: 700.0, y: 40.0},
@@ -211,7 +213,7 @@ defmodule Ztripwire.Demo.Fixture do
     },
     %{solar_system_id: 31_000_017, name: "J150333", sys_class: "C4", x: 60.0, y: 620.0},
     %{solar_system_id: 31_000_018, name: "J150334", sys_class: "C1", x: 620.0, y: 300.0},
-    %{solar_system_id: 30_002_537, name: "Rens", security: 0.9, x: 460.0, y: 120.0},
+    %{solar_system_id: 30_002_510, name: "Rens", security: 0.9, x: 460.0, y: 120.0},
     %{solar_system_id: 31_000_019, name: "J150335", sys_class: "C6", x: 830.0, y: 90.0},
     %{solar_system_id: 31_000_020, name: "J150336", sys_class: "C5", x: 950.0, y: 280.0},
     %{solar_system_id: 31_000_021, name: "J150337", sys_class: "C3", x: 780.0, y: 420.0},
@@ -810,8 +812,8 @@ defmodule Ztripwire.Demo.Fixture do
       y: 120.0
     },
     %{solar_system_id: 30_000_142, name: "Jita", security: 0.9, x: 380.0, y: 260.0},
-    %{solar_system_id: 30_002_537, name: "Rens", security: 0.9, x: 620.0, y: 140.0},
-    %{solar_system_id: 30_000_216, name: "Dodixie", security: 0.9, x: 620.0, y: 340.0},
+    %{solar_system_id: 30_002_510, name: "Rens", security: 0.9, x: 620.0, y: 140.0},
+    %{solar_system_id: 30_002_659, name: "Dodixie", security: 0.9, x: 620.0, y: 340.0},
     %{solar_system_id: 31_000_051, name: "J150501", sys_class: "C3", x: 380.0, y: 470.0},
     %{unknown: true, solar_system_id: 0, name: "unknown", x: 860.0, y: 260.0}
   ]
@@ -928,7 +930,7 @@ defmodule Ztripwire.Demo.Fixture do
       masks: [],
       members: %{},
       mask_corporations: %{},
-      settings: %UserSettings{},
+      settings: %UserSettings{favorite_systems: @favorite_systems},
       layouts: [],
       next_id: 10
     }
@@ -1332,7 +1334,7 @@ defmodule Ztripwire.Demo.Fixture do
 
   defp seed_activities(state, now) do
     activities =
-      for solar_system_id <- [30_000_142, 30_002_187, 30_000_301],
+      for solar_system_id <- [30_000_142, 30_002_187, 30_004_759],
           index <- 0..55 do
         recorded_at = DateTime.add(now, -index * 3 * 3600, :second)
         seed = :erlang.phash2({solar_system_id, index}, 100)

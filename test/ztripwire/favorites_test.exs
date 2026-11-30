@@ -75,6 +75,39 @@ defmodule Ztripwire.FavoritesTest do
     assert Enum.map(leaves, & &1.system.solar_system_id) == [@perimeter]
   end
 
+  test "plan/3 explains why a chain shows no favorite leaves" do
+    systems = [system(1, @jita, "Jita"), system(2, @amarr, "Amarr")]
+
+    assert Favorites.plan([], systems) == {:error, :no_favorites}
+
+    assert Favorites.plan([@perimeter], systems) == {:error, :no_gates}
+
+    seed()
+    Gates.put_stargates([{@jita, 30_000_013}])
+    assert Favorites.plan([@perimeter], systems, root_solar: 31_000_001) == {:error, :no_anchor}
+
+    assert Favorites.plan([@jita, 31_000_001], systems) == {:error, :on_chain}
+
+    assert Favorites.plan([@ec], systems) == {:error, :no_route}
+
+    Gates.put_stargates([{@jita, @perimeter}])
+    assert {:ok, [leaf]} = Favorites.plan([@perimeter], systems)
+    assert {leaf.system.solar_system_id, leaf.jumps, leaf.system.id} == {@perimeter, 1, -1}
+  end
+
+  test "plan/3 hangs a leaf off every k-space chain system" do
+    seed()
+    Gates.put_stargates([{@jita, @perimeter}, {@amarr, @perimeter}])
+    systems = [system(1, @jita, "Jita"), system(2, @amarr, "Amarr")]
+
+    assert {:ok, leaves} = Favorites.plan([@perimeter], systems)
+
+    assert Enum.map(leaves, &{&1.parent.solar_system_id, &1.jumps, &1.system.id}) == [
+             {@jita, 1, -1},
+             {@amarr, 1, -2}
+           ]
+  end
+
   defp seed_gates do
     Gates.put_stargates([
       {@jita, @perimeter},

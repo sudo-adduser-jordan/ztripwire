@@ -728,7 +728,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     refute render(view) =~ ~s(data-favorite="true")
   end
 
-  test "favorite leaves root at the k-space system nearest the home", %{
+  test "favorite leaves hang off every k-space chain system", %{
     conn: conn,
     character: character
   } do
@@ -777,13 +777,13 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     html = view |> element("#chain-map") |> render()
 
     assert html =~ "1 from Jita"
-    refute html =~ "2 from Amarr"
+    assert html =~ "2 from Amarr"
 
     positions = Mapping.view_positions(map)
     {_jita_x, jita_y} = Map.fetch!(positions, jita.id)
     {_home_x, home_y} = Map.fetch!(positions, home.id)
-    assert jita_y < home_y
-    assert render(view) =~ ~r/data-guide-y="#{jita_y + 44.0}"[^>]*>\s*0\s*</
+    assert home_y < jita_y
+    assert render(view) =~ ~r/data-guide-y="#{home_y + 44.0}"[^>]*>\s*0\s*</
   end
 
   test "clicking a favorite leaf selects the off-chain system", %{

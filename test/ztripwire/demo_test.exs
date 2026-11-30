@@ -27,6 +27,21 @@ defmodule Ztripwire.DemoTest do
     assert Enum.map(notes, & &1.body) |> Enum.any?(&String.starts_with?(&1, "# Shortcuts"))
   end
 
+  test "the fixture seeds favorites that become off chain leaves" do
+    state = Demo.fixture()
+
+    assert state.settings.favorite_systems == [31_000_001, 30_002_053, 30_000_144, 30_001_363]
+    refute state.settings.show_favorites
+
+    systems = Demo.list_systems(state, Demo.default_mask(state).id)
+
+    assert Enum.find(systems, &(&1.name == "J150321")).favorite
+    assert Enum.find(systems, &(&1.name == "Dodixie")).solar_system_id == 30_002_659
+    assert Enum.find(systems, &(&1.name == "Rens")).solar_system_id == 30_002_510
+    assert Enum.find(systems, &(&1.name == "Tama")).solar_system_id == 30_002_813
+    assert Enum.find(systems, &(&1.name == "1DQ1-A")).solar_system_id == 30_004_759
+  end
+
   test "the fixture builds private, public and corporation masks with their own chains" do
     state = Demo.fixture()
     masks = Demo.list_masks_for_character(state)
@@ -412,6 +427,34 @@ defmodule Ztripwire.DemoTest do
 
     assert {:ok, %{region: "The Forge", constellation: "Kimotoro"}} = Demo.system_info(jita)
     assert {:error, :wormhole} = Demo.system_info(home)
+  end
+
+  test "demo keeps view positions so a relayout survives a reread" do
+    state = Demo.fixture()
+    map = hd(state.maps)
+    systems = Demo.list_chain_systems(state, map, false)
+
+    positions = Map.new(systems, &{&1.id, %{x: &1.x + 12.0, y: &1.y + 24.0}})
+    {{:ok, _}, state} = Demo.put_view_positions(state, map, positions)
+
+    relocated = Demo.list_chain_systems(state, map, false)
+
+    assert Enum.map(relocated, & &1.x) == Enum.map(systems, &(&1.x + 12.0))
+    assert Enum.map(relocated, & &1.y) == Enum.map(systems, &(&1.y + 24.0))
+  end
+
+  test "demo drops stored positions when the chain gains a system" do
+    state = Demo.fixture()
+    map = hd(state.maps)
+    systems = Demo.list_chain_systems(state, map, false)
+
+    positions = Map.new(systems, &{&1.id, %{x: 0.0, y: 0.0}})
+    {{:ok, _}, state} = Demo.put_view_positions(state, map, positions)
+    state = %{state | systems: state.systems ++ [%{hd(systems) | id: 9_999}]}
+
+    reread = Demo.list_chain_systems(state, map, true)
+
+    refute Enum.all?(reread, &(&1.x == 0.0 and &1.y == 0.0))
   end
 
   test "demo branding selects an account corporation" do

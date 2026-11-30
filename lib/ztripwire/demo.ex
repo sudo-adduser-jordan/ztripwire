@@ -405,12 +405,20 @@ defmodule Ztripwire.Demo do
         root_id: home_system_id(state, view)
       )
 
+    stored = stored_positions(state, view, ids)
+
     Enum.map(systems, fn system ->
-      case positions[system.id] do
+      case Map.get(stored, system.id) || Map.get(positions, system.id) do
         %{x: x, y: y} -> %{system | x: x, y: y}
         _ -> system
       end
     end)
+  end
+
+  defp stored_positions(%State{} = state, %ChainMap{} = view, ids) do
+    positions = Map.get(state.view_positions, view.id, %{})
+
+    if MapSet.subset?(ids, MapSet.new(Map.keys(positions))), do: positions, else: %{}
   end
 
   def get_system(%State{} = state, id), do: Enum.find(state.systems, &(&1.id == id))
@@ -1103,7 +1111,14 @@ defmodule Ztripwire.Demo do
     }
   end
 
-  def put_view_positions(%State{} = state, %ChainMap{}, _positions), do: {{:ok, nil}, state}
+  def put_view_positions(%State{} = state, %ChainMap{id: map_id}, positions) do
+    stored =
+      Enum.reduce(positions, %{}, fn {system_id, %{x: x, y: y}}, acc ->
+        Map.put(acc, system_id, %{x: x, y: y})
+      end)
+
+    {{:ok, nil}, %{state | view_positions: Map.put(state.view_positions, map_id, stored)}}
+  end
 
   def unhide_systems(%State{} = state, ids) do
     id_set = MapSet.new(ids)

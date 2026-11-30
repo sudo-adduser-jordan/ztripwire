@@ -85,7 +85,6 @@ defmodule ZtripwireWeb.MapComponent do
      |> assign_new(:show_line_glow, fn -> true end)
      |> assign_new(:show_node_badges, fn -> true end)
      |> assign_new(:show_favorites, fn -> false end)
-     |> assign_new(:row_base_solar, fn -> nil end)
      |> assign_new(:line_weight, fn -> 2 end)
      |> assign_new(:node_roundness, fn -> "oval" end)
      |> assign_new(:map_background, fn -> nil end)}
@@ -435,7 +434,7 @@ defmodule ZtripwireWeb.MapComponent do
           </svg>
           <div :if={@show_row_counts} class="pointer-events-none absolute inset-0 z-20">
             <span
-              :for={{cy, level} <- row_levels(@systems, @map, @row_base_solar)}
+              :for={{cy, level} <- row_levels(@systems, @map)}
               data-guide-y={cy}
               class="absolute left-[1%] ml-1.5 -translate-y-full pb-1 text-[10px] leading-none text-base-content/60 tabular-nums"
               style={"top: #{(cy - @pan_y) / @view_h * 100}%"}
@@ -924,9 +923,9 @@ defmodule ZtripwireWeb.MapComponent do
     systems |> Enum.group_by(&(&1.y + node_h / 2)) |> Enum.sort_by(&elem(&1, 0))
   end
 
-  defp row_levels(systems, map, base_solar) do
+  defp row_levels(systems, map) do
     groups = row_groups(systems)
-    base = if is_integer(base_solar), do: base_solar, else: map && map.home_solar_system_id
+    base = map && map.home_solar_system_id
     base_row = home_row_index(groups, systems, base)
 
     groups

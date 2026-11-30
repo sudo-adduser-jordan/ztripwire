@@ -330,6 +330,108 @@ defmodule ZtripwireWeb.Dashboard.DemoTest do
     assert length(Regex.scan(~r/id="node-/, map_html)) == 27
   end
 
+  test "the star stacks the seeded favorite hubs under every k-space system", %{conn: conn} do
+    seed_catalog([
+      %{solar_system_id: 30_002_659, name: "Dodixie", security: 0.9},
+      %{solar_system_id: 30_002_053, name: "Hek", security: 0.8},
+      %{solar_system_id: 30_000_144, name: "Perimeter", security: 0.9},
+      %{solar_system_id: 30_001_363, name: "Sobaseki", security: 0.8}
+    ])
+
+    seed_gates([
+      {30_002_659, 30_002_053},
+      {30_002_659, 30_000_144},
+      {30_000_144, 30_001_363},
+      {30_000_142, 30_002_053}
+    ])
+
+    {:ok, view, html} = live(conn, ~p"/dashboard")
+
+    refute html =~ ~s(data-favorite="true")
+    assert has_element?(view, "#show-favorite[aria-pressed='false']")
+
+    view |> element("#show-favorite") |> render_click()
+
+    assert has_element?(view, "#show-favorite[aria-pressed='true']")
+    refute render(view) =~ "No gate route"
+
+    leaves = view |> element("#map-favorite-nodes") |> render()
+
+    assert leaves =~ "Hek"
+    assert leaves =~ "Perimeter"
+    assert leaves =~ "Sobaseki"
+    assert leaves =~ ~r/>1 from Dodixie</
+    assert leaves =~ ~r/>2 from Dodixie</
+    assert leaves =~ ~r/>1 from Jita</
+    assert length(Regex.scan(~r/id="favorite-node-/, leaves)) == 6
+    assert render(view) =~ ~s(id="favorite-edge--1")
+
+    view |> element("#show-favorite") |> render_click()
+
+    refute render(view) =~ ~s(data-favorite="true")
+  end
+
+  test "the star relayouts the chain onto the favorite grid", %{conn: conn} do
+    seed_catalog([
+      %{solar_system_id: 30_002_659, name: "Dodixie", security: 0.9},
+      %{solar_system_id: 30_002_053, name: "Hek", security: 0.8},
+      %{solar_system_id: 30_000_144, name: "Perimeter", security: 0.9},
+      %{solar_system_id: 30_001_363, name: "Sobaseki", security: 0.8}
+    ])
+
+    seed_gates([
+      {30_002_659, 30_002_053},
+      {30_002_659, 30_000_144},
+      {30_000_144, 30_001_363},
+      {30_000_142, 30_002_053}
+    ])
+
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+    before = node_positions(view)
+
+    view |> element("#show-favorite") |> render_click()
+    after_toggle = node_positions(view)
+
+    assert map_size(after_toggle) > map_size(before)
+    assert Enum.any?(before, fn {id, position} -> Map.get(after_toggle, id) != position end)
+    assert after_toggle |> Map.values() |> Enum.uniq() |> length() == map_size(after_toggle)
+
+    {node_w, _node_h} = Mapping.node_size()
+
+    after_toggle
+    |> Enum.group_by(fn {_id, {_x, y}} -> y end)
+    |> Enum.each(fn {_y, row} ->
+      xs = row |> Enum.map(fn {_id, {x, _y}} -> x end) |> Enum.sort()
+
+      for [left, right] <- Enum.chunk_every(xs, 2, 1, :discard) do
+        assert right - left >= node_w
+      end
+    end)
+  end
+
+  defp node_positions(view) do
+    view
+    |> element("#chain-map")
+    |> render()
+    |> then(
+      &Regex.scan(
+        ~r/id="(node-\d+|favorite-node--?\d+)"[^>]*transform="translate\(([-\d.]+), ([-\d.]+)\)"/,
+        &1,
+        capture: :all_but_first
+      )
+    )
+    |> Map.new(fn [id, x, y] -> {id, {String.to_float(x), String.to_float(y)}} end)
+  end
+
+  test "the star explains a missing SDE gate table", %{conn: conn} do
+    Gates.clear()
+
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+    view |> element("#show-favorite") |> render_click()
+
+    assert render(view) =~ "Gate routes need the SDE gate data"
+  end
+
   test "demo user is tracked at home in a Cenotaph", %{conn: conn} do
     {:ok, view, html} = live(conn, ~p"/dashboard")
 

@@ -16,6 +16,7 @@ defmodule Ztripwire.Demo.State do
             branding: nil,
             settings: nil,
             layouts: [],
+            view_positions: %{},
             next_id: 1,
             tracking?: true
 

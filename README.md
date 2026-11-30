@@ -35,9 +35,12 @@ The landing page links to `/Jita`, which opens the dashboard against an in-memor
 fixture instead of the database: a demo account with two alts and personal, public and
 corporation masks, each with its own chain, signatures and notes. Nothing is persisted
 and no ESI, EVE-Scout or session endpoint is called, so every edit resets on reload.
-Branding, **Include Thera chain / Refresh EVE-Scout**, **Set destination** and
-**Open in game** are simulated. Without SSO credentials the demo button takes focus and
-the SSO link is disabled.
+Favorites start on the W-space home plus Hek, Perimeter and Sobaseki, so the map
+header's star hangs each favorite off every k-space system on the chain, with that
+system's own jump count and a rebalanced tree (the gate table comes from the SDE, so
+run `task sde` first). Branding, **Include Thera chain /
+Refresh EVE-Scout**, **Set destination** and **Open in game** are simulated. Without SSO
+credentials the demo button takes focus and the SSO link is disabled.
 
 ## Variables
 

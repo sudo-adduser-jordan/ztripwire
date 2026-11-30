@@ -2387,10 +2387,8 @@ defmodule ZtripwireWeb.DashboardLive do
     systems = chain_systems(socket, map)
     connections = Data.list_connections_with_endpoints(data(socket), map.mask_id)
     layout_connections = layout_connections(systems, connections)
-    anchor = favorite_anchor(socket, systems, layout_connections)
-    leaves = favorite_leaves(socket, systems, anchor)
-    home_id = home_root_id(systems, map)
-    root_id = if anchor && leaves != [], do: anchor.id, else: home_id
+    {leaves, favorite_reason} = favorite_leaves(socket, systems)
+    root_id = home_root_id(systems, map)
 
     positions =
       layout_positions(
@@ -2412,7 +2410,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:systems, systems)
     |> assign(:connections, Data.list_connections_with_endpoints(data(socket), map.mask_id))
     |> assign(:favorite_leaves, position_leaves(leaves, positions, systems))
-    |> assign(:row_base_solar, if(leaves == [], do: nil, else: anchor.solar_system_id))
+    |> assign(:favorite_reason, favorite_reason)
   end
 
   defp leaf_connections(leaves) do
@@ -2429,102 +2427,34 @@ defmodule ZtripwireWeb.DashboardLive do
     by_id = Map.new(systems, &{&1.id, &1})
 
     Enum.map(leaves, fn leaf ->
-      system =
-        case Map.get(positions, leaf.system.id) do
-          %{x: x, y: y} -> %{leaf.system | x: x, y: y}
-          _ -> leaf.system
-        end
-
-      %{leaf | system: system, parent: Map.get(by_id, leaf.parent.id, leaf.parent)}
+      %{
+        leaf
+        | system: place(leaf.system, positions),
+          parent: Map.get(by_id, leaf.parent.id, leaf.parent)
+      }
     end)
   end
 
-  defp favorite_anchor(%{assigns: %{show_favorites: true}} = socket, systems, connections) do
-    case favorite_root_solar(systems, connections, socket.assigns[:map]) do
-      nil -> nil
-      solar_system_id -> Enum.find(systems, &(&1.solar_system_id == solar_system_id))
+  defp place(system, positions) do
+    case Map.get(positions, system.id) do
+      %{x: x, y: y} -> %{system | x: x, y: y}
+      _ -> system
     end
   end
 
-  defp favorite_anchor(_socket, _systems, _connections), do: nil
-
-  defp favorite_leaves(_socket, _systems, nil), do: []
-
-  defp favorite_leaves(socket, systems, %{solar_system_id: root_solar}) do
-    Ztripwire.Favorites.leaves(favorite_system_ids(socket), systems, root_solar: root_solar)
-  end
-
-  defp favorite_root_solar(systems, connections, map) do
-    case Enum.filter(systems, &kspace_chain_system?/1) do
-      [] ->
-        nil
-
-      [first | _] ->
-        home = map && map.home_solar_system_id
-        home_system = if is_integer(home), do: Enum.find(systems, &(&1.solar_system_id == home))
-
-        case home_system do
-          %{solar_system_id: solar_system_id} = system ->
-            if kspace_chain_system?(system) do
-              solar_system_id
-            else
-              nearest_kspace_solar(systems, connections, system.id) || first.solar_system_id
-            end
-
-          _ ->
-            first.solar_system_id
-        end
+  defp favorite_leaves(%{assigns: %{show_favorites: true}} = socket, systems) do
+    case Ztripwire.Favorites.plan(favorite_system_ids(socket), systems) do
+      {:ok, leaves} -> {leaves, nil}
+      {:error, reason} -> {[], reason}
     end
   end
 
-  defp nearest_kspace_solar(systems, connections, root_id) do
-    by_id = Map.new(systems, &{&1.id, &1})
-
-    adjacency =
-      connections
-      |> Enum.reduce(%{}, fn {_conn, from, to}, acc ->
-        acc
-        |> Map.update(from.id, [to.id], &[to.id | &1])
-        |> Map.update(to.id, [from.id], &[from.id | &1])
-      end)
-      |> Map.new(fn {id, ids} -> {id, ids |> Enum.uniq() |> Enum.sort()} end)
-
-    nearest_kspace(:queue.from_list([root_id]), MapSet.new([root_id]), by_id, adjacency)
-  end
-
-  defp nearest_kspace(queue, seen, by_id, adjacency) do
-    case :queue.out(queue) do
-      {:empty, _queue} ->
-        nil
-
-      {{:value, id}, rest} ->
-        system = Map.get(by_id, id)
-
-        if system && kspace_chain_system?(system) do
-          system.solar_system_id
-        else
-          {rest, seen} =
-            adjacency
-            |> Map.get(id, [])
-            |> Enum.reject(&MapSet.member?(seen, &1))
-            |> Enum.reduce({rest, seen}, fn neighbor, {queue, seen} ->
-              {:queue.in(neighbor, queue), MapSet.put(seen, neighbor)}
-            end)
-
-          nearest_kspace(rest, seen, by_id, adjacency)
-        end
-    end
-  end
-
-  defp kspace_chain_system?(system) do
-    is_integer(system.solar_system_id) and system.solar_system_id < 31_000_000 and
-      not Map.get(system, :unknown, false)
-  end
+  defp favorite_leaves(_socket, _systems), do: {[], nil}
 
   defp refresh_map_favorites(%{assigns: %{map: nil}} = socket) do
     socket
     |> assign(:favorite_leaves, [])
-    |> assign(:row_base_solar, nil)
+    |> assign(:favorite_reason, nil)
   end
 
   defp refresh_map_favorites(%{assigns: %{show_favorites: true}} = socket),
@@ -2533,7 +2463,7 @@ defmodule ZtripwireWeb.DashboardLive do
   defp refresh_map_favorites(socket) do
     socket
     |> assign(:favorite_leaves, [])
-    |> assign(:row_base_solar, nil)
+    |> assign(:favorite_reason, nil)
   end
 
   defp layout_connections(systems, connections) do
@@ -2684,8 +2614,13 @@ defmodule ZtripwireWeb.DashboardLive do
 
     socket =
       case socket.assigns[:map] do
-        nil -> assign(socket, :favorite_leaves, [])
-        _map -> apply_tree_layout(socket, socket.assigns[:map_layout] || "top")
+        nil ->
+          socket
+          |> assign(:favorite_leaves, [])
+          |> assign(:favorite_reason, nil)
+
+        _map ->
+          apply_tree_layout(socket, socket.assigns[:map_layout] || "top")
       end
 
     zoom = map_zoom(socket)
@@ -2695,10 +2630,15 @@ defmodule ZtripwireWeb.DashboardLive do
     cond do
       not show? -> socket
       socket.assigns[:favorite_leaves] != [] -> socket
-      Enum.empty?(favorite_system_ids(socket)) -> put_flash(socket, :info, "No favorites to show")
-      true -> put_flash(socket, :info, "No gate route from this chain to your favorites")
+      true -> put_flash(socket, :info, favorite_message(socket.assigns[:favorite_reason]))
     end
   end
+
+  defp favorite_message(:no_favorites), do: "No favorites to show"
+  defp favorite_message(:no_gates), do: "Gate routes need the SDE gate data"
+  defp favorite_message(:no_anchor), do: "No known-space system on this chain for favorite routes"
+  defp favorite_message(:on_chain), do: "Favorites are already on this chain"
+  defp favorite_message(_reason), do: "No gate route from this chain to your favorites"
 
   defp pan_systems(socket) do
     (socket.assigns[:systems] || []) ++
@@ -4328,7 +4268,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:show_node_badges, true)
     |> assign(:show_favorites, false)
     |> assign(:favorite_leaves, [])
-    |> assign(:row_base_solar, nil)
+    |> assign(:favorite_reason, nil)
     |> assign(:widget_system, true)
     |> assign(:widget_notes, true)
     |> assign(:widget_signatures, true)

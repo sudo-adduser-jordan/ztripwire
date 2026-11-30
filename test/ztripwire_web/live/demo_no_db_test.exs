@@ -45,6 +45,8 @@ defmodule ZtripwireWeb.DemoNoDbTest do
     |> render_submit(%{"comment" => "demo note"})
 
     render_click(view, "toggle-favorite", %{})
+    view |> element("#show-favorite") |> render_click()
+    view |> element("#show-favorite") |> render_click()
 
     view
     |> element("#chain-map text[phx-click='open-node-signature']", "ABC-123")

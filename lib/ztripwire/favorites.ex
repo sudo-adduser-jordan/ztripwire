@@ -7,8 +7,14 @@ defmodule Ztripwire.Favorites do
   @security_classes ~w(HS LS NS)
 
   def leaves(favorite_ids, systems, opts \\ []) do
-    parents = chain_targets(systems)
-    anchor = Enum.find(parents, &(&1.solar_system_id == Keyword.get(opts, :root_solar)))
+    case plan(favorite_ids, systems, opts) do
+      {:ok, leaves} -> leaves
+      {:error, _reason} -> []
+    end
+  end
+
+  def plan(favorite_ids, systems, opts \\ []) do
+    roots = roots(chain_targets(systems), Keyword.get(opts, :root_solar))
 
     on_chain =
       systems
@@ -20,35 +26,56 @@ defmodule Ztripwire.Favorites do
       |> Enum.map(&normalize_id/1)
       |> Enum.reject(&is_nil/1)
       |> Enum.uniq()
-      |> Enum.reject(&(MapSet.member?(on_chain, &1) or not kspace?(&1)))
       |> Enum.sort()
 
-    if is_nil(anchor) or favorites == [] do
-      []
-    else
-      found = route(anchor.solar_system_id, favorites)
+    candidates = Enum.reject(favorites, &(MapSet.member?(on_chain, &1) or not kspace?(&1)))
 
-      favorites
-      |> Enum.flat_map(fn solar ->
-        case Map.get(found, solar) do
-          nil ->
-            []
+    cond do
+      favorites == [] -> {:error, :no_favorites}
+      not Gates.loaded?() -> {:error, :no_gates}
+      roots == [] -> {:error, :no_anchor}
+      candidates == [] -> {:error, :on_chain}
+      true -> route_leaves(roots, candidates)
+    end
+  end
 
-          %{jumps: jumps, path: path} ->
-            [
-              %{
-                system: leaf_system(solar),
-                parent: anchor,
-                jumps: jumps,
-                route_class: route_class(path)
-              }
-            ]
-        end
+  defp roots(targets, root_solar) when is_integer(root_solar) do
+    Enum.filter(targets, &(&1.solar_system_id == root_solar))
+  end
+
+  defp roots(targets, _root_solar), do: targets
+
+  defp route_leaves(roots, candidates) do
+    leaves =
+      roots
+      |> Enum.flat_map(fn root ->
+        found = route(root.solar_system_id, candidates)
+
+        Enum.flat_map(candidates, fn solar ->
+          case Map.get(found, solar) do
+            nil ->
+              []
+
+            %{jumps: jumps, path: path} ->
+              [
+                %{
+                  system: leaf_system(solar),
+                  parent: root,
+                  jumps: jumps,
+                  route_class: route_class(path)
+                }
+              ]
+          end
+        end)
       end)
       |> Enum.with_index(1)
       |> Enum.map(fn {leaf, index} ->
         %{leaf | system: %{leaf.system | id: -index}}
       end)
+
+    case leaves do
+      [] -> {:error, :no_route}
+      leaves -> {:ok, leaves}
     end
   end
 

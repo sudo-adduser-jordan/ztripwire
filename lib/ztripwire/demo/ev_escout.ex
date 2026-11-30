@@ -13,8 +13,8 @@ defmodule Ztripwire.Demo.EVEScout do
     [
       entry("Jita", 30_000_142, "R943", 18.0, "JIT-901", "THR-901", now, 2),
       entry("Amarr", 30_002_187, "U210", 3.5, "AMA-901", "THR-902", now, 5),
-      entry("Tama", 30_000_201, "N770", 0.5, "TAM-901", "THR-903", now, 1),
-      entry("Dodixie", 30_000_216, "Y790", 40.0, "DOD-901", "THR-904", now, 8)
+      entry("Tama", 30_002_813, "N770", 0.5, "TAM-901", "THR-903", now, 1),
+      entry("Dodixie", 30_002_659, "Y790", 40.0, "DOD-901", "THR-904", now, 8)
     ]
   end
 
