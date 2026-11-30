@@ -64,11 +64,16 @@ RUN rm -rf priv/static/assets priv/static/cache_manifest.json
 
 RUN mix compile
 
+ARG SDE_BUILD=3754864
+ARG SDE_SHA256=8f0a1e2f486aa064718bc3a912af91dbd0f4734c322f3c246a8193dd2fd2d7ef
+
 RUN mkdir -p priv/sde \
     && curl --fail --location --silent --show-error \
        --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 900 \
-       --output priv/sde/eve-online-static-data-latest-jsonl.zip \
-       https://developers.eveonline.com/static-data/eve-online-static-data-latest-jsonl.zip
+       --output /tmp/sde.zip \
+       "https://developers.eveonline.com/static-data/tranquility/eve-online-static-data-${SDE_BUILD}-jsonl.zip" \
+    && echo "${SDE_SHA256}  /tmp/sde.zip" | sha256sum --check --strict - \
+    && mv /tmp/sde.zip priv/sde/eve-online-static-data-latest-jsonl.zip
 
 RUN mix tailwind ztripwire --minify \
     && mix esbuild ztripwire --minify \
@@ -90,7 +95,7 @@ EXPOSE 4000
 USER 10001:10001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=3 \
-  CMD curl -fsS -o /dev/null "http://127.0.0.1:${PORT:-4000}/" || exit 1
+  CMD curl -fsS -o /dev/null "http://127.0.0.1:${PORT:-4000}/health" || exit 1
 
 ENTRYPOINT ["task"]
 CMD ["docker:serve"]

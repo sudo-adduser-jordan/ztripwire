@@ -80,6 +80,12 @@ defmodule ZtripwireWeb.Router do
     plug ZtripwireWeb.Plugs.RateLimit, bucket: :auth, limit: 30, mode: :browser
   end
 
+  scope "/", ZtripwireWeb do
+    pipe_through []
+
+    get "/health", HealthController, :index
+  end
+
   scope "/api", ZtripwireWeb do
     pipe_through :api
     get "/signatures", ApiController, :signatures

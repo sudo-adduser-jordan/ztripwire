@@ -98,7 +98,7 @@ tasks:
         sh -c 'setsid nohup mix phx.server > logs/prod.log 2>&1 &
         pid=$!
         for _ in $(seq 1 1800); do
-          if curl -fsS -o /dev/null "http://localhost:{{.PORT}}/" 2>/dev/null; then
+          if curl -fsS -o /dev/null "http://localhost:{{.PORT}}/health" 2>/dev/null; then
             exit 0
           fi
           if ! kill -0 "$pid" 2>/dev/null; then
@@ -329,6 +329,11 @@ tasks:
           --env ZTRIPWIRE_ADMIN_CORPORATION_IDS \
           --env ZTRIPWIRE_USER_AGENT \
           --env ZTRIPWIRE_ESI_COMPATIBILITY_DATE \
+          --env TRIPWIRE_API \
+          --env ZTRIPWIRE_API_MASKS \
+          --env ZTRIPWIRE_CSP_CONNECT_SRC \
+          --env ZTRIPWIRE_TRUST_PROXY \
+          --env POOL_SIZE \
           {{.DOCKER_IMAGE}}
       - echo -e "{{.GREEN}}[docker:start]{{.RESET}} http://localhost:{{.PORT}}"
 
