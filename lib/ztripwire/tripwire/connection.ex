@@ -76,6 +76,7 @@ defmodule Ztripwire.Tripwire.Connection do
       system_id: Keyword.get(opts, :system_id, 30_000_142),
       system_name: Keyword.get(opts, :system_name),
       read_only: Keyword.get(opts, :read_only, Config.read_only?()),
+      session: Keyword.get(opts, :session),
       version: nil,
       cookies: %{},
       mask: nil,
@@ -112,23 +113,39 @@ defmodule Ztripwire.Tripwire.Connection do
 
   defp connect(state) do
     started = System.monotonic_time(:millisecond)
+
+    case state.session do
+      nil -> login(state, started)
+      session -> adopt(state, session, started)
+    end
+  end
+
+  defp adopt(state, session, started) do
+    state = %{
+      state
+      | session: nil,
+        cookies: session.cookies,
+        mask: session.mask
+    }
+
+    state
+    |> store_session(session)
+    |> load_masks()
+    |> poll(:init)
+    |> schedule()
+    |> log_connect(started, :ok)
+  end
+
+  defp login(state, started) do
     version = probe(state.target)
 
     case Client.login(state.target, state.username, state.password) do
       {:ok, session} ->
-        state = %{
-          state
-          | cookies: session.cookies,
-            mask: session.mask,
-            version: version
-        }
-
-        Store.put(state.id, :character, session.character)
-        Store.put(state.id, :mask, session.mask)
+        state = %{state | cookies: session.cookies, mask: session.mask, version: version}
         Store.put(state.id, :version, version)
-        Store.put(state.id, :status, :connected)
 
         state
+        |> store_session(session)
         |> load_masks()
         |> poll(:init)
         |> schedule()
@@ -140,6 +157,13 @@ defmodule Ztripwire.Tripwire.Connection do
         log_connect(state, started, reason)
         state
     end
+  end
+
+  defp store_session(state, session) do
+    Store.put(state.id, :character, session.character)
+    Store.put(state.id, :mask, session.mask)
+    Store.put(state.id, :status, :connected)
+    state
   end
 
   defp probe(target) do
