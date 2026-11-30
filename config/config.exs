@@ -18,7 +18,7 @@ config :ueberauth, Ueberauth.Strategy.EVESSO.OAuth,
 
 config :ztripwire, Ztripwire.ESI,
   base_url: "https://esi.evetech.net/latest",
-  user_agent: "Ztripwire/0.1.0 (+https://bitbucket.org/daimian/tripwire)",
+  user_agent: "Ztripwire/0.0.1 (+https://github.com/sudo-adduser-jordan/ztripwire)",
   compatibility_date: "2026-05-18",
   cache: true,
   interactive_quota: 120,

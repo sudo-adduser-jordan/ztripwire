@@ -105,9 +105,6 @@ defmodule ZtripwireWeb.DemoNoDbTest do
     view |> element("#system-set-destination") |> render_click()
     assert render(view) =~ "Autopilot destination set (demo)"
 
-    render_click(view, "add-viewing", %{})
-    assert render(view) =~ "Added viewing system"
-
     render_click(view, "add-character", %{})
     assert render(view) =~ "Rook Mercer"
 

@@ -4,7 +4,7 @@ defmodule ZtripwireWeb.SystemComponent do
   alias Ztripwire.EveImages
   alias Ztripwire.Mapping
   alias Ztripwire.Systems
-  alias Ztripwire.Systems.BlueLoot
+  alias Ztripwire.Systems.{BlueLoot, Catalog}
 
   def update(assigns, socket) do
     systems =
@@ -22,6 +22,19 @@ defmodule ZtripwireWeb.SystemComponent do
     connected_systems = connected_systems(systems, connections, chart_system)
     chart_solar = solar_system_id(chart_system)
 
+    favorite_system_ids =
+      assigns
+      |> Map.get(:favorite_system_ids)
+      |> case do
+        %MapSet{} = ids -> ids
+        list when is_list(list) -> MapSet.new(list)
+        _ -> MapSet.new(Enum.map(Enum.filter(systems, & &1.favorite), & &1.solar_system_id))
+      end
+
+    favorite_solar = favorite_solar(chart_system)
+    favorite? = not is_nil(favorite_solar) and MapSet.member?(favorite_system_ids, favorite_solar)
+    favorites = favorites(systems, favorite_system_ids)
+
     {blue_loot, blue_loot_solar} =
       if socket.assigns[:blue_loot_solar] == chart_solar do
         {socket.assigns[:blue_loot], chart_solar}
@@ -35,6 +48,10 @@ defmodule ZtripwireWeb.SystemComponent do
      |> assign(:systems, systems)
      |> assign(:connections, connections)
      |> assign(:chart_system, chart_system)
+     |> assign(:favorite_system_ids, favorite_system_ids)
+     |> assign(:favorite_solar, favorite_solar)
+     |> assign(:favorite?, favorite?)
+     |> assign(:favorites, favorites)
      |> assign(:connected_systems, connected_systems)
      |> assign(:gate_systems, gate_systems(chart_system, connected_systems))
      |> assign(:blue_loot, blue_loot)
@@ -141,11 +158,14 @@ defmodule ZtripwireWeb.SystemComponent do
                   ...
                 </summary>
                 <div class="dropdown-content z-10 max-h-64 w-48 overflow-y-auto rounded bg-base-200 p-1 text-xs shadow">
-                  <p :if={favorites(@systems) == []} class="px-2 py-1 opacity-60">
+                  <p
+                    :if={@favorites == []}
+                    class="px-2 py-1 opacity-60"
+                  >
                     No favorites yet
                   </p>
                   <a
-                    :for={fav <- favorites(@systems)}
+                    :for={fav <- @favorites}
                     href={"/" <> fav.name}
                     title={"Select #{fav.name}"}
                     class="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-base-300"
@@ -160,7 +180,7 @@ defmodule ZtripwireWeb.SystemComponent do
                 </div>
               </details>
               <button
-                :if={not is_nil(@selected_system_id)}
+                :if={not is_nil(@favorite_solar)}
                 id="system-favorite"
                 class="btn btn-ghost btn-xs p-1"
                 title="Add/remove selected system from favorites"
@@ -168,13 +188,9 @@ defmodule ZtripwireWeb.SystemComponent do
                 phx-target={@myself}
               >
                 <.icon
-                  name={
-                    if selected_favorite?(@systems, @selected_system_id),
-                      do: "hero-star-solid",
-                      else: "hero-star"
-                  }
+                  name={if @favorite?, do: "hero-star-solid", else: "hero-star"}
                   class={
-                    if selected_favorite?(@systems, @selected_system_id),
+                    if @favorite?,
                       do: "size-5 text-active-accent",
                       else: "size-5 opacity-60"
                   }
@@ -618,18 +634,40 @@ defmodule ZtripwireWeb.SystemComponent do
   defp sov_logo(%{kind: :faction, id: id}), do: EveImages.faction_logo(id, 32)
   defp sov_logo(_), do: "/images/alliance-default.png"
 
-  defp selected_favorite?(systems, id) do
-    case Enum.find(systems, &(&1.id == id)) do
-      %{favorite: true} -> true
-      _ -> false
-    end
+  defp favorite_solar(%{solar_system_id: solar_system_id})
+       when is_integer(solar_system_id) and solar_system_id > 0,
+       do: solar_system_id
+
+  defp favorite_solar(_), do: nil
+
+  defp favorites(systems, ids) do
+    ids
+    |> Enum.map(&favorite_entry(systems, &1))
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq_by(& &1.solar_system_id)
+    |> Enum.sort_by(&String.downcase(&1.name || ""))
   end
 
-  defp favorites(systems) when is_list(systems) do
-    Enum.filter(systems, & &1.favorite)
-  end
+  defp favorite_entry(systems, solar_system_id) do
+    Enum.find(systems, &(&1.solar_system_id == solar_system_id and not &1.unknown)) ||
+      case Catalog.get(solar_system_id) do
+        %{name: name, security: security} ->
+          %{
+            solar_system_id: solar_system_id,
+            name: name,
+            alias: nil,
+            security: security
+          }
 
-  defp favorites(_), do: []
+        _ ->
+          %{
+            solar_system_id: solar_system_id,
+            name: Systems.name_for(solar_system_id),
+            alias: nil,
+            security: nil
+          }
+      end
+  end
 
   defp connected_systems(systems, connections, chart_system) do
     known = Enum.reject(systems, & &1.unknown)

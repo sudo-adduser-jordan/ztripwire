@@ -3,7 +3,7 @@ defmodule Ztripwire.EVEScout do
   alias Ztripwire.Mapping.Map
 
   @url "https://api.eve-scout.com/v2/public/signatures"
-  @user_agent "Ztripwire/0.1.0 (+https://bitbucket.org/daimian/tripwire)"
+  @user_agent "Ztripwire/0.0.1 (+https://github.com/sudo-adduser-jordan/ztripwire)"
 
   def signatures(opts \\ []) do
     config = Application.get_env(:ztripwire, __MODULE__, [])

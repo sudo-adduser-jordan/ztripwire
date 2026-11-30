@@ -2,10 +2,11 @@
 
 ![Elixir](https://img.shields.io/badge/Elixir-1.19-4B275F?logo=elixir&logoColor=white)
 ![Phoenix](https://img.shields.io/badge/Phoenix-1.8-FD4F00?logo=phoenixframework&logoColor=white)
-![LiveView](https://img.shields.io/badge/LiveView-1.1-FD4F00?logo=phoenixframework&logoColor=white)
+![LiveView](https://img.shields.io/badge/LiveView-1.2-FD4F00?logo=phoenixframework&logoColor=white)
 ![Ecto SQLite](https://img.shields.io/badge/Ecto-SQLite-003B57?logo=sqlite&logoColor=white)
 ![Bandit](https://img.shields.io/badge/Bandit-1.15-1F2D3D)
 ![EVE SSO](https://img.shields.io/badge/EVE%20Online-SSO-2E5C8A)
+[![CI](https://github.com/sudo-adduser-jordan/ztripwire/actions/workflows/ci.yml/badge.svg)](https://github.com/sudo-adduser-jordan/ztripwire/actions/workflows/ci.yml)
 
 Wormhole chain mapping for EVE Online: maps, signatures, notes and live character tracking over ESI.
 
@@ -27,6 +28,16 @@ task dev
 ```sh
 mix test
 ```
+
+## Demo mode
+
+The landing page links to `/Jita`, which opens the dashboard against an in-memory
+fixture instead of the database: a demo account with two alts and personal, public and
+corporation masks, each with its own chain, signatures and notes. Nothing is persisted
+and no ESI, EVE-Scout or session endpoint is called, so every edit resets on reload.
+Branding, **Include Thera chain / Refresh EVE-Scout**, **Set destination** and
+**Open in game** are simulated. Without SSO credentials the demo button takes focus and
+the SSO link is disabled.
 
 ## Variables
 
@@ -82,6 +93,27 @@ task docker:remove
 
 Options: `PORT=4000`, `DOCKER_IMAGE=ztripwire:local`, `DOCKER_DATA=ztripwire-data`, `NO_COLOR=1`.
 
+## API
+
+Four read-only endpoints share one token, sent as the `x-api-token` header and compared
+against `TRIPWIRE_API`. With the variable unset every call answers `403`.
+
+```
+GET /api/signatures?mask_id=1
+GET /api/wormholes?mask_id=1
+GET /api/comments?mask_id=1
+GET /api/statistics?mask_id=1
+```
+
+`mask_id` is required: a missing or non-integer id answers `400`, an unknown mask or one
+not listed in `ZTRIPWIRE_API_MASKS` answers `404`, and an unset allowlist serves every
+mask. The endpoints are limited to 60 requests per minute per client IP and answer `429`
+with a `retry-after` header. Responses are JSON and never include encrypted tokens.
+
+```sh
+curl -s -H "x-api-token: $TRIPWIRE_API" "http://localhost:4000/api/signatures?mask_id=1"
+```
+
 ## Deploy
 
 ```sh
@@ -108,7 +140,60 @@ task migrate:prod
 
 ```sh
 tail -f logs/prod.log
-curl -s localhost:4000/ | head -1
+curl -s localhost:4000/health
 ```
 
 The detached server logs to `logs/prod.log`; `.env`, `logs/` and the database stay out of git.
+
+Production terminates TLS at a proxy: `force_ssl` rewrites on `x-forwarded-proto` and emits
+`Strict-Transport-Security`, so the proxy must set that header. Probes use `/health`, which
+answers `200` without a session, a database read or an ESI call.
+
+Assets are served from digested names. Both deploy paths (`task start` and the Docker build)
+run `mix phx.digest`, and the generated `-<hash>` copies and `.gz` variants are gitignored.
+A production server started by hand with `mix phx.server` must run `mix assets.deploy`
+first or the stylesheets and scripts will 404.
+
+The Docker build pins the EVE static data export by build number and sha256
+(`SDE_BUILD`/`SDE_SHA256` in `Dockerfile`). After an SDE refresh, read `buildNumber` from
+`_sde.jsonl` inside the new archive and update both values before rebuilding. `task sde`
+in development still follows the `latest` archive.
+
+The cookie signing and encryption salts are compiled into `lib/ztripwire_web/endpoint.ex`,
+and `config/dev.exs` ships a fixed development `secret_key_base`, so a development cookie
+is never valid against production.
+
+## Development
+
+```sh
+mix test                 # SQLite sandbox against priv/db/ztripwire-test.db
+mix precommit            # compile --warnings-as-errors, deps.unlock --unused, format, test
+mix test --cover
+task audit               # mix hex.audit + mix sobelow --skip, review the findings
+task diagram             # docs/db-schema.md, docs/architecture.md
+```
+
+CI runs format, unused-dependency, warnings-as-errors, test, audit and asset-build steps on
+every push and pull request to `main`.
+
+## Scaling and limits
+
+The app is designed for a single instance. Rate-limit counters, the ESI response and token
+caches, and the per-character refresh serialization are node-local even with `dns_cluster`
+configured. Run one instance, or add external rate limiting and sticky LiveView routing
+before scaling out.
+
+## Data and attribution
+
+`priv/data/wormhole_statics.json` is the player-collected statics dataset from
+[astriania/ztripwire](https://github.com/astriania/ztripwire) (MIT), earlier hosted at
+[bitbucket.org/daimian/tripwire](https://bitbucket.org/daimian/tripwire); see
+`priv/data/README.md`. System, region and type data come from CCP's EVE Online static data
+export, and the EVE fonts, logos, images and effect glyphs are CCP hf. assets used under
+EVE Online's third-party policy. This repository does not currently include a license file.
+
+## Documentation
+
+- `docs/db-schema.md` — Mermaid `erDiagram` of every table.
+- `docs/architecture.md` — supervision tree and module layers.
+- `priv/data/README.md` — static data sources and regeneration.

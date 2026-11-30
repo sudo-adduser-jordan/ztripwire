@@ -592,7 +592,10 @@ defmodule Ztripwire.ESI.Client do
   def user_agent do
     :ztripwire
     |> Application.get_env(Ztripwire.ESI, [])
-    |> Keyword.get(:user_agent, "Ztripwire/0.1.0 (+https://bitbucket.org/daimian/tripwire)")
+    |> Keyword.get(
+      :user_agent,
+      "Ztripwire/0.0.1 (+https://github.com/sudo-adduser-jordan/ztripwire)"
+    )
   end
 
   defp compatibility_date do

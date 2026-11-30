@@ -36,7 +36,7 @@ config :ztripwire, Ztripwire.ESI,
   req_options: [plug: Ztripwire.ESIStub],
   cache: false,
   compatibility_date: "2026-05-18",
-  user_agent: "Ztripwire/0.1.0 (test)"
+  user_agent: "Ztripwire/0.0.1 (test)"
 
 config :ztripwire, Ztripwire.ZKill, enabled: false
 config :ztripwire, Ztripwire.EVEScout, enabled: false

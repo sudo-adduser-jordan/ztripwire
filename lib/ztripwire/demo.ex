@@ -522,35 +522,6 @@ defmodule Ztripwire.Demo do
     })
   end
 
-  def list_favorite_candidates(%State{} = state, mask_id) do
-    state.systems
-    |> Enum.filter(&(&1.mask_id == mask_id and &1.favorite))
-    |> Enum.sort_by(& &1.id)
-  end
-
-  def wormhole_link_target(%State{} = state, mask_id, candidate_solar_id, chain_systems) do
-    by_solar = Map.new(chain_systems, &{&1.solar_system_id, &1})
-    chain_set = MapSet.new(Map.keys(by_solar))
-
-    state.connections
-    |> Enum.filter(&(&1.mask_id == mask_id))
-    |> Enum.find_value(fn conn ->
-      from_solar = system_solar(state, conn.from_system_id)
-      to_solar = system_solar(state, conn.to_system_id)
-
-      cond do
-        from_solar == candidate_solar_id and MapSet.member?(chain_set, to_solar) ->
-          {by_solar[to_solar], conn.hole_type}
-
-        to_solar == candidate_solar_id and MapSet.member?(chain_set, from_solar) ->
-          {by_solar[from_solar], conn.hole_type}
-
-        true ->
-          nil
-      end
-    end)
-  end
-
   def occupants(%State{} = state, mask_id) do
     if state.tracking? do
       character_occupants(state, mask_id) ++
@@ -649,14 +620,6 @@ defmodule Ztripwire.Demo do
     Enum.find(state.systems, &(&1.mask_id == mask_id and &1.name == name))
   end
 
-  @viewing_targets [
-    %{solar_system_id: 34_900_001, name: "J150339", sys_class: "C3"},
-    %{solar_system_id: 34_900_002, name: "J150340", sys_class: "C5"},
-    %{solar_system_id: 34_900_003, name: "J150341", sys_class: "C2"},
-    %{solar_system_id: 34_900_004, name: "J150342", sys_class: "C4", effect: "Pulsar"},
-    %{solar_system_id: 34_900_005, name: "J150343", sys_class: "C1"}
-  ]
-
   def set_tracking(%State{} = state, tracking?),
     do: {{:ok, state}, %{state | tracking?: tracking?}}
 
@@ -677,38 +640,6 @@ defmodule Ztripwire.Demo do
     do: Ztripwire.Demo.Chart.data(state, system, range)
 
   def kill_stream(system), do: Ztripwire.Demo.Chart.kills(system)
-
-  def add_viewing(%State{} = state, %ChainMap{} = map, %Character{} = character) do
-    current = current_map_system(state, map, character)
-
-    target =
-      Enum.find(@viewing_targets, fn target ->
-        is_nil(get_system_by_solar(state, map.mask_id, target.solar_system_id))
-      end)
-
-    case {current, target} do
-      {nil, _target} ->
-        {{:error, :no_system}, state}
-
-      {current, nil} ->
-        {{:ok, current}, state}
-
-      {current, target} ->
-        {{:ok, system}, state} = add_system_to_map(state, map, target)
-
-        {{:ok, _connection, _created?}, state} =
-          upsert_connection(state, map.mask_id, current.id, system.id, %{jumps: 1})
-
-        move_character(state, character, system)
-    end
-  end
-
-  defp current_map_system(%State{} = state, %ChainMap{} = map, %Character{} = character) do
-    location = Map.get(state.locations, character.eve_id, %{})
-
-    get_system_by_solar(state, map.mask_id, location[:solar_system_id]) ||
-      get_system_by_solar(state, map.mask_id, map.home_solar_system_id)
-  end
 
   def settings_assigns(%State{settings: settings}), do: Settings.assigns(settings)
 
@@ -876,26 +807,6 @@ defmodule Ztripwire.Demo do
         state = ensure_single_tracked(state)
         {{:ok, character}, state}
     end
-  end
-
-  def move_character(%State{} = state, character, system) do
-    location =
-      state.locations
-      |> Map.get(character.eve_id, %{})
-      |> Map.merge(%{
-        solar_system_id: system.solar_system_id,
-        system_name: system.name,
-        online: true
-      })
-
-    state = %{state | locations: Map.put(state.locations, character.eve_id, location)}
-
-    {_result, state} =
-      update_character(state, character.id, fn current ->
-        %{systems_visited: (current.systems_visited || 0) + 1}
-      end)
-
-    {{:ok, system}, state}
   end
 
   def add_member(%State{} = state, mask_id, eve_id, name)
@@ -1961,11 +1872,6 @@ defmodule Ztripwire.Demo do
       nil -> nil
     end
   end
-
-  defp system_solar(_state, nil), do: nil
-
-  defp system_solar(state, id),
-    do: (get_system(state, id) || %{solar_system_id: nil}).solar_system_id
 
   defp put_system_data(attrs) do
     name = attrs[:name] || attrs["name"]

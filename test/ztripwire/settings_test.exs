@@ -32,6 +32,7 @@ defmodule Ztripwire.SettingsTest do
     assert settings.show_row_counts
     refute settings.include_thera
     refute settings.show_all
+    refute settings.show_favorites
     assert settings.chart_range == "24h"
     assert settings.chart_view == "graph"
     assert settings.chart_hidden == []
@@ -103,6 +104,11 @@ defmodule Ztripwire.SettingsTest do
   test "update/2 accepts the feed chart view", %{character: character} do
     assert {:ok, _} = Settings.update(character, %{chart_view: "feed"})
     assert Settings.get(character).chart_view == "feed"
+  end
+
+  test "update/2 persists the favorite display flag", %{character: character} do
+    assert {:ok, _} = Settings.update(character, %{show_favorites: true})
+    assert Settings.get(character).show_favorites
   end
 
   test "update/2 stores favorite_systems MapSets as lists", %{character: character} do

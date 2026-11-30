@@ -152,6 +152,7 @@ const MapDrag = {
       if (node) {
         ev.preventDefault()
         ev.stopPropagation()
+        if (node.dataset.favorite === "true") return
         if (!ev.target.closest("text[phx-click]")) {
           this.pushEvent("toggle-collapse", { id: node.dataset.systemId })
         }

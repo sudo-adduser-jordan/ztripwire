@@ -138,6 +138,7 @@
         connections={@connections}
         selected_system_id={@selected_system_id}
         chart_system={@chart_system}
+        favorite_system_ids={@favorite_systems}
         system_info={@system_info}
         chart_range={@chart_range}
         chart_view={@chart_view}
@@ -194,6 +195,9 @@
         show_jump_lines={@show_jump_lines}
         show_line_glow={@show_line_glow}
         show_node_badges={@show_node_badges}
+        show_favorites={@show_favorites}
+        favorite_leaves={Map.get(assigns, :favorite_leaves, [])}
+        row_base_solar={Map.get(assigns, :row_base_solar)}
         line_weight={@line_weight}
         node_roundness={@node_roundness}
         map_background={@map_background}

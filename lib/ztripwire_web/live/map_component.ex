@@ -41,10 +41,18 @@ defmodule ZtripwireWeb.MapComponent do
 
     visible = Enum.reject(systems, &Elixir.MapSet.member?(hidden, &1.id))
 
+    leaves =
+      assigns
+      |> Map.get(:favorite_leaves, [])
+      |> Enum.reject(fn leaf ->
+        Elixir.MapSet.member?(hidden, leaf.parent.id) or
+          Elixir.MapSet.member?(collapsed, leaf.parent.id)
+      end)
+
     stats = Map.get_lazy(assigns, :stats, fn -> Data.list_system_stats(data, mask_id) end)
     occupants = Map.get(assigns, :occupants, [])
     zoom = map_zoom(Map.get(assigns, :map_scale))
-    {pan_x, pan_y} = Mapping.home_center(visible, map, zoom)
+    {pan_x, pan_y} = Mapping.home_center(visible ++ Enum.map(leaves, & &1.system), map, zoom)
     {view_w, view_h} = Mapping.view_size(zoom)
     {node_w, node_h} = Mapping.node_size()
 
@@ -53,6 +61,8 @@ defmodule ZtripwireWeb.MapComponent do
      |> assign(assigns)
      |> assign(:chain_systems, systems)
      |> assign(:systems, visible)
+     |> assign(:favorite_leaves, leaves)
+     |> assign(:favorite_edges, favorite_edges(leaves))
      |> assign(:collapsed_ids, collapsed)
      |> assign(:hidden_counts, counts)
      |> assign(:hidden_count, Elixir.MapSet.size(hidden))
@@ -74,6 +84,8 @@ defmodule ZtripwireWeb.MapComponent do
      |> assign_new(:show_jump_lines, fn -> true end)
      |> assign_new(:show_line_glow, fn -> true end)
      |> assign_new(:show_node_badges, fn -> true end)
+     |> assign_new(:show_favorites, fn -> false end)
+     |> assign_new(:row_base_solar, fn -> nil end)
      |> assign_new(:line_weight, fn -> 2 end)
      |> assign_new(:node_roundness, fn -> "oval" end)
      |> assign_new(:map_background, fn -> nil end)}
@@ -157,6 +169,15 @@ defmodule ZtripwireWeb.MapComponent do
     {:noreply, socket}
   end
 
+  def handle_event("select-solar-system", %{"solar" => solar}, socket) do
+    case parse_id(solar) do
+      nil -> :ok
+      solar_system_id -> send(self(), {:select_solar_system, solar_system_id})
+    end
+
+    {:noreply, socket}
+  end
+
   def handle_event("open-node-signature", %{"id" => id}, socket) do
     case parse_id(id) do
       nil ->
@@ -195,11 +216,6 @@ defmodule ZtripwireWeb.MapComponent do
       map_id -> send(self(), {:switch_map, map_id})
     end
 
-    {:noreply, socket}
-  end
-
-  def handle_event("add-viewing", _params, socket) do
-    send(self(), {:add_viewing})
     {:noreply, socket}
   end
 
@@ -277,22 +293,20 @@ defmodule ZtripwireWeb.MapComponent do
             <button
               id="show-favorite"
               class="btn btn-ghost btn-xs"
-              title="Add connected favorites to chain"
+              title={
+                if @show_favorites,
+                  do: "Hide favorite system routes",
+                  else: "Show favorite system routes on the chain map"
+              }
               phx-click="show-favorites"
               phx-target={@myself}
+              aria-pressed={to_string(@show_favorites)}
               disabled={@map_locked}
             >
-              <.icon name="hero-star" class="size-4" />
-            </button>
-            <button
-              id="show-viewing"
-              class="btn btn-ghost btn-xs"
-              title="Add viewing system to chain"
-              phx-click="add-viewing"
-              phx-target={@myself}
-              disabled={@map_locked}
-            >
-              <.icon name="hero-eye" class="size-4" />
+              <.icon
+                name={if @show_favorites, do: "hero-star-solid", else: "hero-star"}
+                class={["size-4", if(@show_favorites, do: "text-yellow-400")]}
+              />
             </button>
             <button
               id="toggle-lock"
@@ -414,7 +428,7 @@ defmodule ZtripwireWeb.MapComponent do
           </svg>
           <div :if={@show_row_counts} class="pointer-events-none absolute inset-0 z-20">
             <span
-              :for={{cy, level} <- row_levels(@systems, @map)}
+              :for={{cy, level} <- row_levels(@systems, @map, @row_base_solar)}
               data-guide-y={cy}
               class="absolute left-[1%] ml-1.5 -translate-y-full pb-1 text-[10px] leading-none text-base-content/60 tabular-nums"
               style={"top: #{(cy - @pan_y) / @view_h * 100}%"}
@@ -447,6 +461,76 @@ defmodule ZtripwireWeb.MapComponent do
               >
                 <title>{edge_title(conn, from, to)}</title>
               </path>
+            </g>
+            <g :if={@favorite_edges != []} id="map-favorite-edges">
+              <path
+                :for={{leaf, parent, jumps} <- @favorite_edges}
+                id={"favorite-edge-#{leaf.id}"}
+                d={edge_path(parent, leaf, @map_layout)}
+                fill="none"
+                stroke-dasharray="2 4"
+                stroke-width="1"
+                style={"--class-ink: #{node_color(leaf)}"}
+                class="class-ink-stroke opacity-70"
+              >
+                <title>{favorite_edge_title(leaf, parent, jumps)}</title>
+              </path>
+            </g>
+            <g :if={@favorite_leaves != []} id="map-favorite-nodes">
+              <g
+                :for={leaf <- @favorite_leaves}
+                id={"favorite-node-#{leaf.system.id}"}
+                transform={"translate(#{leaf.system.x}, #{leaf.system.y})"}
+                class="cursor-pointer"
+                data-system-id={leaf.system.id}
+                data-favorite="true"
+                phx-click="select-solar-system"
+                phx-value-solar={leaf.system.solar_system_id}
+                phx-target={@myself}
+              >
+                <rect
+                  width={@node_w}
+                  height={@node_h}
+                  rx={@node_radius}
+                  stroke-dasharray="6 4"
+                  style={"--class-ink: #{node_color(leaf.system)}"}
+                  class="fill-base-200 class-ink-stroke"
+                  stroke-width="2"
+                >
+                  <title>{favorite_edge_title(leaf.system, leaf.parent, leaf.jumps)}</title>
+                </rect>
+                <text x="6" y="16" class="fill-base-content/70 text-[11px] font-semibold">
+                  ★
+                </text>
+                <g transform={"translate(0, #{node_text_offset("jumps", @node_h)})"}>
+                  <text
+                    x={@node_w / 2}
+                    y="18"
+                    text-anchor="middle"
+                    style={"--class-ink: #{node_color(leaf.system)}"}
+                    class="class-ink-fill text-base font-semibold tracking-wide"
+                  >
+                    {node_class(leaf.system)}
+                  </text>
+                  <text
+                    x={@node_w / 2}
+                    y="41"
+                    text-anchor="middle"
+                    class="fill-base-content text-lg font-bold cursor-pointer"
+                  >
+                    {node_label(leaf.system)}
+                  </text>
+                  <text
+                    x={@node_w / 2}
+                    y="61"
+                    text-anchor="middle"
+                    style={count_style(leaf.route_class)}
+                    class={["text-sm", count_class(leaf.route_class)]}
+                  >
+                    {leaf.jumps}
+                  </text>
+                </g>
+              </g>
             </g>
             <g id="map-nodes">
               <g
@@ -719,6 +803,23 @@ defmodule ZtripwireWeb.MapComponent do
     end
   end
 
+  defp favorite_edges(leaves) do
+    Enum.map(leaves, &{&1.system, &1.parent, &1.jumps})
+  end
+
+  defp favorite_edge_title(_leaf, parent, jumps) do
+    "#{jumps} from #{parent.name}"
+  end
+
+  defp count_class(nil), do: "fill-base-content"
+  defp count_class(_route_class), do: "class-ink-fill"
+
+  defp count_style(nil), do: nil
+
+  defp count_style(route_class) do
+    "--class-ink: #{Ztripwire.Systems.color(%{sys_class: route_class})}"
+  end
+
   defp background_style(nil), do: nil
 
   defp background_style(url) when is_binary(url) do
@@ -811,17 +912,18 @@ defmodule ZtripwireWeb.MapComponent do
     systems |> Enum.group_by(&(&1.y + node_h / 2)) |> Enum.sort_by(&elem(&1, 0))
   end
 
-  defp row_levels(systems, map) do
+  defp row_levels(systems, map, base_solar) do
     groups = row_groups(systems)
-    home_row = home_row_index(groups, systems, map)
+    base = if is_integer(base_solar), do: base_solar, else: map && map.home_solar_system_id
+    base_row = home_row_index(groups, systems, base)
 
     groups
     |> Enum.with_index(fn {cy, _members}, level ->
-      {cy, if(is_nil(home_row), do: level, else: abs(level - home_row))}
+      {cy, if(is_nil(base_row), do: level, else: abs(level - base_row))}
     end)
   end
 
-  defp home_row_index(groups, systems, %{home_solar_system_id: solar}) when is_integer(solar) do
+  defp home_row_index(groups, systems, solar) when is_integer(solar) do
     case Enum.find(systems, &(&1.solar_system_id == solar)) do
       %{y: y} ->
         {_node_w, node_h} = Mapping.node_size()
@@ -833,7 +935,7 @@ defmodule ZtripwireWeb.MapComponent do
     end
   end
 
-  defp home_row_index(_groups, _systems, _map), do: nil
+  defp home_row_index(_groups, _systems, _solar), do: nil
 
   defp node_class(system), do: Ztripwire.Systems.display_class(system)
 

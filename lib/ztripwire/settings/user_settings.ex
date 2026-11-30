@@ -27,6 +27,7 @@ defmodule Ztripwire.Settings.UserSettings do
     field :widget_map, :boolean, default: true
     field :include_thera, :boolean, default: false
     field :show_all, :boolean, default: false
+    field :show_favorites, :boolean, default: false
     field :chart_range, :string, default: "24h"
     field :chart_view, :string, default: "graph"
     field :chart_hidden, {:array, :string}, default: []
@@ -59,6 +60,7 @@ defmodule Ztripwire.Settings.UserSettings do
       :widget_map,
       :include_thera,
       :show_all,
+      :show_favorites,
       :chart_range,
       :chart_view,
       :chart_hidden,

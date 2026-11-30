@@ -452,26 +452,4 @@ defmodule Ztripwire.DemoTest do
     refute Enum.any?(state.connections, &(&1.source == "eve-scout"))
     refute Enum.any?(state.signatures, &(&1.source == "eve-scout"))
   end
-
-  test "demo viewing moves the tracked character into a new chain system" do
-    state = Demo.fixture()
-    map = hd(state.maps)
-    character = state.character
-
-    {{:ok, system}, state} = Demo.add_viewing(state, map, character)
-
-    assert system.name == "J150339"
-    assert Demo.list_systems(state, map.mask_id) |> Enum.any?(&(&1.id == system.id))
-
-    assert Enum.any?(state.connections, fn connection ->
-             connection.mask_id == map.mask_id and
-               (connection.from_system_id == system.id or connection.to_system_id == system.id)
-           end)
-
-    assert state.locations[character.eve_id].solar_system_id == system.solar_system_id
-    assert Demo.get_system(state, system.id).sys_class == "C3"
-
-    updated = Enum.find(Demo.characters(state), &(&1.id == character.id))
-    assert updated.systems_visited == 85
-  end
 end

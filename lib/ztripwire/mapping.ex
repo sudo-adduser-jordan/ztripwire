@@ -62,44 +62,6 @@ defmodule Ztripwire.Mapping do
   def thera_solar_system_id, do: @thera_solar_system_id
   def thera_name, do: @thera_name
 
-  def list_favorite_candidates(mask_id) do
-    Repo.all(
-      from(s in MapSystem,
-        where: s.mask_id == ^mask_id and s.favorite == true,
-        order_by: [asc: s.id]
-      )
-    )
-  end
-
-  def wormhole_link_target(mask_id, candidate_solar_id, chain_systems) do
-    by_solar = Elixir.Map.new(chain_systems, &{&1.solar_system_id, &1})
-    chain_set = Elixir.MapSet.new(Elixir.Map.keys(by_solar))
-
-    links =
-      Repo.all(
-        from(c in MapConnection,
-          where: c.mask_id == ^mask_id,
-          preload: [:from_system, :to_system]
-        )
-      )
-
-    Enum.find_value(links, fn conn ->
-      from_solar = conn.from_system && conn.from_system.solar_system_id
-      to_solar = conn.to_system && conn.to_system.solar_system_id
-
-      cond do
-        from_solar == candidate_solar_id and Elixir.MapSet.member?(chain_set, to_solar) ->
-          {by_solar[to_solar], conn.hole_type}
-
-        to_solar == candidate_solar_id and Elixir.MapSet.member?(chain_set, from_solar) ->
-          {by_solar[from_solar], conn.hole_type}
-
-        true ->
-          nil
-      end
-    end)
-  end
-
   def ensure_chain_system(%Map{} = view, attrs) do
     solar_id = attrs[:solar_system_id] || attrs["solar_system_id"]
 

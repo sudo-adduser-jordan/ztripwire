@@ -64,18 +64,6 @@ defmodule Ztripwire.Data do
   def list_system_stats(:db, mask_id), do: Mapping.list_system_stats(mask_id)
   def list_system_stats(%State{} = state, mask_id), do: Demo.list_system_stats(state, mask_id)
 
-  def list_favorite_candidates(:db, mask_id),
-    do: Mapping.list_favorite_candidates(mask_id)
-
-  def list_favorite_candidates(%State{} = state, mask_id),
-    do: Demo.list_favorite_candidates(state, mask_id)
-
-  def wormhole_link_target(:db, mask_id, solar, chain),
-    do: Mapping.wormhole_link_target(mask_id, solar, chain)
-
-  def wormhole_link_target(%State{} = state, mask_id, solar, chain),
-    do: Demo.wormhole_link_target(state, mask_id, solar, chain)
-
   def occupants(:db, mask_id, mask), do: db_occupants(mask_id, mask)
   def occupants(%State{} = state, mask_id, _mask), do: Demo.occupants(state, mask_id)
 

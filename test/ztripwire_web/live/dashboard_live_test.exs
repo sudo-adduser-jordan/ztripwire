@@ -2365,6 +2365,149 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert Mapping.get_system!(system.id).favorite
   end
 
+  test "show favorite renders gate-linked leaves with jump counts without touching the chain", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, _map, _system} = setup_with_system(%{character: character}, "Perimeter")
+
+    seed_catalog([
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 1, name: "Perimeter", security: 0.5}
+    ])
+
+    seed_gates([{1, 30_000_142}])
+
+    {:ok, _} = Settings.update(character, %{favorite_systems: [30_000_142]})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    refute render(view) =~ ~s(data-favorite="true")
+
+    view |> element("#show-favorite") |> render_click()
+
+    html = view |> element("#chain-map") |> render()
+    assert html =~ ~s(data-favorite="true")
+    assert html =~ "Jita"
+    assert html =~ "1 from Perimeter"
+
+    assert Settings.get(character).show_favorites
+    assert Mapping.list_systems(mask.id) |> Enum.map(& &1.solar_system_id) == [1]
+
+    {:ok, reloaded, _html} = live(login(conn, character), ~p"/dashboard")
+    assert reloaded |> element("#chain-map") |> render() =~ ~s(data-favorite="true")
+
+    view |> element("#show-favorite") |> render_click()
+
+    refute render(view) =~ ~s(data-favorite="true")
+  end
+
+  test "favorite leaves root at the k-space system nearest the home", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, mask} = Masks.ensure_personal_mask(character)
+
+    {:ok, map} =
+      Mapping.create_map(%{
+        name: "Home",
+        mask_id: mask.id,
+        home_solar_system_id: 31_000_001,
+        home_name: "J150321"
+      })
+
+    {:ok, home} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 31_000_001, name: "J150321"})
+
+    {:ok, jita} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 30_000_142, name: "Jita"})
+
+    {:ok, amarr} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 30_002_187, name: "Amarr"})
+
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, home.id, jita.id, %{hole_type: "K162"})
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, jita.id, amarr.id, %{hole_type: "K162"})
+
+    seed_catalog([
+      %{solar_system_id: 31_000_001, name: "J150321", security: nil},
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 30_002_187, name: "Amarr", security: 1.0},
+      %{solar_system_id: 30_000_144, name: "Perimeter", security: 1.0},
+      %{solar_system_id: 30_000_138, name: "Ikuchi", security: 0.6}
+    ])
+
+    seed_gates([
+      {30_000_142, 30_000_144},
+      {30_002_187, 30_000_138},
+      {30_000_138, 30_000_144}
+    ])
+
+    {:ok, _} = Settings.update(character, %{favorite_systems: [30_000_144]})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#show-favorite") |> render_click()
+
+    html = view |> element("#chain-map") |> render()
+
+    assert html =~ "1 from Jita"
+    refute html =~ "2 from Amarr"
+
+    positions = Mapping.view_positions(map)
+    {_jita_x, jita_y} = Map.fetch!(positions, jita.id)
+    {_home_x, home_y} = Map.fetch!(positions, home.id)
+    assert jita_y < home_y
+    assert render(view) =~ ~r/data-guide-y="#{jita_y + 44.0}"[^>]*>\s*0\s*</
+  end
+
+  test "clicking a favorite leaf selects the off-chain system", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "Perimeter")
+
+    seed_catalog([
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 1, name: "Perimeter", security: 0.5}
+    ])
+
+    seed_gates([{1, 30_000_142}])
+
+    {:ok, _} = Settings.update(character, %{favorite_systems: [30_000_142]})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view |> element("#show-favorite") |> render_click()
+    view |> element("#favorite-node--1") |> render_click()
+
+    html = render(view)
+    assert html =~ "Jita"
+    assert has_element?(view, "#system-favorite")
+  end
+
+  test "favoriting an off-chain system stores it without adding a chain row", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, _map, _system} = setup_with_system(%{character: character}, "Perimeter")
+
+    seed_catalog([
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 1, name: "Perimeter", security: 0.5}
+    ])
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/Jita")
+
+    assert has_element?(view, "#system-favorite")
+    view |> element("#system-favorite") |> render_click()
+    render(view)
+
+    assert Settings.get(character).favorite_systems == [30_000_142]
+    assert Mapping.list_systems(mask.id) |> Enum.map(& &1.solar_system_id) == [1]
+  end
+
   test "favorites persist across masks", %{conn: conn, character: character} do
     {mask, _map, system} = setup_with_system(%{character: character}, "J150321")
 
