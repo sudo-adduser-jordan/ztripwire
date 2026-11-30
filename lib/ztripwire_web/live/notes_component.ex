@@ -260,6 +260,7 @@ defmodule ZtripwireWeb.NotesComponent do
         >
           <div class="min-h-0 overflow-hidden" inert={!@composer_open}>
             <form
+              id="note-composer-form"
               phx-submit="comment-submit"
               phx-target={@myself}
               class="flex gap-2 px-2 pt-1 pb-2"
@@ -292,6 +293,7 @@ defmodule ZtripwireWeb.NotesComponent do
           >
             <form
               :if={@editing_comment_id == comment.id}
+              id={"comment-edit-form-#{comment.id}"}
               phx-submit="comment-edit-submit"
               phx-target={@myself}
               class="flex flex-col gap-2"

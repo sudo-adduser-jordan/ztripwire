@@ -20,6 +20,7 @@ defmodule Ztripwire.DataCase do
   def setup_sandbox(tags) do
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Ztripwire.Repo, shared: not tags[:async])
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
+    Ztripwire.ESI.Client.clear()
   end
 
   def errors_on(changeset) do

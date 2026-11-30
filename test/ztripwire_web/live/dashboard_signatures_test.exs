@@ -1,0 +1,1112 @@
+defmodule ZtripwireWeb.Dashboard.SignaturesTest do
+  use ZtripwireWeb.DashboardCase, async: false
+
+  test "add button opens a modal and creates a signature", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    refute render(view) =~ "sig-modal"
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    assert render(view) =~ "sig-modal"
+    assert render(view) =~ "Add Signature"
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{"sig_id" => "QWE-123", "kind" => "signature", "site_type" => "wormhole"}
+    })
+
+    html = render(view)
+    assert html =~ "QWE-123"
+    refute html =~ "sig-modal"
+
+    assert [%Mapping.Signature{sig_id: "QWE-123"}] = Mapping.list_signatures(system.id)
+  end
+
+  test "signature editor saves the hidden type id and bookmark and keeps the scan time", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, sig} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "ABC-123", site_type: "wormhole", type_name: "Unstable Wormhole (K162)"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> element("#signature-#{sig.id} button.btn-ghost[title='Edit signature']")
+    |> render_click()
+
+    assert render(view) =~ "Edit Signature"
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{
+        "sig_id" => "ABC-123",
+        "kind" => "signature",
+        "site_type" => "wormhole",
+        "type_name" => "Unstable Wormhole (K162)",
+        "type_id" => "30744",
+        "life_length" => "259200",
+        "bookmark" => "Two"
+      }
+    })
+
+    refute render(view) =~ "sig-modal"
+
+    reloaded = Mapping.get_signature!(sig.id)
+    assert reloaded.type_id == 30_744
+    assert reloaded.bookmark == "Two"
+    assert NaiveDateTime.compare(reloaded.inserted_at, sig.inserted_at) == :eq
+    assert NaiveDateTime.diff(reloaded.expires_at, reloaded.inserted_at) == 259_200
+  end
+
+  test "signature editor links both sides through the leads select", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, far} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+
+    {:ok, _connection, true} =
+      Mapping.upsert_connection(map.mask_id, system.id, far.id, %{hole_type: "K162"})
+
+    {:ok, sig} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "ABC-123", site_type: "wormhole", type_name: "Unstable Wormhole (K162)"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> element("#signature-#{sig.id} button.btn-ghost[title='Edit signature']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{
+        "prefix" => "ABC",
+        "number" => "123",
+        "kind" => "signature",
+        "site_type" => "wormhole",
+        "wormhole_code" => "K162",
+        "type_name" => "Unstable Wormhole",
+        "days" => "1",
+        "hours" => "0",
+        "minutes" => "0",
+        "life_status" => "critical",
+        "mass_status" => "critical",
+        "leads_to" => "J150322",
+        "other_prefix" => "DEF",
+        "other_number" => "456",
+        "other_wormhole_code" => "K162",
+        "other_type_name" => "Unstable Wormhole"
+      }
+    })
+
+    updated = Mapping.get_signature!(sig.id)
+    assert updated.life_length == 86_400
+    assert NaiveDateTime.compare(updated.inserted_at, sig.inserted_at) == :eq
+
+    assert NaiveDateTime.diff(updated.expires_at, NaiveDateTime.utc_now(), :second) in 14_390..14_400
+
+    assert updated.type_name == "Unstable Wormhole (K162)"
+
+    connection = Mapping.connection_between(map.mask_id, system.id, far.id)
+    assert connection.mass_status == "critical"
+    assert connection.time_status == "critical"
+
+    assert [%Mapping.Signature{sig_id: "DEF-456"}] = Mapping.list_signatures(far.id)
+  end
+
+  test "global paste imports signatures for a selected system", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "ABC-123\tCosmic Signature\tUnstable Wormhole (Z647)"
+    })
+
+    html = render(view)
+    assert html =~ "ABC-123"
+    assert html =~ "Unstable Wormhole (Z647)"
+
+    assert [%Mapping.Signature{} = sig] = Mapping.list_signatures(system.id)
+    assert sig.sig_id == "ABC-123"
+    assert sig.type_name == "Unstable Wormhole (Z647)"
+  end
+
+  test "global paste rejects text over the size limit", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+    oversized = String.duplicate("ABC-123\tCosmic Signature\tUnstable Wormhole (Z647)\n", 5_000)
+
+    html = render_click(view, "global-paste", %{"text" => oversized})
+
+    assert html =~ "Scan paste is too large"
+    assert Mapping.list_signatures(system.id) == []
+  end
+
+  test "signatures pasted on one tab show on every tab of the mask", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, _map} =
+      Mapping.update_map(map, %{
+        home_solar_system_id: system.solar_system_id,
+        home_name: system.name
+      })
+
+    {:ok, _second} =
+      Mapping.create_map(%{
+        name: "Chain 2",
+        mask_id: mask.id,
+        home_solar_system_id: system.solar_system_id,
+        home_name: system.name
+      })
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "ABC-123\tCosmic Signature\tUnstable Wormhole (Z647)"
+    })
+
+    view |> element("#chainTabs button[title='Chain 2']") |> render_click()
+
+    render_patch(view, "/J150321")
+
+    assert render(view) =~ "ABC-123"
+    assert render(view) =~ "Unstable Wormhole (Z647)"
+    assert [%Mapping.Signature{}] = Mapping.list_signatures(system.id)
+  end
+
+  test "global paste offers to delete signatures missing from the paste", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, _} = Mapping.create_signature(system, %{sig_id: "OLD-001"}, character)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    assert render(view) =~ "OLD-001"
+
+    paste_without_old(view)
+
+    html = render(view)
+    assert html =~ "NEW-002"
+    assert html =~ "stale-toast"
+    assert html =~ "OLD-001"
+
+    view |> element("#stale-toast button[phx-click='dismiss-stale']") |> render_click()
+
+    html = render(view)
+    refute html =~ "stale-toast"
+    assert html =~ "OLD-001"
+    assert length(Mapping.list_signatures(system.id)) == 2
+
+    paste_without_old(view)
+
+    assert render(view) =~ "stale-toast"
+
+    view |> element("#stale-toast button[phx-click='delete-stale']") |> render_click()
+
+    html = render(view)
+    assert html =~ "NEW-002"
+    refute html =~ "OLD-001"
+    refute html =~ "stale-toast"
+    assert [%Mapping.Signature{sig_id: "NEW-002"}] = Mapping.list_signatures(system.id)
+  end
+
+  test "confirming the stale toast drops wormhole connections and hides orphan nodes", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, neighbour} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+    {:ok, lone} = Mapping.add_system_to_map(map, %{solar_system_id: 3, name: "J150323"})
+
+    {:ok, _, _} =
+      Mapping.upsert_connection(map.mask_id, system.id, neighbour.id, %{hole_type: "O477"})
+
+    {:ok, _} =
+      Mapping.create_signature(
+        system,
+        %{
+          sig_id: "ABC-123",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (O477)"
+        },
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "NEW-002\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    assert render(view) =~ "stale-toast"
+
+    view |> element("#stale-toast button[phx-click='delete-stale']") |> render_click()
+
+    html = render(view)
+    refute html =~ "stale-toast"
+    refute html =~ "ABC-123"
+
+    assert Mapping.connection_between(map.mask_id, system.id, neighbour.id) == nil
+
+    assert %Mapping.MapSystem{hidden_at: hidden} = Mapping.get_system!(neighbour.id)
+    refute is_nil(hidden)
+    assert is_nil(Mapping.get_system!(lone.id).hidden_at)
+
+    assert html =~ "J150323"
+    refute html =~ "J150322"
+  end
+
+  test "removing missing signatures hides chains detached from home", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+    {:ok, map} = Mapping.update_map(map, %{home_solar_system_id: 1, home_name: "J150321"})
+    {:ok, branch} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+    {:ok, leaf} = Mapping.add_system_to_map(map, %{solar_system_id: 3, name: "J150323"})
+
+    {:ok, home_link, _} =
+      Mapping.upsert_connection(map.mask_id, home.id, branch.id, %{hole_type: "N770"})
+
+    {:ok, branch_link, _} =
+      Mapping.upsert_connection(map.mask_id, branch.id, leaf.id, %{hole_type: "B274"})
+
+    {:ok, _} =
+      Mapping.create_signature(
+        home,
+        %{
+          sig_id: "AAA-123",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (N770)"
+        },
+        character
+      )
+
+    {:ok, _} =
+      Mapping.create_signature(
+        branch,
+        %{
+          sig_id: "BBB-456",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (N770)"
+        },
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "NEW-002\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    assert render(view) =~ "stale-toast"
+
+    view |> element("#stale-toast button[phx-click='delete-stale']") |> render_click()
+
+    assert Mapping.connection_between(map.mask_id, home.id, branch.id) == nil
+    assert Mapping.connection_between(map.mask_id, branch.id, leaf.id) != nil
+    refute is_nil(Mapping.get_system!(branch.id).hidden_at)
+    assert is_nil(Mapping.get_system!(home.id).hidden_at)
+    assert Mapping.list_signatures(home.id) |> Enum.map(& &1.sig_id) == ["NEW-002"]
+    assert Mapping.list_signatures(branch.id) == []
+
+    html = render(view)
+    assert html =~ "J150321"
+    refute html =~ "J150322"
+    refute html =~ "J150323"
+
+    refute has_element?(view, "#connection-#{home_link.id}")
+    refute has_element?(view, "#connection-#{branch_link.id}")
+  end
+
+  test "pasting wormhole signatures auto-links systems sharing the scan", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, jita} = Mapping.add_system_to_map(map, %{solar_system_id: 30_000_142, name: "J150099"})
+
+    {:ok, _} =
+      Mapping.create_signature(
+        jita,
+        %{
+          sig_id: "TUV-679",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (M555)"
+        },
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "TUV-679\tCosmic Signature\tUnstable Wormhole (M555)\t100.00%\t1.21 AU"
+    })
+
+    assert %Mapping.MapConnection{hole_type: "M555"} =
+             connection =
+             Mapping.connection_between(map.mask_id, system.id, jita.id)
+
+    assert render(view) =~ "connection-#{connection.id}"
+  end
+
+  test "global paste with no valid signatures changes nothing", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view |> render_click("global-paste", %{"text" => "nothing to see here"})
+
+    html = render(view)
+    refute html =~ "stale-toast"
+    assert Mapping.list_signatures(system.id) == []
+  end
+
+  test "signature editor shows the upstream type select and wormhole fields", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, _sig} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "ABC-123", site_type: "wormhole", type_name: "Unstable Wormhole (K162)"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_change(%{"sig" => %{"site_type" => "wormhole"}})
+
+    html = view |> element("#sig-modal") |> render()
+
+    assert html =~ ~s|<select name="sig[site_type]"|
+    refute html =~ ~s|<select name="sig[kind]"|
+
+    labels = ~w(Unknown Combat Wormhole Ore Data Gas Relic)
+    positions = Enum.map(labels, fn label -> elem(:binary.match(html, label), 0) end)
+    assert positions == Enum.sort(positions)
+
+    assert html =~ ~s|name="sig[wormhole_code]"|
+    assert html =~ ~s|name="sig[leads_to]"|
+    assert html =~ ~s|name="sig[life_status]"|
+    assert html =~ ~s|name="sig[mass_status]"|
+    assert html =~ "EOL"
+    assert html =~ "1h"
+    assert html =~ "50%"
+    assert html =~ "10%"
+  end
+
+  test "choosing a wormhole type fills the length and mirrors K162", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    html =
+      view
+      |> element("#sig-modal form[phx-submit='save-signature']")
+      |> render_change(%{"sig" => %{"site_type" => "wormhole", "wormhole_code" => "Z647"}})
+
+    assert html =~ ~s|name="sig[other_wormhole_code]" value="K162"|
+    assert html =~ ~s|name="sig[days]" value="0"|
+    assert html =~ ~s|name="sig[hours]" value="16"|
+    assert html =~ ~s|name="sig[minutes]" value="0"|
+  end
+
+  test "a class in leads relabels the far placeholder", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, unknown} = Mapping.add_unknown_system(map)
+
+    {:ok, _connection, _new?} =
+      Mapping.upsert_connection(map.mask_id, system.id, unknown.id, %{hole_type: "K162"})
+
+    {:ok, sig} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "ABC-123", site_type: "wormhole", type_name: "Unstable Wormhole (K162)"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> element("#signature-#{sig.id} button.btn-ghost[title='Edit signature']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{
+        "prefix" => "ABC",
+        "number" => "123",
+        "site_type" => "wormhole",
+        "wormhole_code" => "K162",
+        "type_name" => "Unstable Wormhole",
+        "days" => "3",
+        "hours" => "0",
+        "minutes" => "0",
+        "life_status" => "stable",
+        "mass_status" => "stable",
+        "leads_to" => "Class-5"
+      }
+    })
+
+    reloaded = Mapping.get_system!(unknown.id)
+    refute reloaded.unknown
+    assert reloaded.name == "Class-5"
+    assert reloaded.sys_class == "C5"
+    assert Mapping.connection_between(map.mask_id, system.id, unknown.id)
+  end
+
+  test "selected signatures can be copied and bulk deleted", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, first} =
+      Mapping.create_signature(system, %{sig_id: "AAA-111", type_name: "Forsaken Hub"}, character)
+
+    {:ok, second} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "BBB-222", type_name: "Ruined Data Site"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J150321")
+
+    view |> element("#signature-#{first.id}") |> render_click(%{"id" => first.id})
+
+    view
+    |> element("#signature-#{second.id}")
+    |> render_click(%{"id" => second.id, "ctrlKey" => true})
+
+    view |> element("#copy-selected-signatures") |> render_click()
+    assert_push_event(view, "clipboard-write", %{text: text})
+    assert text =~ "AAA-111"
+    assert text =~ "BBB-222"
+
+    refute has_element?(view, "#delete-selected-signatures")
+
+    view |> element("#signatures-table") |> render_hook("delete-selected", %{})
+
+    assert render(view) =~ "Deleted 2 signatures"
+    assert Mapping.list_signatures(system.id) == []
+  end
+
+  test "row delete removes the selection when the row is selected, otherwise only that row", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, first} =
+      Mapping.create_signature(system, %{sig_id: "AAA-111", type_name: "Forsaken Hub"}, character)
+
+    {:ok, second} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "BBB-222", type_name: "Ruined Data Site"},
+        character
+      )
+
+    {:ok, third} =
+      Mapping.create_signature(system, %{sig_id: "CCC-333", type_name: "Gas Site"}, character)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J150321")
+
+    view |> element("#signature-#{first.id}") |> render_click(%{"id" => first.id})
+
+    view
+    |> element("#signature-#{second.id}")
+    |> render_click(%{"id" => second.id, "ctrlKey" => true})
+
+    assert view
+           |> element("#signature-#{second.id} button[phx-click='delete-signature']")
+           |> render() =~ ~s(data-confirm="Delete selected signatures?")
+
+    view
+    |> element("#signature-#{second.id} button[phx-click='delete-signature']")
+    |> render_click()
+
+    assert render(view) =~ "Deleted 2 signatures"
+    assert Enum.map(Mapping.list_signatures(system.id), & &1.id) == [third.id]
+
+    view
+    |> element("#signature-#{third.id} button[phx-click='delete-signature']")
+    |> render_click()
+
+    assert render(view) =~ "Deleted 1 signature"
+    assert Mapping.list_signatures(system.id) == []
+  end
+
+  test "signature table shows the mass status of a linked wormhole", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, target} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+
+    {:ok, _, _} =
+      Mapping.upsert_connection(map.mask_id, system.id, target.id, %{
+        hole_type: "N770",
+        mass_status: "destab"
+      })
+
+    {:ok, _} =
+      Mapping.create_signature(
+        system,
+        %{
+          sig_id: "ABC-123",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (N770)"
+        },
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    table = view |> element("#signatures table") |> render()
+    assert table =~ "Mass"
+    assert table =~ "Destab"
+  end
+
+  test "signature table shows the age and life state of a signature", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, scanned} =
+      Mapping.create_signature(
+        system,
+        %{
+          sig_id: "ABC-123",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (N770)"
+        },
+        character
+      )
+
+    {:ok, _eol} =
+      Mapping.create_signature(
+        system,
+        %{
+          sig_id: "ABC-124",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (N771)",
+          life_length: 2 * 3600
+        },
+        character
+      )
+
+    {:ok, _critical} =
+      Mapping.create_signature(
+        system,
+        %{
+          sig_id: "ABC-125",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (N772)",
+          life_length: 600
+        },
+        character
+      )
+
+    Repo.update!(
+      Ecto.Changeset.change(scanned,
+        inserted_at:
+          DateTime.utc_now() |> DateTime.add(-7500, :second) |> DateTime.truncate(:second)
+      )
+    )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    table = view |> element("#signatures table") |> render()
+
+    assert table =~ "Age"
+    assert table =~ "Life"
+    assert table =~ "Stable"
+    assert table =~ "EOL"
+    assert table =~ "Critical"
+    assert table =~ ~r/2h 0[0-5]m/
+  end
+
+  test "clicking a signature column header sorts and toggles direction", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J000000")
+
+    {:ok, _} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "AAA-001", type_name: "Zeta Site"},
+        character
+      )
+
+    {:ok, _} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "BBB-002", type_name: "Alpha Site"},
+        character
+      )
+
+    {:ok, other} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 2,
+        name: "J000001"
+      })
+
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, system.id, other.id, %{})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J000000")
+
+    view
+    |> element("#signatures th button[phx-value-column='name']")
+    |> render_click()
+
+    table = view |> element("#signatures table") |> render()
+    assert at(table, "BBB-002") < at(table, "AAA-001")
+
+    assert view |> element("#signatures th[data-column='name']") |> render() =~
+             ~s(aria-sort="ascending")
+
+    view
+    |> element("#signatures th button[phx-value-column='name']")
+    |> render_click()
+
+    table = view |> element("#signatures table") |> render()
+    assert at(table, "AAA-001") < at(table, "BBB-002")
+
+    assert view |> element("#signatures th[data-column='name']") |> render() =~
+             ~s(aria-sort="descending")
+
+    render_patch(view, "/J000001")
+
+    refute view |> element("#signature-columns") |> render() =~ ~s(aria-sort="ascending")
+    refute view |> element("#signature-columns") |> render() =~ ~s(aria-sort="descending")
+  end
+
+  test "clicking signature rows selects them, ctrl toggles and ctrl-a selects all", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J000000")
+
+    {:ok, first} = Mapping.create_signature(system, %{sig_id: "AAA-001"}, character)
+    {:ok, second} = Mapping.create_signature(system, %{sig_id: "BBB-002"}, character)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J000000")
+
+    view |> element("#signature-#{first.id}") |> render_click()
+
+    assert view |> element("#signature-#{first.id}") |> render() =~ ~s(data-selected="true")
+    assert view |> element("#signature-#{second.id}") |> render() =~ ~s(data-selected="false")
+
+    view |> element("#signature-#{second.id}") |> render_click(%{"ctrlKey" => true})
+
+    assert view |> element("#signature-#{first.id}") |> render() =~ ~s(data-selected="true")
+    assert view |> element("#signature-#{second.id}") |> render() =~ ~s(data-selected="true")
+
+    view |> element("#signature-#{first.id}") |> render_click(%{"ctrlKey" => true})
+
+    assert view |> element("#signature-#{first.id}") |> render() =~ ~s(data-selected="false")
+    assert view |> element("#signature-#{second.id}") |> render() =~ ~s(data-selected="true")
+
+    view |> element("#signatures th button[phx-value-column='name']") |> render_click()
+
+    assert view |> element("#signature-#{second.id}") |> render() =~ ~s(data-selected="true")
+
+    view |> element("#signatures table") |> render_hook("select-all", %{})
+
+    assert view |> element("#signature-#{first.id}") |> render() =~ ~s(data-selected="true")
+    assert view |> element("#signature-#{second.id}") |> render() =~ ~s(data-selected="true")
+  end
+
+  test "switching systems clears the signature selection", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J000000")
+
+    {:ok, first} = Mapping.create_signature(system, %{sig_id: "AAA-001"}, character)
+
+    {:ok, other} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J000001"})
+
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, system.id, other.id, %{})
+    {:ok, second} = Mapping.create_signature(other, %{sig_id: "BBB-002"}, character)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J000000")
+
+    view |> element("#signature-#{first.id}") |> render_click()
+    assert view |> element("#signature-#{first.id}") |> render() =~ ~s(data-selected="true")
+
+    render_patch(view, "/J000001")
+
+    assert view |> element("#signature-#{second.id}") |> render() =~ ~s(data-selected="false")
+  end
+
+  test "signature column headers and body cells can be reordered", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J000000")
+    {:ok, _} = Mapping.create_signature(system, %{sig_id: "AAA-001"}, character)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J000000")
+
+    assert column_keys(view |> element("#signature-columns") |> render()) ==
+             ~w(status id type age name life mass)
+
+    view
+    |> element("#signature-columns")
+    |> render_hook("reorder-columns", %{"order" => ~w(name id type mass age life status)})
+
+    header_html = view |> element("#signature-columns") |> render()
+    assert column_keys(header_html) == ~w(name id type mass age life status)
+
+    table = view |> element("#signatures table") |> render()
+
+    assert column_keys(table) ==
+             ~w(name id type mass age life status name id type mass age life status)
+
+    view
+    |> element("#signature-columns")
+    |> render_hook("reorder-columns", %{"order" => ~w(name bogus name)})
+
+    assert column_keys(view |> element("#signature-columns") |> render()) ==
+             ~w(name status id type age life mass)
+  end
+
+  test "delete then undo restores the signature", %{conn: conn, character: character} do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J000000")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    {:ok, sig} =
+      Mapping.create_signature(system, %{sig_id: "XYZ-010"}, character)
+
+    render_click(view, "select-system", %{"id" => to_string(system.id)})
+
+    assert render(view) =~ "XYZ-010"
+
+    view
+    |> element("#signature-#{sig.id} button[phx-click='delete-signature']")
+    |> render_click()
+
+    refute render(view) =~ "XYZ-010"
+
+    view |> element("button[phx-click='undo']") |> render_click()
+
+    assert render(view) =~ "XYZ-010"
+    assert [_restored] = Mapping.list_signatures(system.id)
+
+    view |> element("button[phx-click='redo']") |> render_click()
+
+    refute render(view) =~ "XYZ-010"
+    assert Mapping.list_signatures(system.id) == []
+  end
+
+  test "add then undo removes the signature and redo restores it", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{"sig_id" => "UND-001", "kind" => "signature", "site_type" => "unknown"}
+    })
+
+    assert render(view) =~ "UND-001"
+
+    view |> element("button[phx-click='undo']") |> render_click()
+
+    refute render(view) =~ "UND-001"
+    assert Mapping.list_signatures(system.id) == []
+
+    view |> element("button[phx-click='redo']") |> render_click()
+
+    assert render(view) =~ "UND-001"
+    assert [%Mapping.Signature{sig_id: "UND-001"}] = Mapping.list_signatures(system.id)
+  end
+
+  test "edit then undo restores the old signature and redo reapplies the edit", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, sig} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "EDT-001", site_type: "wormhole", type_name: "Unstable Wormhole (K162)"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> element("#signature-#{sig.id} button.btn-ghost[title='Edit signature']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{
+        "sig_id" => "EDT-001",
+        "kind" => "signature",
+        "site_type" => "wormhole",
+        "type_name" => "Unstable Wormhole",
+        "wormhole_code" => "O477"
+      }
+    })
+
+    assert [%Mapping.Signature{type_name: "Unstable Wormhole (O477)"}] =
+             Mapping.list_signatures(system.id)
+
+    view |> element("button[phx-click='undo']") |> render_click()
+
+    assert [%Mapping.Signature{type_name: "Unstable Wormhole (K162)"}] =
+             Mapping.list_signatures(system.id)
+
+    view |> element("button[phx-click='redo']") |> render_click()
+
+    assert [%Mapping.Signature{type_name: "Unstable Wormhole (O477)"}] =
+             Mapping.list_signatures(system.id)
+  end
+
+  test "undo restores signatures removed by the stale paste prompt", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, _} = Mapping.create_signature(system, %{sig_id: "OLD-001"}, character)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "NEW-002\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    view |> element("#stale-toast button[phx-click='delete-stale']") |> render_click()
+
+    assert [%Mapping.Signature{sig_id: "NEW-002"}] = Mapping.list_signatures(system.id)
+
+    view |> element("button[phx-click='undo']") |> render_click()
+
+    assert Enum.sort(Enum.map(Mapping.list_signatures(system.id), & &1.sig_id)) ==
+             ["NEW-002", "OLD-001"]
+
+    view |> element("button[phx-click='redo']") |> render_click()
+
+    assert [%Mapping.Signature{sig_id: "NEW-002"}] = Mapping.list_signatures(system.id)
+  end
+
+  test "deleting a signature outside the selection is ignored", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, foreign_mask} = Masks.create_mask(%{name: "Foreign", kind: "corporation"})
+    {:ok, foreign_map} = Mapping.create_map(%{name: "Foreign", mask_id: foreign_mask.id})
+
+    {:ok, foreign_system} =
+      Mapping.add_system_to_map(foreign_map, %{solar_system_id: 31_000_778, name: "J188888"})
+
+    {:ok, foreign_sig} =
+      Mapping.create_signature(
+        foreign_system,
+        %{sig_id: "ZZZ-999", site_type: "unknown"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_click(view, "delete-signature", %{"id" => foreign_sig.id})
+
+    assert Mapping.get_signature(foreign_sig.id) != nil
+  end
+
+  test "stale toast has no auto-dismiss hook", %{conn: conn, character: character} do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, _} = Mapping.create_signature(system, %{sig_id: "OLD-001"}, character)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "NEW-002\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    assert render(view) =~ "stale-toast"
+
+    stale_html = view |> element("#stale-toast") |> render()
+    assert stale_html =~ "mt-16"
+    refute stale_html =~ "AutoDismiss"
+  end
+
+  test "stale toast only appears for valid pastes with missing signatures", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, _} = Mapping.create_signature(system, %{sig_id: "OLD-001"}, character)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "NEW-002\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    assert render(view) =~ "stale-toast"
+
+    view
+    |> render_click("global-paste", %{
+      "text" =>
+        "OLD-001\tCosmic Signature\tSerpentis Frigate Den\nNEW-002\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    refute render(view) =~ "stale-toast"
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "NEW-002\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    assert render(view) =~ "stale-toast"
+
+    view
+    |> render_click("global-paste", %{"text" => "nothing to see here"})
+
+    refute render(view) =~ "stale-toast"
+  end
+end

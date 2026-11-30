@@ -1,8 +1,6 @@
 defmodule ZtripwireWeb.DemoNoDbTest do
   use ZtripwireWeb.ConnCase, async: false
 
-  import Phoenix.LiveViewTest
-
   setup do
     handler = {__MODULE__, self()}
     parent = self()

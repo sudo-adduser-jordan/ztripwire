@@ -110,8 +110,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
               title={tracking_title(entry)}
               aria-label={tracking_title(entry)}
               class="absolute inset-0 z-0 hover:cursor-pointer"
-            >
-            </button>
+            ></button>
             <div class="pointer-events-none relative z-10 flex min-w-0 flex-1 items-center gap-2">
               <.character_ship_toggle
                 character={entry}
@@ -235,8 +234,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
               title={"Switch to #{entry.name}"}
               aria-label={"Switch to #{entry.name}"}
               class="absolute inset-0 z-0 hover:cursor-pointer"
-            >
-            </button>
+            ></button>
             <div class="pointer-events-none relative z-10 flex min-w-0 flex-1 items-center gap-2">
               <.mask_avatar
                 mask={entry}

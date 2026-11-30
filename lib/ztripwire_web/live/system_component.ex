@@ -173,8 +173,7 @@ defmodule ZtripwireWeb.SystemComponent do
                     <span
                       class="inline-block size-2.5 shrink-0 rounded-full"
                       style={"background-color: #{Systems.color(fav)}"}
-                    >
-                    </span>
+                    ></span>
                     <span class="truncate font-mono">{fav.alias || fav.name}</span>
                   </a>
                 </div>
@@ -230,8 +229,7 @@ defmodule ZtripwireWeb.SystemComponent do
                 :if={chart_visible?(@chart_system)}
                 class="h-4 w-px shrink-0 bg-base-content/20"
                 aria-hidden="true"
-              >
-              </span>
+              ></span>
               <a
                 :for={link <- Systems.external_links(@chart_system)}
                 href={link.url}
@@ -453,8 +451,7 @@ defmodule ZtripwireWeb.SystemComponent do
         :if={@gate_systems != [] and @connected_systems != []}
         class="mx-1 h-4 w-px shrink-0 bg-base-content/20"
         aria-hidden="true"
-      >
-      </span>
+      ></span>
       <button
         :for={sys <- @gate_systems}
         class="btn btn-ghost btn-xs"

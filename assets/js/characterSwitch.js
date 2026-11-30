@@ -17,6 +17,22 @@ const CharacterSwitch = {
     this.handleEvent("mask-switched", ({ mask_id }) => {
       this._storeMask(mask_id)
     })
+
+    this._publishHeight()
+    this._heightObserver = new ResizeObserver(() => this._publishHeight())
+    this._heightObserver.observe(this.el)
+  },
+
+  destroyed() {
+    if (this._heightObserver) this._heightObserver.disconnect()
+    document.documentElement.style.removeProperty("--topbar-height")
+  },
+
+  _publishHeight() {
+    const height = Math.ceil(this.el.getBoundingClientRect().height)
+    if (height > 0) {
+      document.documentElement.style.setProperty("--topbar-height", `${height}px`)
+    }
   },
 
   async _switchCharacter(eve_id, mask_id) {

@@ -1,8 +1,6 @@
 defmodule ZtripwireWeb.LiveLogTest do
   use ZtripwireWeb.ConnCase, async: false
 
-  import Phoenix.LiveViewTest
-
   setup do
     base =
       Path.join(System.tmp_dir!(), "ztripwire-live-log-#{:erlang.unique_integer([:positive])}")

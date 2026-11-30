@@ -61,7 +61,7 @@ defmodule Ztripwire.MappingLayoutPropertyTest do
 
   property "isolated systems all sit on the root row" do
     check all(
-            ids <- uniq_list_of(integer(1..12), min_length: 2, max_length: 8),
+            ids <- uniq_integer_list(1..12, 8),
             orientation <- member_of(~w(top bottom left right))
           ) do
       layout = Mapping.tree_layout(systems(ids), [], orientation)

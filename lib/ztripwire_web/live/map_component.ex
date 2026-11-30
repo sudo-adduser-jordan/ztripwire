@@ -113,6 +113,14 @@ defmodule ZtripwireWeb.MapComponent do
 
   defp node_dot_x(node_w, radius), do: node_w - max(radius, 18.0) - 4.0
 
+  defp node_star_pos(radius) do
+    inset = Float.round(radius * 0.3 + 4, 1)
+    {inset, Float.round(inset + 17, 1)}
+  end
+
+  defp node_star_x(radius), do: elem(node_star_pos(radius), 0)
+  defp node_star_y(radius), do: elem(node_star_pos(radius), 1)
+
   defp map_zoom(scale) when is_number(scale), do: Mapping.default_zoom() * scale / 100
   defp map_zoom(_), do: Mapping.default_zoom()
 
@@ -341,8 +349,7 @@ defmodule ZtripwireWeb.MapComponent do
                   <span
                     class="inline-block size-2.5 rounded-sm"
                     style={"background-color: #{Ztripwire.Systems.color(%{sys_class: cls})}"}
-                  >
-                  </span>
+                  ></span>
                   {cls}
                 </p>
               </div>
@@ -499,7 +506,11 @@ defmodule ZtripwireWeb.MapComponent do
                 >
                   <title>{favorite_edge_title(leaf.system, leaf.parent, leaf.jumps)}</title>
                 </rect>
-                <text x="6" y="16" class="fill-base-content/70 text-[11px] font-semibold">
+                <text
+                  x={node_star_x(@node_radius)}
+                  y={node_star_y(@node_radius)}
+                  class="fill-base-content/70 text-lg font-semibold"
+                >
                   ★
                 </text>
                 <g transform={"translate(0, #{node_text_offset("jumps", @node_h)})"}>
@@ -704,7 +715,8 @@ defmodule ZtripwireWeb.MapComponent do
                     text-anchor="middle"
                     class="badge-swatch-ink text-[10px] font-semibold"
                   >
-                    {label}<title>{tip}</title>
+                    {label}
+                    <title>{tip}</title>
                   </text>
                 </g>
               </g>

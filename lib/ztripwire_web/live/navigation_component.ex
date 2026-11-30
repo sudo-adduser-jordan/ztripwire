@@ -33,7 +33,7 @@ defmodule ZtripwireWeb.NavigationComponent do
     <nav
       id="topbar"
       phx-hook="CharacterSwitch"
-      class="sticky top-0 z-30 flex w-full max-w-full flex-wrap items-center gap-x-2 gap-y-1 bg-base-200 p-2"
+      class="fixed inset-x-0 top-0 z-30 flex w-full max-w-full flex-wrap items-center gap-x-2 gap-y-1 bg-base-200 p-2"
     >
       <a href="/" class="flex w-fit items-center gap-2">
         <img
@@ -103,8 +103,7 @@ defmodule ZtripwireWeb.NavigationComponent do
             <span
               class="inline-block size-2.5 shrink-0 rounded-full"
               style={"background-color: #{Systems.color(sug)}"}
-            >
-            </span>
+            ></span>
             <span class="truncate font-mono">{Map.get(sug, :alias) || sug.name}</span>
           </button>
         </div>
@@ -143,8 +142,7 @@ defmodule ZtripwireWeb.NavigationComponent do
                   aria-label={tracking_title(character)}
                   aria-pressed={to_string(tracked?(character))}
                   class="absolute inset-0 z-0 rounded-box hover:cursor-pointer"
-                >
-                </button>
+                ></button>
               </div>
             </li>
             <li :if={@characters == []}>

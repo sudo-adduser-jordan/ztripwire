@@ -41,7 +41,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
           <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Map Layout</p>
-          <form phx-change="map-layout" class="min-w-0">
+          <form id="map-layout-form" phx-change="map-layout" class="min-w-0">
             <select name="layout" class="select select-sm w-full max-w-48">
               <option value="top" selected={@map_layout == "top"}>Top</option>
               <option value="bottom" selected={@map_layout == "bottom"}>Bottom</option>
@@ -53,7 +53,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
 
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
           <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Node Corners</p>
-          <form phx-change="node-roundness" class="min-w-0">
+          <form id="node-roundness-form" phx-change="node-roundness" class="min-w-0">
             <select
               id="select-node-roundness"
               name="roundness"
@@ -118,7 +118,11 @@ defmodule ZtripwireWeb.Settings.MapComponent do
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
           <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Map Scale</p>
-          <form phx-change="map-scale" class="min-w-0 max-w-full flex-1 sm:max-w-64">
+          <form
+            id="map-scale-form"
+            phx-change="map-scale"
+            class="min-w-0 max-w-full flex-1 sm:max-w-64"
+          >
             <div class="flex items-center gap-2">
               <input
                 type="range"
@@ -137,7 +141,11 @@ defmodule ZtripwireWeb.Settings.MapComponent do
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
           <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Line Weight</p>
-          <form phx-change="line-weight" class="min-w-0 max-w-full flex-1 sm:max-w-64">
+          <form
+            id="line-weight-form"
+            phx-change="line-weight"
+            class="min-w-0 max-w-full flex-1 sm:max-w-64"
+          >
             <div class="flex items-center gap-2">
               <input
                 type="range"
@@ -156,7 +164,11 @@ defmodule ZtripwireWeb.Settings.MapComponent do
         </div>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
           <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Node Spacing</p>
-          <form phx-change="node-spacing" class="min-w-0 max-w-full flex-1 sm:max-w-64">
+          <form
+            id="node-spacing-form"
+            phx-change="node-spacing"
+            class="min-w-0 max-w-full flex-1 sm:max-w-64"
+          >
             <div class="flex items-center gap-2">
               <input
                 type="range"
@@ -177,6 +189,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
           <p class="w-28 shrink-0 text-sm leading-tight sm:w-40">Background Image</p>
           <form
+            id="map-background-form"
             phx-change="map-background"
             class="input input-sm min-w-0 max-w-full flex-1 sm:max-w-64"
           >

@@ -74,6 +74,7 @@ defmodule Ztripwire.SyncServerTest do
   end
 
   test "records zeroed history and no stats when ESI is unavailable", %{system: system} do
+    disable_retries()
     Req.Test.stub(__MODULE__, fn conn -> Plug.Conn.send_resp(conn, 503, "") end)
 
     assert :ok = SyncServer.sync_activity()
@@ -89,5 +90,13 @@ defmodule Ztripwire.SyncServerTest do
   test "fetches through the shared ESI client" do
     stub_activity()
     assert {:ok, [%{"system_id" => @solar_system_id}]} = ESI.get_system_jumps()
+  end
+
+  defp disable_retries do
+    previous = Application.get_env(:ztripwire, Ztripwire.ESI)
+    options = previous |> Keyword.fetch!(:req_options) |> Keyword.put(:retry, false)
+
+    Application.put_env(:ztripwire, Ztripwire.ESI, Keyword.put(previous, :req_options, options))
+    on_exit(fn -> Application.put_env(:ztripwire, Ztripwire.ESI, previous) end)
   end
 end

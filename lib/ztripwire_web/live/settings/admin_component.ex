@@ -121,7 +121,11 @@ defmodule ZtripwireWeb.Settings.AdminComponent do
                 No characters yet.
               </li>
             </ul>
-            <form phx-submit="add-mask-member" class="mt-2 flex flex-wrap items-center gap-2">
+            <form
+              id={"add-mask-member-#{mask.id}"}
+              phx-submit="add-mask-member"
+              class="mt-2 flex flex-wrap items-center gap-2"
+            >
               <input type="hidden" name="mask_id" value={mask.id} />
               <input
                 name="eve_id"
@@ -162,6 +166,7 @@ defmodule ZtripwireWeb.Settings.AdminComponent do
               </li>
             </ul>
             <form
+              id={"add-mask-corporation-#{mask.id}"}
               phx-submit="add-mask-corporation"
               class="mt-2 flex flex-wrap items-center gap-2"
             >
