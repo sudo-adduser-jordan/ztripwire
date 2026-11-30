@@ -17,13 +17,27 @@ defmodule Ztripwire.Application do
       Ztripwire.Tracking.PollerSupervisor,
       {Registry, keys: :unique, name: Ztripwire.TrackingRegistry},
       {Task.Supervisor, name: Ztripwire.TaskSupervisor},
-      Ztripwire.SyncServer,
-      {DNSCluster, query: Application.get_env(:ztripwire, :dns_cluster_query) || :ignore},
-      ZtripwireWeb.Endpoint
+      Ztripwire.SyncServer
     ]
+
+    children =
+      children ++
+        client_children() ++
+        [
+          {DNSCluster, query: Application.get_env(:ztripwire, :dns_cluster_query) || :ignore},
+          ZtripwireWeb.Endpoint
+        ]
 
     opts = [strategy: :one_for_one, name: Ztripwire.Supervisor]
     Supervisor.start_link(children, opts)
+  end
+
+  defp client_children do
+    if Ztripwire.Tripwire.Config.enabled?() do
+      [Ztripwire.Tripwire.Supervisor]
+    else
+      []
+    end
   end
 
   @impl true

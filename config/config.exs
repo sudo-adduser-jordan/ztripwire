@@ -29,6 +29,13 @@ config :ztripwire,
   ecto_repos: [Ztripwire.Repo],
   generators: [timestamp_type: :utc_datetime]
 
+config :ztripwire, :client,
+  enabled: false,
+  allowed_hosts: [],
+  allow_http: false,
+  poll_ms: 3_000,
+  read_only: true
+
 config :ztripwire, ZtripwireWeb.Endpoint,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,

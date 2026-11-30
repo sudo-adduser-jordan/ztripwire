@@ -57,6 +57,41 @@ if cloak_key do
     ]
 end
 
+truthy? = fn value ->
+  value
+  |> to_string()
+  |> String.trim()
+  |> String.downcase()
+  |> then(&Enum.member?(["1", "true", "yes", "on"], &1))
+end
+
+client_allowed_hosts =
+  "ZTRIPWIRE_CLIENT_ALLOWED_HOSTS"
+  |> System.get_env()
+  |> to_string()
+  |> String.split(",", trim: true)
+  |> Enum.map(&(&1 |> String.trim() |> String.downcase()))
+  |> Enum.reject(&(&1 == ""))
+
+client_poll_ms =
+  case Integer.parse(to_string(System.get_env("ZTRIPWIRE_CLIENT_POLL_MS"))) do
+    {ms, ""} when ms > 0 -> ms
+    _ -> 3_000
+  end
+
+client_read_only =
+  case System.get_env("ZTRIPWIRE_CLIENT_READ_ONLY") do
+    value when value in [nil, ""] -> true
+    value -> truthy?.(value)
+  end
+
+config :ztripwire, :client,
+  enabled: truthy?.(System.get_env("ZTRIPWIRE_CLIENT")),
+  allowed_hosts: client_allowed_hosts,
+  allow_http: truthy?.(System.get_env("ZTRIPWIRE_CLIENT_ALLOW_HTTP")),
+  poll_ms: client_poll_ms,
+  read_only: client_read_only
+
 if config_env() == :prod do
   cloak_key = System.get_env("ZTRIPWIRE_CLOAK_KEY")
 

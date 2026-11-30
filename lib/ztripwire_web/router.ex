@@ -80,6 +80,10 @@ defmodule ZtripwireWeb.Router do
     plug ZtripwireWeb.Plugs.RateLimit, bucket: :auth, limit: 30, mode: :browser
   end
 
+  pipeline :client do
+    plug ZtripwireWeb.Plugs.RemoteClientGate
+  end
+
   scope "/", ZtripwireWeb do
     pipe_through []
 
@@ -92,6 +96,14 @@ defmodule ZtripwireWeb.Router do
     get "/wormholes", ApiController, :wormholes
     get "/comments", ApiController, :comments
     get "/statistics", ApiController, :statistics
+  end
+
+  scope "/", ZtripwireWeb do
+    pipe_through [:browser, :client]
+
+    live_session :client, on_mount: [{ZtripwireWeb.Live.RemoteGate, :default}] do
+      live "/connect", ConnectLive
+    end
   end
 
   scope "/", ZtripwireWeb do
