@@ -33,12 +33,15 @@ mix test
 
 The landing page links to `/Jita`, which opens the dashboard against an in-memory
 fixture instead of the database: a demo account with two alts and personal, public and
-corporation masks, each with its own chain, signatures and notes. Nothing is persisted
-and no ESI, EVE-Scout or session endpoint is called, so every edit resets on reload.
-Favorites start on the W-space home plus Hek, Perimeter and Sobaseki, so the map
-header's star hangs each favorite off every k-space system on the chain, with that
-system's own jump count and a rebalanced tree (the gate table comes from the SDE, so
-run `task sde` first). Branding, **Include Thera chain /
+corporation masks, each with its own chain, signatures and notes. The demo opens on the
+`Demo Corporation` mask, branded with the bundled default emblem
+(`priv/static/images/alliance-default.png`); that mask carries the 27-system chain
+with the `Demo` and `Trade Hub` tabs, while the personal `Private` mask holds the
+6-system J150500 chain. Nothing is persisted and no ESI, EVE-Scout or session endpoint
+is called, so every edit resets on reload. Favorites start on the W-space home plus Hek,
+Perimeter and Sobaseki, so the map header's star hangs each favorite off every k-space
+system on the chain, with that system's own jump count and a rebalanced tree (the gate
+table comes from the SDE, so run `task sde` first). Branding, **Include Thera chain /
 Refresh EVE-Scout**, **Set destination** and **Open in game** are simulated. Without SSO
 credentials the demo button takes focus and the SSO link is disabled.
 

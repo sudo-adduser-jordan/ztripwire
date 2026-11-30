@@ -25,6 +25,8 @@ defmodule ZtripwireWeb.DemoNoDbTest do
     assert html =~ "Iris Vale"
     assert html =~ "Demo User"
     assert html =~ "24317"
+    assert html =~ "Demo Corporation"
+    assert html =~ "/images/alliance-default.png"
 
     view |> element("#settings-button") |> render_click()
     view |> element("#toggle-row-guides") |> render_click()

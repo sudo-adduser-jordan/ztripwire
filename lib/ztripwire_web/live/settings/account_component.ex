@@ -20,6 +20,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
   attr :presences, :map, default: %{}
   attr :current_user, :map, default: nil
   attr :stats, :map, default: nil
+  attr :demo?, :boolean, default: false
 
   def settings_account_live(assigns) do
     assigns =
@@ -239,6 +240,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
               <.mask_avatar
                 mask={entry}
                 dot={(current_mask?(@mask, entry) && "avatar-online") || "avatar-offline"}
+                demo?={@demo?}
               />
               <div class="min-w-0 flex-1">
                 <div class="truncate text-xs font-semibold">{entry.name}</div>

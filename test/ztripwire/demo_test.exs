@@ -11,8 +11,8 @@ defmodule Ztripwire.DemoTest do
     map = hd(Demo.list_maps_for_mask(state, mask.id))
 
     assert state.character.name == "Demo User"
-    assert mask.kind == "personal"
-    assert mask.name == "Private"
+    assert mask.kind == "corporation"
+    assert mask.name == "Demo Corporation"
     assert map.home_solar_system_id == 31_000_001
     assert map.home_name == "J150321"
 
@@ -57,15 +57,15 @@ defmodule Ztripwire.DemoTest do
     end
 
     [private, public, corporation] = masks
-    assert length(Demo.list_systems(state, private.id)) == 27
+    assert length(Demo.list_systems(state, private.id)) == 6
     assert length(Demo.list_systems(state, public.id)) == 7
-    assert length(Demo.list_systems(state, corporation.id)) == 6
+    assert length(Demo.list_systems(state, corporation.id)) == 27
   end
 
-  test "the private mask carries a second map view" do
+  test "the demo corporation mask carries a second map view" do
     state = Demo.fixture()
-    private = Demo.default_mask(state)
-    maps = Demo.list_maps_for_mask(state, private.id)
+    corporation = Demo.default_mask(state)
+    maps = Demo.list_maps_for_mask(state, corporation.id)
 
     assert Enum.map(maps, & &1.name) == ["Demo", "Trade Hub"]
     [primary, trade_hub] = maps
@@ -277,23 +277,23 @@ defmodule Ztripwire.DemoTest do
 
   test "deleting every map of a mask reseeds only that mask" do
     state = Demo.fixture()
-    private = Demo.default_mask(state)
+    corporation = Demo.default_mask(state)
     public = Enum.find(state.masks, &(&1.kind == "public"))
 
     state =
-      Enum.reduce(Demo.list_maps_for_mask(state, private.id), state, fn map, state ->
+      Enum.reduce(Demo.list_maps_for_mask(state, corporation.id), state, fn map, state ->
         {{:ok, _}, state} = Demo.delete_map_full(state, map)
         state
       end)
 
-    assert Demo.list_maps_for_mask(state, private.id) == []
-    assert length(Demo.list_systems(state, private.id)) == 0
+    assert Demo.list_maps_for_mask(state, corporation.id) == []
+    assert length(Demo.list_systems(state, corporation.id)) == 0
     assert length(Demo.list_systems(state, public.id)) == 7
 
-    {state, fresh} = Demo.reset_map(state, private.id)
+    {state, fresh} = Demo.reset_map(state, corporation.id)
 
-    assert fresh.mask_id == private.id
-    assert [%{name: "Demo"}] = Demo.list_maps_for_mask(state, private.id)
+    assert fresh.mask_id == corporation.id
+    assert [%{name: "Demo"}] = Demo.list_maps_for_mask(state, corporation.id)
     assert length(Demo.list_systems(state, fresh.mask_id)) == 27
     assert length(Demo.list_systems(state, public.id)) == 7
   end
@@ -316,8 +316,8 @@ defmodule Ztripwire.DemoTest do
 
   test "the fixture seeds node activity statistics" do
     state = Demo.fixture()
-    private = Demo.default_mask(state)
-    stats = Demo.list_system_stats(state, private.id)
+    corporation = Demo.default_mask(state)
+    stats = Demo.list_system_stats(state, corporation.id)
 
     assert map_size(stats) > 0
     assert Enum.any?(stats, fn {_id, stat} -> stat.jumps > 0 end)
@@ -458,7 +458,12 @@ defmodule Ztripwire.DemoTest do
 
   test "demo branding selects an account corporation" do
     state = Demo.fixture()
-    assert Demo.branding(state) == nil
+
+    assert %{
+             corporation_id: 98_500_001,
+             name: "Demo Corporation",
+             image_url: "/images/alliance-default.png"
+           } = Demo.branding(state)
 
     corporation = hd(Demo.corporations(state))
     state = Demo.set_branding(state, corporation)

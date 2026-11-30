@@ -76,6 +76,7 @@ defmodule ZtripwireWeb.SettingsComponent do
             presences={@presences}
             current_user={@current_user}
             stats={@stats}
+            demo?={@demo?}
           />
           <MapComponent.settings_map_live
             map_layout={@map_layout}

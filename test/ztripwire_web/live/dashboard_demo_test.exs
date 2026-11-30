@@ -570,6 +570,9 @@ defmodule ZtripwireWeb.Dashboard.DemoTest do
     render_click(view, "switch-mask", %{"id" => "2"})
     assert_push_event(view, "reset-pan", %{x: _, y: _, zoom: _})
 
+    render_click(view, "switch-mask", %{"id" => "4"})
+    assert_push_event(view, "reset-pan", %{x: _, y: _, zoom: _})
+
     render_click(view, "switch-map", %{"id" => "6"})
     assert_push_event(view, "reset-pan", %{x: _, y: _, zoom: _})
 
@@ -587,7 +590,7 @@ defmodule ZtripwireWeb.Dashboard.DemoTest do
     state = Demo.fixture()
     {:ok, view, _html} = live(conn, ~p"/dashboard")
 
-    checks = [{"3", 7, "Thera"}, {"4", 8, "J150500"}, {"2", 6, "Jita"}]
+    checks = [{"3", 7, "Thera"}, {"4", 5, "J150321"}, {"4", 6, "Jita"}, {"2", 8, "J150500"}]
 
     Enum.each(checks, fn {mask_id, map_id, home_name} ->
       render_click(view, "switch-mask", %{"id" => mask_id})
@@ -630,16 +633,16 @@ defmodule ZtripwireWeb.Dashboard.DemoTest do
     assert render(view) =~ "Staging"
     refute Enum.any?(Masks.list_masks(), &(&1.name == "Staging"))
 
-    assert view |> element("#topbar-mask") |> render() =~ "Private"
+    assert view |> element("#topbar-mask") |> render() =~ "Demo Corporation"
 
     render_click(view, "switch-mask", %{"id" => "3"})
 
     assert view |> element("#topbar-mask") |> render() =~ "Public"
     assert render(view) =~ "Thera"
 
-    render_click(view, "switch-mask", %{"id" => "4"})
+    render_click(view, "switch-mask", %{"id" => "2"})
 
-    assert view |> element("#topbar-mask") |> render() =~ "Demo Corporation"
+    assert view |> element("#topbar-mask") |> render() =~ "Private"
     assert render(view) =~ "J150500"
   end
 

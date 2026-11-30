@@ -162,7 +162,7 @@ defmodule Ztripwire.Demo.Fixture do
 
   @favorite_systems [31_000_001, 30_002_053, 30_000_144, 30_001_363]
 
-  @systems [
+  @chain_systems [
     %{
       solar_system_id: 31_000_001,
       name: "J150321",
@@ -222,7 +222,7 @@ defmodule Ztripwire.Demo.Fixture do
     %{unknown: true, solar_system_id: 0, name: "unknown", x: 1_120.0, y: 340.0}
   ]
 
-  @links [
+  @chain_links [
     {0, 1, "O477", "stable", "stable"},
     {1, 2, "N770", "destab", "stable"},
     {2, 3, "E175", "stable", "critical"},
@@ -252,7 +252,7 @@ defmodule Ztripwire.Demo.Fixture do
     {4, 15, "B520", "stable", "stable"}
   ]
 
-  @signatures %{
+  @chain_signatures %{
     0 => [
       %{
         sig_id: "ABC-123",
@@ -800,7 +800,7 @@ defmodule Ztripwire.Demo.Fixture do
     ]
   }
 
-  @corporation_systems [
+  @private_systems [
     %{
       solar_system_id: 31_000_050,
       name: "J150500",
@@ -818,7 +818,7 @@ defmodule Ztripwire.Demo.Fixture do
     %{unknown: true, solar_system_id: 0, name: "unknown", x: 860.0, y: 260.0}
   ]
 
-  @corporation_links [
+  @private_links [
     {0, 1, "B520", "stable", "stable"},
     {0, 2, "B274", "stable", "stable"},
     {0, 3, "N110", "stable", "stable"},
@@ -826,7 +826,7 @@ defmodule Ztripwire.Demo.Fixture do
     {4, 5, "K162", "stable", "stable"}
   ]
 
-  @corporation_signatures %{
+  @private_signatures %{
     0 => [
       %{
         sig_id: "CRP-101",
@@ -930,6 +930,11 @@ defmodule Ztripwire.Demo.Fixture do
       masks: [],
       members: %{},
       mask_corporations: %{},
+      branding: %{
+        corporation_id: @corporation_id,
+        name: @corporation_name,
+        image_url: "/images/alliance-default.png"
+      },
       settings: %UserSettings{favorite_systems: @favorite_systems},
       layouts: [],
       next_id: 10
@@ -940,10 +945,10 @@ defmodule Ztripwire.Demo.Fixture do
     state = seed_mask_corporations(state, masks, now)
 
     [private, public, corporation] = masks
-    {state, private_map} = build_chain(state, private, now, 5)
-    state = add_extra_view(state, private_map, now)
+    {state, corporation_map} = build_chain(state, corporation, now, 5)
+    state = add_extra_view(state, corporation_map, now)
     {state, _map} = build_chain(state, public, now, 7)
-    {state, _map} = build_chain(state, corporation, now, 8)
+    {state, _map} = build_chain(state, private, now, 8)
 
     state
     |> seed_stats(now)
@@ -1125,10 +1130,10 @@ defmodule Ztripwire.Demo.Fixture do
 
   defp template(%Mask{kind: "personal"}) do
     %{
-      map: %{name: "Demo", home_solar_system_id: 31_000_001, home_name: "J150321"},
-      systems: @systems,
-      links: @links,
-      signatures: @signatures,
+      map: %{name: "Private", home_solar_system_id: 31_000_050, home_name: "J150500"},
+      systems: @private_systems,
+      links: @private_links,
+      signatures: @private_signatures,
       notes: []
     }
   end
@@ -1145,14 +1150,10 @@ defmodule Ztripwire.Demo.Fixture do
 
   defp template(%Mask{kind: "corporation"}) do
     %{
-      map: %{
-        name: "Demo Corporation",
-        home_solar_system_id: 31_000_050,
-        home_name: "J150500"
-      },
-      systems: @corporation_systems,
-      links: @corporation_links,
-      signatures: @corporation_signatures,
+      map: %{name: "Demo", home_solar_system_id: 31_000_001, home_name: "J150321"},
+      systems: @chain_systems,
+      links: @chain_links,
+      signatures: @chain_signatures,
       notes: []
     }
   end
@@ -1309,7 +1310,8 @@ defmodule Ztripwire.Demo.Fixture do
   end
 
   defp seed_stats(state, now) do
-    systems = Enum.filter(state.systems, &(&1.mask_id == hd(state.masks).id))
+    corporation = Enum.find(state.masks, &(&1.kind == "corporation"))
+    systems = Enum.filter(state.systems, &(&1.mask_id == corporation.id))
 
     stats =
       [

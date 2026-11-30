@@ -149,7 +149,8 @@ defmodule Ztripwire.Demo do
   end
 
   def default_mask(%State{masks: masks}) do
-    Enum.find(masks, &(&1.kind == "personal")) || List.first(masks)
+    Enum.find(masks, &(&1.kind == "corporation")) ||
+      Enum.find(masks, &(&1.kind == "personal")) || List.first(masks)
   end
 
   def get_mask(%State{} = state, id),
@@ -638,7 +639,11 @@ defmodule Ztripwire.Demo do
   def set_branding(%State{} = state, %{id: id, name: name}) do
     %{
       state
-      | branding: %{corporation_id: id, name: name, image_url: "/images/alliance-default.png"}
+      | branding: %{
+          corporation_id: id,
+          name: name,
+          image_url: "/images/alliance-default.png"
+        }
     }
   end
 

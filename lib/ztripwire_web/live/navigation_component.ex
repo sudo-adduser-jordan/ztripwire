@@ -48,7 +48,9 @@ defmodule ZtripwireWeb.NavigationComponent do
           alt={@branding.name}
           onerror="this.onerror=null;this.src='/images/alliance-default.png'"
         />
-        <span :if={@demo?} class="hidden sm:block text-xs font-semibold">zTripwire</span>
+        <span :if={@demo?} class="hidden sm:block text-xs font-semibold">
+          {if @branding, do: @branding.name, else: "zTripwire"}
+        </span>
       </a>
       <div
         class="m-1 hover:cursor-pointer hover:underline place-content-center flex gap-1 justify-center items-center"
@@ -187,7 +189,12 @@ defmodule ZtripwireWeb.NavigationComponent do
           >
             <li :for={mask <- @masks}>
               <button phx-click="switch-mask" phx-value-id={mask.id}>
-                <.mask_avatar mask={mask} dot={current_dot(mask, @mask)} size="lg" />
+                <.mask_avatar
+                  mask={mask}
+                  dot={current_dot(mask, @mask)}
+                  size="lg"
+                  demo?={@demo?}
+                />
                 {mask.name}
               </button>
             </li>
