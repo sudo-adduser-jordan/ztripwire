@@ -178,12 +178,12 @@ defmodule Ztripwire.DemoTest do
     map = hd(state.maps)
     occupants = Demo.occupants(state, map.mask_id)
 
-    assert length(occupants) == 11
+    assert length(occupants) == 13
 
     per_system = Enum.frequencies_by(occupants, & &1.system_name)
     assert per_system["J150321"] == 4
-    assert per_system["Jita"] == 2
-    assert per_system["Amarr"] == 1
+    assert per_system["Jita"] == 3
+    assert per_system["Amarr"] == 2
     assert per_system["Dodixie"] == 1
     assert per_system["Rens"] == 1
     assert per_system["J150323"] == 1
@@ -210,7 +210,7 @@ defmodule Ztripwire.DemoTest do
       Demo.update_character(state, state.character.id, fn _ -> %{character_on_chain: false} end)
 
     occupants = Demo.occupants(state, map.mask_id)
-    assert length(occupants) == 10
+    assert length(occupants) == 12
     refute Enum.any?(occupants, &(&1.character_name == "Demo User"))
 
     {_result, state} = Demo.set_tracking(state, false)

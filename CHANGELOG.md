@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Every character registered to the account now shows on the map unless it is
+  toggled off, instead of only the single tracked character.
+- Characters parked in an off-chain system keep their occupant badge when Known
+  space renders that system as a view-only node.
+
+### Changed
+
+- Tracking is a per-character map visibility flag again; the topbar name and
+  system follow the logged-in character.
+- A one-time migration resets `characters.tracked` so characters hidden by the
+  old single-tracking rule become visible again.
+
 ## 0.0.1 — 2026-11-29
 
 First release.

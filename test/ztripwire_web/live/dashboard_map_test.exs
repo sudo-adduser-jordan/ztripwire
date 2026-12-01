@@ -63,7 +63,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert map_html =~ ~r|>\s*2\s*</text>|
   end
 
-  test "personal chains only show the session characters as occupants", %{
+  test "personal chains show every tracked account character as an occupant", %{
     conn: conn,
     character: character
   } do
@@ -101,8 +101,35 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     map_html = view |> element("#map") |> render()
     assert map_html =~ "Kariyo Astrien"
-    refute map_html =~ "Corp Mate"
-    refute map_html =~ "Foreign Pilot"
+    assert map_html =~ "Corp Mate"
+    assert map_html =~ "Foreign Pilot"
+  end
+
+  test "toggling one character off hides only that character", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, other} = Accounts.upsert_character(%{eve_id: 42_611, name: "Second Account Pilot"})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    {:ok, _} = Ztripwire.Tracking.TestPresence.ensure_started(character, map, system)
+    {:ok, _} = Ztripwire.Tracking.TestPresence.ensure_started(other, map, system)
+
+    render_click(view, "refresh-occupants", %{})
+
+    map_html = view |> element("#map") |> render()
+    assert map_html =~ "Kariyo Astrien"
+    assert map_html =~ "Second Account Pilot"
+
+    render_click(view, "toggle-character-tracked", %{"id" => to_string(other.id)})
+    render_click(view, "refresh-occupants", %{})
+
+    map_html = view |> element("#map") |> render()
+    assert map_html =~ "Kariyo Astrien"
+    refute map_html =~ "Second Account Pilot"
   end
 
   test "tracked characters without an active dashboard do not show as occupants", %{
@@ -1489,6 +1516,11 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
       character_on_chain: true
     })
 
+    Ztripwire.Tracking.Presence.add_viewer(other.eve_id, self(), %{
+      mask_id: mask.id,
+      map_id: map.id
+    })
+
     {:ok, _view, html} = live(login(conn, character), ~p"/dashboard")
 
     refute html =~ "J150777"
@@ -1499,6 +1531,11 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     assert html =~ "J150777"
     assert has_element?(all_view, "#node--31000777[data-ephemeral='true']")
+
+    render_click(all_view, "refresh-occupants", %{})
+
+    assert has_element?(all_view, "#occupant-tip--31000777")
+    assert has_element?(all_view, "#occupant-tips foreignobject", "Alt Pilot")
     refute Mapping.get_system_by_solar(mask.id, 31_000_777)
 
     assert render_click(all_view, "switch-map", %{"id" => to_string(map.id)}) =~ "J150777"
@@ -1619,7 +1656,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert toggle =~ "Auto-mapper on for tracked characters"
   end
 
-  test "the A button toggles auto-mapper for the tracked character", %{
+  test "the A button toggles auto-mapper for every tracked character", %{
     conn: conn,
     character: character
   } do
@@ -1639,14 +1676,15 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     view |> element("#toggle-automapper") |> render_click()
 
     refute Accounts.get_character(character.id).automapper
-    assert Accounts.get_character(other.id).automapper
+    refute Accounts.get_character(other.id).automapper
     assert Accounts.get_character(untracked.id).automapper
-    assert render(view) =~ "Auto-mapper off for 1 character"
+    assert render(view) =~ "Auto-mapper off for 2 characters"
 
     view |> element("#toggle-automapper") |> render_click()
 
     assert Accounts.get_character(character.id).automapper
-    assert render(view) =~ "Auto-mapper on for 1 character"
+    assert Accounts.get_character(other.id).automapper
+    assert render(view) =~ "Auto-mapper on for 2 characters"
   end
 
   test "the A button is disabled when no characters are tracked", %{

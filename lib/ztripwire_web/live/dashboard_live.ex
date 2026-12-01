@@ -80,8 +80,6 @@ defmodule ZtripwireWeb.DashboardLive do
   defp ensure_character_pollers(%{assigns: %{demo?: true}} = socket), do: socket
 
   defp ensure_character_pollers(socket) do
-    socket = enforce_single_tracked(socket)
-
     socket.assigns[:characters]
     |> List.wrap()
     |> Enum.reject(&(&1.eve_id == @demo_character_eve_id))
@@ -144,10 +142,79 @@ defmodule ZtripwireWeb.DashboardLive do
               do: occupants,
               else: Enum.filter(occupants, &active_occupant?(&1, socket, map))
 
-          Enum.map(occupants, &put_ship_type_name(&1, presences))
+          occupants =
+            occupants
+            |> Kernel.++(view_only_occupants(socket, map, occupants))
+            |> Enum.map(&put_ship_type_name(&1, presences))
+
+          occupants
       end
 
     assign(socket, :occupants, occupants)
+  end
+
+  defp view_only_occupants(socket, map, occupants) do
+    if socket.assigns[:show_all] do
+      system_ids =
+        data(socket)
+        |> Data.list_systems(map.mask_id)
+        |> Map.new(&{&1.solar_system_id, &1.id})
+
+      occupied_eve_ids = MapSet.new(occupants, & &1.eve_id)
+
+      socket.assigns[:characters]
+      |> List.wrap()
+      |> Enum.flat_map(fn character ->
+        with true <- Map.get(character, :tracked, true) != false,
+             true <- Map.get(character, :character_on_chain, true) != false,
+             solar when is_integer(solar) <- character_solar(socket.assigns, character),
+             false <- MapSet.member?(occupied_eve_ids, character.eve_id) do
+          presence = character_presence(socket.assigns, character)
+          ship? = Map.get(character, :ship_on_chain, true) != false
+
+          occupant = %{
+            character_name: character.name,
+            eve_id: character.eve_id,
+            corporation_id: character.corporation_id,
+            alliance_id: character.alliance_id,
+            solar_system_id: solar,
+            system_id: Map.get(system_ids, solar, -solar),
+            system_name: character_system_name(socket.assigns, character, solar),
+            ship_name: if(ship?, do: presence[:ship_name]),
+            ship_type_id: if(ship?, do: presence[:ship_type_id])
+          }
+
+          if occupant_visible?(occupant, socket, map), do: [occupant], else: []
+        else
+          _ -> []
+        end
+      end)
+    else
+      []
+    end
+  end
+
+  defp occupant_visible?(occupant, %{assigns: %{demo?: true}} = socket, _map) do
+    mask_member?(occupant, socket.assigns[:mask])
+  end
+
+  defp occupant_visible?(occupant, socket, map) do
+    mask_member?(occupant, socket.assigns[:mask]) and active_occupant?(occupant, socket, map)
+  end
+
+  defp character_presence(assigns, character) do
+    case Tracking.presence(character.eve_id) do
+      %{} = presence when map_size(presence) > 0 -> presence
+      _ -> Map.get(assigns[:presences] || %{}, character.eve_id, %{})
+    end
+  end
+
+  defp character_system_name(assigns, character, solar) do
+    location = Map.get(assigns[:known_space_locations] || %{}, character.eve_id, %{})
+    presence = character_presence(assigns, character)
+
+    location[:system_name] || presence[:system_name] || Systems.name_for(solar) ||
+      "System #{solar}"
   end
 
   defp put_ship_type_name(occupant, presences) do
@@ -248,8 +315,8 @@ defmodule ZtripwireWeb.DashboardLive do
   defp assign_demo_presence(socket) do
     state = socket.assigns.demo_state
     presences = Demo.presences(state)
-    tracked = tracked_character(socket) || socket.assigns.character
-    presence = tracked && Map.get(presences, tracked.eve_id, %{})
+    current = socket.assigns.character
+    presence = current && Map.get(presences, current.eve_id, %{})
 
     known_space_locations =
       state
@@ -1392,32 +1459,21 @@ defmodule ZtripwireWeb.DashboardLive do
 
   def handle_event("toggle-character-tracked", %{"id" => id}, socket) do
     with {char_id, ""} <- Integer.parse(to_string(id)),
-         %{} = character <- Enum.find(socket.assigns.characters, &(&1.id == char_id)) do
-      track? = !tracked?(character)
-
-      {updates, data} =
-        Enum.reduce(socket.assigns.characters, {%{}, data(socket)}, fn other, {updates, data} ->
-          target? = track? and other.id == character.id
-
-          case Data.update_character(data, other.id, fn _ -> %{tracked: target?} end) do
-            {{:ok, updated}, data} -> {Map.put(updates, updated.id, updated), data}
-            {{:error, _}, data} -> {updates, data}
-          end
-        end)
-
-      characters = Enum.map(socket.assigns.characters, &Map.get(updates, &1.id, &1))
-
+         %{} = character <- Enum.find(socket.assigns.characters, &(&1.id == char_id)),
+         {{:ok, updated}, data} <-
+           Data.update_character(data(socket), character.id, fn _ ->
+             %{tracked: !tracked?(character)}
+           end) do
       socket =
         socket
         |> put_data(data)
-        |> assign(:characters, characters)
+        |> assign(:characters, replace_character(socket.assigns.characters, updated))
         |> then(fn socket ->
-          case Map.get(updates, socket.assigns.character.id) do
-            nil -> socket
-            updated -> assign(socket, :character, updated)
-          end
+          if socket.assigns.character && socket.assigns.character.id == updated.id,
+            do: assign(socket, :character, updated),
+            else: socket
         end)
-        |> sync_tracked_characters(updates)
+        |> sync_character_tracking(updated)
         |> refresh_occupants()
         |> refresh_demo_presence()
 
@@ -2560,7 +2616,8 @@ defmodule ZtripwireWeb.DashboardLive do
     assigns[:characters]
     |> List.wrap()
     |> Enum.reduce({seen, []}, fn character, {seen, systems} ->
-      with true <- Map.get(character, :character_on_chain, true) != false,
+      with true <- Map.get(character, :tracked, true) != false,
+           true <- Map.get(character, :character_on_chain, true) != false,
            solar when is_integer(solar) <- character_solar(assigns, character),
            false <- MapSet.member?(seen, solar) do
         system = character_system(assigns, character, solar)
@@ -4973,70 +5030,12 @@ defmodule ZtripwireWeb.DashboardLive do
   defp tracked?(%{tracked: false}), do: false
   defp tracked?(_character), do: true
 
-  defp enforce_single_tracked(socket) do
-    case tracked_characters(socket) do
-      [] ->
-        socket
-
-      [_one] ->
-        socket
-
-      tracked ->
-        keep =
-          Enum.find(tracked, &(&1.id == socket.assigns.character.id)) || hd(tracked)
-
-        {updates, data} =
-          Enum.reduce(socket.assigns.characters, {%{}, data(socket)}, fn character,
-                                                                         {updates, data} ->
-            target? = character.id == keep.id
-
-            case Data.update_character(data, character.id, fn _ -> %{tracked: target?} end) do
-              {{:ok, updated}, data} -> {Map.put(updates, updated.id, updated), data}
-              {{:error, _}, data} -> {updates, data}
-            end
-          end)
-
-        Enum.each(updates, fn {_id, character} ->
-          unless tracked?(character) do
-            Tracking.remove_viewer(character)
-          end
-        end)
-
-        socket
-        |> put_data(data)
-        |> assign(:characters, Enum.map(socket.assigns.characters, &Map.get(updates, &1.id, &1)))
-        |> then(fn socket ->
-          case Map.get(updates, socket.assigns.character.id) do
-            nil -> socket
-            updated -> assign(socket, :character, updated)
-          end
-        end)
-    end
-  end
-
-  defp sync_tracked_characters(socket, updates) do
-    Enum.reduce(updates, socket, fn {_id, character}, socket ->
-      sync_character_tracking(socket, character)
-    end)
-  end
-
   defp tracked_characters(%{assigns: assigns}), do: tracked_characters(assigns[:characters])
 
   defp tracked_characters(characters) do
     characters
     |> List.wrap()
     |> Enum.filter(&tracked?/1)
-  end
-
-  defp tracked_character_name(characters, fallback) do
-    case Enum.find(List.wrap(characters), &tracked?/1) do
-      %{name: name} -> name
-      _ -> fallback && fallback.name
-    end
-  end
-
-  defp tracked_character(socket) do
-    Enum.find(List.wrap(socket.assigns[:characters]), &tracked?/1)
   end
 
   defp automapper_on?(%{automapper: false}), do: false
@@ -5090,7 +5089,7 @@ defmodule ZtripwireWeb.DashboardLive do
   defp request_topbar_data(socket) do
     if topbar_esi_enabled?() do
       pid = self()
-      character = tracked_character(socket) || socket.assigns.character
+      character = socket.assigns.character
       characters = socket.assigns.characters
       show_all = socket.assigns[:show_all]
 

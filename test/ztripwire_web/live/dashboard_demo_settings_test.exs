@@ -176,7 +176,7 @@ defmodule ZtripwireWeb.Dashboard.DemoSettingsTest do
     assert html =~ "Mask administration"
   end
 
-  test "demo dropdowns dot the tracked user and mask green", %{conn: conn} do
+  test "demo dropdowns dot the tracked characters and mask green", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/dashboard")
 
     assert has_element?(
@@ -186,12 +186,12 @@ defmodule ZtripwireWeb.Dashboard.DemoSettingsTest do
 
     assert has_element?(
              view,
-             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='2'] .avatar-offline"
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='2'] .avatar-online"
            )
 
     assert has_element?(
              view,
-             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='3'] .avatar-offline"
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='3'] .avatar-online"
            )
   end
 

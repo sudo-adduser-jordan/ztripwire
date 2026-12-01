@@ -30,7 +30,7 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
     assert Ztripwire.Tracking.Presence.viewers(other.eve_id) == 0
   end
 
-  test "account card outlines toggle tracking and swap the active viewer", %{
+  test "account card outlines toggle tracking independently per character", %{
     conn: conn,
     character: character
   } do
@@ -54,33 +54,33 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
     render_click(view, "settings-tab", %{"tab" => "account"})
 
     assert has_element?(view, "#character-card-#{character.id}[aria-pressed='true']")
-    assert has_element?(view, "#character-card-#{other.id}[aria-pressed='false']")
+    assert has_element?(view, "#character-card-#{other.id}[aria-pressed='true']")
     assert has_element?(view, "#character-card-#{character.id}.border-success")
-    refute has_element?(view, "#character-card-#{other.id}.border-success")
-    assert Ztripwire.Tracking.Presence.viewers(character.eve_id) > 0
-    assert Ztripwire.Tracking.Presence.viewers(other.eve_id) == 0
-
-    view
-    |> element("#character-card-#{other.id} button[phx-click='toggle-character-tracked']")
-    |> render_click()
-
-    assert Accounts.get_character(other.id).tracked
-    refute Accounts.get_character(character.id).tracked
-    assert Ztripwire.Tracking.tracking?(other)
-    assert Ztripwire.Tracking.tracking?(character)
-    assert Ztripwire.Tracking.Presence.viewers(other.eve_id) > 0
-    assert Ztripwire.Tracking.Presence.viewers(character.eve_id) == 0
     assert has_element?(view, "#character-card-#{other.id}.border-success")
-    refute has_element?(view, "#character-card-#{character.id}.border-success")
+    assert Ztripwire.Tracking.Presence.viewers(character.eve_id) > 0
+    assert Ztripwire.Tracking.Presence.viewers(other.eve_id) > 0
 
     view
     |> element("#character-card-#{other.id} button[phx-click='toggle-character-tracked']")
     |> render_click()
 
     refute Accounts.get_character(other.id).tracked
+    assert Accounts.get_character(character.id).tracked
     assert Ztripwire.Tracking.tracking?(other)
+    assert Ztripwire.Tracking.tracking?(character)
     assert Ztripwire.Tracking.Presence.viewers(other.eve_id) == 0
+    assert Ztripwire.Tracking.Presence.viewers(character.eve_id) > 0
     refute has_element?(view, "#character-card-#{other.id}.border-success")
+    assert has_element?(view, "#character-card-#{character.id}.border-success")
+
+    view
+    |> element("#character-card-#{other.id} button[phx-click='toggle-character-tracked']")
+    |> render_click()
+
+    assert Accounts.get_character(other.id).tracked
+    assert Ztripwire.Tracking.tracking?(other)
+    assert Ztripwire.Tracking.Presence.viewers(other.eve_id) > 0
+    assert has_element?(view, "#character-card-#{other.id}.border-success")
   end
 
   test "the portrait toggles on-chain visibility and the whole row toggles tracking", %{
@@ -518,7 +518,7 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
              ~r/<dt class="whitespace-nowrap opacity-70">Logins<\/dt>\s*<dd class="whitespace-nowrap">33<\/dd>/
   end
 
-  test "only one character dot is tracked and the topbar name follows it", %{
+  test "topbar dots follow per-character tracking and the name follows the session character", %{
     conn: conn,
     character: character
   } do
@@ -539,7 +539,7 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
 
     assert has_element?(
              view,
-             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{other.id}'] .avatar-offline"
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{other.id}'] .avatar-online"
            )
 
     assert has_element?(view, "#topbar .dropdown-start button", character.name)
@@ -550,18 +550,18 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
 
     assert has_element?(
              view,
-             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{other.id}'] .avatar-online"
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{other.id}'] .avatar-offline"
            )
 
     assert has_element?(
              view,
-             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{character.id}'] .avatar-offline"
+             "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{character.id}'] .avatar-online"
            )
 
-    assert has_element?(view, "#topbar .dropdown-start button", "Other Char")
+    assert has_element?(view, "#topbar .dropdown-start button", character.name)
   end
 
-  test "account cards show every character's ship and location and switch on selection", %{
+  test "account cards show every character's ship and location", %{
     conn: conn,
     character: character
   } do
@@ -619,8 +619,8 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
     assert other_card =~ "https://images.evetech.net/types/81047/render?size=64"
     assert other_card =~ ~s(class="size-8 object-contain")
     assert other_card =~ "Offline"
-    assert other_card =~ "avatar avatar-offline"
-    refute other_card =~ "border-success"
+    assert other_card =~ "avatar avatar-online"
+    assert other_card =~ "border-success"
 
     assert other_card =~
              ~s(phx-click="toggle-character-tracked")
@@ -683,10 +683,10 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
     |> render_click()
 
     assert has_element?(view, "#settings-widget")
-    assert has_element?(view, "#character-card-#{other.id}.border-success")
-    refute has_element?(view, "#character-card-#{character.id}.border-success")
-    assert Accounts.get_character(other.id).tracked
-    refute Accounts.get_character(character.id).tracked
+    refute has_element?(view, "#character-card-#{other.id}.border-success")
+    assert has_element?(view, "#character-card-#{character.id}.border-success")
+    refute Accounts.get_character(other.id).tracked
+    assert Accounts.get_character(character.id).tracked
   end
 
   test "the selected mask survives a reload", %{conn: conn, character: character} do

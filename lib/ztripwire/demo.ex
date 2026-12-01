@@ -799,7 +799,7 @@ defmodule Ztripwire.Demo do
     }
 
     state = add_character_to_masks(state, character)
-    state = set_tracked_character(state, character.id)
+    {_result, state} = update_character(state, character.id, fn _ -> %{tracked: true} end)
     {{:ok, character}, state}
   end
 
@@ -832,7 +832,6 @@ defmodule Ztripwire.Demo do
             state
           end
 
-        state = ensure_single_tracked(state)
         {{:ok, character}, state}
     end
   end
@@ -1561,37 +1560,6 @@ defmodule Ztripwire.Demo do
   end
 
   defp character_belongs_to_mask?(_mask, _character), do: false
-
-  defp ensure_single_tracked(%State{} = state) do
-    case Enum.filter(state.characters, &tracked_character?/1) do
-      [] ->
-        case List.first(state.characters) do
-          nil -> state
-          first -> set_tracked_character(state, first.id)
-        end
-
-      [_one] ->
-        state
-
-      tracked ->
-        keep =
-          Enum.find(tracked, &(state.character && &1.id == state.character.id)) || hd(tracked)
-
-        set_tracked_character(state, keep.id)
-    end
-  end
-
-  defp tracked_character?(%Character{tracked: false}), do: false
-  defp tracked_character?(%Character{}), do: true
-
-  defp set_tracked_character(%State{} = state, id) do
-    Enum.reduce(state.characters, state, fn character, state ->
-      {_result, state} =
-        update_character(state, character.id, fn _ -> %{tracked: character.id == id} end)
-
-      state
-    end)
-  end
 
   defp paired_signatures(%Signature{site_type: "wormhole"} = signature, state) do
     with code when not is_nil(code) <- SigParser.wormhole_code(signature.type_name),
