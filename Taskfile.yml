@@ -1,0 +1,492 @@
+version: '3'
+silent: true
+output: group
+set: [errexit, nounset, pipefail]
+dotenv: [.env]
+
+vars:
+  BLUE: '{{if .NO_COLOR}}{{else}}\033[1;34m{{end}}'
+  GREEN: '{{if .NO_COLOR}}{{else}}\033[1;32m{{end}}'
+  YELLOW: '{{if .NO_COLOR}}{{else}}\033[1;33m{{end}}'
+  RED: '{{if .NO_COLOR}}{{else}}\033[1;31m{{end}}'
+  CYAN: '{{if .NO_COLOR}}{{else}}\033[1;36m{{end}}'
+  RESET: '\033[0m'
+  SDE_URL: https://developers.eveonline.com/static-data/eve-online-static-data-latest-jsonl.zip
+  SDE_ZIP: priv/sde/eve-online-static-data-latest-jsonl.zip
+  SDE_ETAG: priv/sde/sde.etag
+  DOCKER_IMAGE: '{{.DOCKER_IMAGE | default "ztripwire:local"}}'
+  DOCKER_DATA: '{{.DOCKER_DATA | default "ztripwire-data"}}'
+  DOCKER_SECRETS: '{{.DOCKER_SECRETS | default "ztripwire-secrets"}}'
+  DOCKER_CONTAINER: ztripwire
+
+tasks:
+  check:
+    internal: true
+    preconditions:
+      - sh: command -v mix >/dev/null 2>&1
+        msg: Elixir and Mix are required
+      - sh: command -v curl >/dev/null 2>&1
+        msg: curl is required
+    cmds:
+      - 'true'
+
+  secrets:
+    desc: Generate missing development or production secrets under priv/secrets
+    vars:
+      TARGET_ENV: '{{.TARGET_ENV | default "dev"}}'
+    cmds:
+      - |
+        target_env="{{.TARGET_ENV}}"
+        dir="priv/secrets/$target_env"
+
+        if [ "$target_env" != "dev" ] && [ "$target_env" != "prod" ]; then
+          printf '%b[secrets]%b %bunknown environment: %s (expected dev or prod)%b\n' \
+            '{{.RED}}' '{{.RESET}}' '{{.CYAN}}' "$target_env" '{{.RESET}}'
+          exit 1
+        fi
+
+        install -d -m 700 priv/secrets "$dir"
+        chmod 700 priv/secrets "$dir"
+
+        ensure_secret() {
+          name="$1"
+          bytes="$2"
+          env_name="$3"
+          env_value="$4"
+          file="$dir/$name"
+
+          if [ -s "$file" ]; then
+            stored="$(cat "$file")"
+            if [ -n "$env_value" ] && [ "$stored" != "$env_value" ]; then
+              printf '%b[secrets]%b %b%s overrides %s; the stored value differs%b\n' \
+                '{{.YELLOW}}' '{{.RESET}}' '{{.CYAN}}' "$env_name" "$file" '{{.RESET}}'
+            fi
+            chmod 600 "$file"
+            return 0
+          fi
+
+          if [ -n "$env_value" ]; then
+            value="$env_value"
+            action="stored $env_name in"
+          elif [ "$target_env" = "dev" ] && [ "$name" = "cloak_key" ] && [ -f priv/db/ztripwire-dev.db ]; then
+            value="u2KOwkvRL9KJwyer7hu1+QYL89dFoMWivjrj+UNnd3I="
+            action="seeded the previous development key into"
+          elif [ "$target_env" = "prod" ] && [ "$name" = "cloak_key" ] && [ -f priv/db/ztripwire-prod.db ]; then
+            printf '%b[secrets]%b %bpriv/db/ztripwire-prod.db exists but %s is missing.%b\n' \
+              '{{.RED}}' '{{.RESET}}' '{{.CYAN}}' "$file" '{{.RESET}}'
+            printf '%b[secrets]%b Set ZTRIPWIRE_CLOAK_KEY to the key that encrypted it,\n' \
+              '{{.RED}}' '{{.RESET}}'
+            printf '%b[secrets]%b or restore %s. Refusing to generate a new key:\n' \
+              '{{.RED}}' '{{.RESET}}' "$file"
+            printf '%b[secrets]%b stored ESI refresh tokens would become unreadable.\n' \
+              '{{.RED}}' '{{.RESET}}'
+            exit 1
+          else
+            value="$(head -c "$bytes" /dev/urandom | base64 | tr -d '\n')"
+            action="generated"
+          fi
+
+          tmp="$file.tmp.$$"
+          install -m 600 /dev/null "$tmp"
+          printf '%s' "$value" > "$tmp"
+          chmod 600 "$tmp"
+
+          if ln "$tmp" "$file" 2>/dev/null; then
+            rm -f "$tmp"
+            printf '%b[secrets]%b %b%s %s (0600)%b\n' \
+              '{{.BLUE}}' '{{.RESET}}' '{{.CYAN}}' "$action" "$file" '{{.RESET}}'
+          else
+            rm -f "$tmp"
+
+            if [ -s "$file" ]; then
+              chmod 600 "$file"
+              printf '%b[secrets]%b %bkept %s%b\n' \
+                '{{.BLUE}}' '{{.RESET}}' '{{.CYAN}}' "$file" '{{.RESET}}'
+            else
+              printf '%s' "$value" > "$file"
+              chmod 600 "$file"
+              printf '%b[secrets]%b %brecovered empty %s (0600)%b\n' \
+                '{{.BLUE}}' '{{.RESET}}' '{{.CYAN}}' "$file" '{{.RESET}}'
+            fi
+          fi
+        }
+
+        ensure_secret "cloak_key" 32 "ZTRIPWIRE_CLOAK_KEY" "${ZTRIPWIRE_CLOAK_KEY:-}"
+        ensure_secret "phx_secret_key_base" 64 "PHX_SECRET_KEY_BASE" "${PHX_SECRET_KEY_BASE:-}"
+
+  sde:
+    internal: true
+    desc: Refresh the JSONL SDE archive when its ETag changed
+    vars:
+      TAG: '{{.TAG | default "sde"}}'
+      MODE: '{{.MODE | default "warn"}}'
+    cmds:
+      - |
+        tmp="{{.SDE_ZIP}}.part"
+        new="{{.SDE_ETAG}}.new"
+        rm -f "$tmp" "$new"
+        printf '%b[%s]%b %bcurl {{.SDE_URL}}%b\n' '{{.BLUE}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' '{{.RESET}}'
+        code=$(curl --location --silent --show-error --retry 2 --retry-delay 2 --connect-timeout 15 --max-time 900 --etag-save "$new" --etag-compare "{{.SDE_ETAG}}" -o "$tmp" -w '%{http_code}' "{{.SDE_URL}}" || true)
+        case "$code" in
+          200)
+            if [ "$(head -c 2 "$tmp" 2>/dev/null)" = "PK" ]; then
+              mv "$tmp" "{{.SDE_ZIP}}"
+              mv "$new" "{{.SDE_ETAG}}"
+              printf '%b[%s]%b %bsaved {{.SDE_ZIP}}%b\n' '{{.GREEN}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' '{{.RESET}}'
+            else
+              rm -f "$tmp" "$new"
+              printf '%b[%s]%b %bdownload is not a zip archive (HTTP 200)%b\n' '{{.YELLOW}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' '{{.RESET}}'
+              if [ "{{.MODE}}" = "strict" ]; then exit 1; fi
+              printf '%b[%s]%b %bcontinuing with the existing SDE%b\n' '{{.YELLOW}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' '{{.RESET}}'
+            fi
+            ;;
+          304)
+            rm -f "$tmp"
+            mv "$new" "{{.SDE_ETAG}}" 2>/dev/null || true
+            printf '%b[%s]%b %bunchanged (HTTP 304)%b\n' '{{.GREEN}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' '{{.RESET}}'
+            ;;
+          *)
+            rm -f "$tmp" "$new"
+            printf '%b[%s]%b %bdownload failed (HTTP %s)%b\n' '{{.YELLOW}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' "${code:-000}" '{{.RESET}}'
+            if [ "{{.MODE}}" = "strict" ]; then exit 1; fi
+            printf '%b[%s]%b %bcontinuing with the existing SDE%b\n' '{{.YELLOW}}' '{{.TAG}}' '{{.RESET}}' '{{.CYAN}}' '{{.RESET}}'
+            ;;
+        esac
+
+  prod:
+    internal: true
+    env:
+      MIX_ENV: prod
+    requires:
+      vars: [ARGS]
+    cmds:
+      - task: secrets
+        vars: {TARGET_ENV: prod}
+      - mix {{.ARGS}}
+
+  serve-prod:
+    internal: true
+    env:
+      MIX_ENV: prod
+    cmds:
+      - task: secrets
+        vars: {TARGET_ENV: prod}
+      - |
+        sh -c 'setsid nohup mix phx.server > logs/prod.log 2>&1 &
+        pid=$!
+        for _ in $(seq 1 1800); do
+          if curl -fsS -o /dev/null "http://localhost:4000/health" 2>/dev/null; then
+            exit 0
+          fi
+          if ! kill -0 "$pid" 2>/dev/null; then
+            printf "%b[start]%b server exited during boot\n" "{{.RED}}" "{{.RESET}}"
+            tail -20 logs/prod.log
+            exit 1
+          fi
+          sleep 0.2
+        done
+        printf "%b[start]%b server did not answer on port 4000\n" "{{.RED}}" "{{.RESET}}"
+        tail -20 logs/prod.log
+        exit 1'
+
+  install:
+    desc: Install Elixir, Node, and asset dependencies
+    deps: [check]
+    preconditions:
+      - sh: command -v npm >/dev/null 2>&1
+        msg: Node and npm are required
+    cmds:
+      - echo -e "{{.BLUE}}[install]{{.RESET}} {{.CYAN}}mix deps.get{{.RESET}}"
+      - mix deps.get
+      - echo -e "{{.BLUE}}[install]{{.RESET}} {{.CYAN}}mix assets.setup{{.RESET}}"
+      - mix assets.setup
+      - echo -e "{{.BLUE}}[install]{{.RESET}} {{.CYAN}}npm ci in assets{{.RESET}}"
+      - npm ci --prefix assets
+      - echo -e "{{.GREEN}}[install]{{.RESET}} dependencies installed"
+
+  update:
+    desc: Update Elixir and Node dependencies
+    cmds:
+      - echo -e "{{.BLUE}}[update]{{.RESET}} {{.CYAN}}mix deps.update --all{{.RESET}}"
+      - mix deps.update --all
+      - echo -e "{{.BLUE}}[update]{{.RESET}} {{.CYAN}}npm update in assets{{.RESET}}"
+      - npm update --prefix assets
+      - echo -e "{{.GREEN}}[update]{{.RESET}} dependencies updated"
+
+  remove:
+    desc: Remove build artifacts and installed dependencies
+    cmds:
+      - echo -e "{{.YELLOW}}[remove]{{.RESET}} {{.CYAN}}rm -rf _build deps assets/node_modules priv/static/assets cover{{.RESET}}"
+      - rm -rf _build deps assets/node_modules priv/static/assets cover
+      - echo -e "{{.GREEN}}[remove]{{.RESET}} artifacts removed"
+
+  setup:
+    desc: First-time setup of dependencies, SDE, database, assets, and log directories
+    cmds:
+      - task: install
+      - task: secrets
+        vars: {TARGET_ENV: dev}
+      - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mkdir -p priv/sde logs/test logs/errors{{.RESET}}"
+      - mkdir -p priv/sde logs/test logs/errors
+      - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}chmod 600 .env priv/db/*.db{{.RESET}}"
+      - '[ -f .env ] && chmod 600 .env || true'
+      - 'chmod 600 priv/db/*.db 2>/dev/null || true'
+      - task: sde
+        vars: {TAG: setup, MODE: strict}
+      - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix ztripwire.build_wormhole_systems{{.RESET}}"
+      - mix ztripwire.build_wormhole_systems
+      - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix ecto.setup{{.RESET}}"
+      - mix ecto.setup
+      - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
+      - mix ztripwire.sync_sde
+      - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix assets.build{{.RESET}}"
+      - mix assets.build
+      - echo -e "{{.GREEN}}[setup]{{.RESET}} setup complete"
+
+  migrate:
+    desc: Migrate the dev and test databases, backfill system data, and sync the SDE
+    deps: [check]
+    cmds:
+      - task: secrets
+        vars: {TARGET_ENV: dev}
+      - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
+      - mix ecto.migrate
+      - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
+      - mix ztripwire.backfill_system_data
+      - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
+      - mix ztripwire.sync_sde
+      - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}MIX_ENV=test mix ecto.migrate{{.RESET}}"
+      - MIX_ENV=test mix ecto.migrate
+      - echo -e "{{.GREEN}}[migrate]{{.RESET}} migrations complete"
+
+  migrate:prod:
+    desc: Migrate the production database, backfill system data, and sync the SDE
+    cmds:
+      - echo -e "{{.BLUE}}[migrate:prod]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
+      - task: prod
+        vars: {ARGS: ecto.migrate}
+      - echo -e "{{.BLUE}}[migrate:prod]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
+      - task: prod
+        vars: {ARGS: ztripwire.backfill_system_data}
+      - echo -e "{{.BLUE}}[migrate:prod]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
+      - task: prod
+        vars: {ARGS: ztripwire.sync_sde}
+      - echo -e "{{.GREEN}}[migrate:prod]{{.RESET}} production migrations complete"
+
+  start:
+    desc: Restart the production server in the background
+    deps: [check]
+    cmds:
+      - task: stop
+      - mkdir -p logs priv/sde
+      - task: sde
+        vars: {TAG: start}
+      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}database migrations{{.RESET}}"
+      - task: prod
+        vars: {ARGS: ecto.migrate}
+      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}system data backfill{{.RESET}}"
+      - task: prod
+        vars: {ARGS: ztripwire.backfill_system_data}
+      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}SDE sync{{.RESET}}"
+      - task: prod
+        vars: {ARGS: ztripwire.sync_sde}
+      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}MIX_ENV=prod mix tailwind ztripwire --minify{{.RESET}}"
+      - task: prod
+        vars: {ARGS: 'tailwind ztripwire --minify'}
+      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}MIX_ENV=prod mix esbuild ztripwire --minify{{.RESET}}"
+      - task: prod
+        vars: {ARGS: 'esbuild ztripwire --minify'}
+      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}MIX_ENV=prod mix phx.digest{{.RESET}}"
+      - task: prod
+        vars: {ARGS: phx.digest}
+      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}mix phx.server on port 4000{{.RESET}}"
+      - task: serve-prod
+      - echo -e "{{.GREEN}}[start]{{.RESET}} http://localhost:4000"
+
+  stop:
+    desc: Stop the Phoenix servers started from this checkout
+    cmds:
+      - echo -e "{{.RED}}[stop]{{.RESET}} stopping ztripwire"
+      - |
+        sh -c 'cwd=$(pwd)
+        running() {
+          for pid in $(pgrep -f "mi[x] phx\.server" 2>/dev/null); do
+            if [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$cwd" ]; then
+              echo "$pid"
+            fi
+          done
+        }
+        for pid in $(running); do
+          kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+        done
+        for _ in $(seq 1 100); do
+          if [ -z "$(running)" ]; then break; fi
+          sleep 0.1
+        done
+        for pid in $(running); do
+          kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+        done
+        for _ in $(seq 1 25); do
+          if [ -z "$(running)" ]; then break; fi
+          sleep 0.1
+        done
+        left=$(running)
+        if [ -n "$left" ]; then
+          printf "%b[stop]%b %bthese processes survived the kill sweep: %s%b\n" "{{.RED}}" "{{.RESET}}" "{{.CYAN}}" "$left" "{{.RESET}}"
+          exit 1
+        fi
+        if curl -fsS -o /dev/null "http://localhost:4000/" 2>/dev/null; then
+          printf "%b[stop]%b %bport 4000 is still answering; another process may own it%b\n" "{{.YELLOW}}" "{{.RESET}}" "{{.CYAN}}" "{{.RESET}}"
+        fi'
+      - echo -e "{{.GREEN}}[stop]{{.RESET}} stopped"
+
+  dev:
+    desc: Run the Phoenix development server
+    deps: [check]
+    env:
+      MIX_ENV: dev
+    cmds:
+      - task: stop
+      - task: secrets
+        vars: {TARGET_ENV: dev}
+      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mkdir -p logs/test logs/errors priv/sde{{.RESET}}"
+      - mkdir -p logs/test logs/errors priv/sde
+      - task: sde
+        vars: {TAG: dev}
+      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
+      - mix ecto.migrate
+      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
+      - |
+        mix ztripwire.sync_sde || echo -e "{{.YELLOW}}[dev]{{.RESET}} SDE sync failed; gate neighbours unavailable"
+      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix phx.server on http://localhost:4000{{.RESET}}"
+      - mix phx.server
+
+  test:
+    desc: Run the test suite
+    deps: [check]
+    cmds:
+      - mix test
+
+  test:parallel:
+    desc: Run the test suite in parallel OS-process partitions
+    deps: [check]
+    vars:
+      PARTITIONS: '{{.PARTITIONS | default "4"}}'
+    cmds:
+      - |
+        pids=""
+        status=0
+        for partition in $(seq 1 {{.PARTITIONS}}); do
+          MIX_TEST_PARTITION="$partition" mix test --partitions {{.PARTITIONS}} --seed 0 --max-cases 2 &
+          pids="$pids $!"
+        done
+        for pid in $pids; do
+          wait "$pid" || status=1
+        done
+        exit $status
+
+  docker:
+    desc: Build the image and serve it in the background
+    cmds:
+      - task: docker:start
+
+  docker:install:
+    desc: Build the production container image
+    preconditions:
+      - sh: command -v docker >/dev/null 2>&1
+        msg: Docker is required
+    cmds:
+      - echo -e "{{.BLUE}}[docker:install]{{.RESET}} {{.CYAN}}docker build --tag {{.DOCKER_IMAGE}} .{{.RESET}}"
+      - docker build --tag {{.DOCKER_IMAGE}} .
+
+  docker:serve:
+    desc: Run inside the container - migrate, backfill, sync the SDE and serve
+    env:
+      MIX_ENV: prod
+    cmds:
+      - task: secrets
+        vars: {TARGET_ENV: prod}
+      - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
+      - mix ecto.migrate
+      - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
+      - mix ztripwire.backfill_system_data
+      - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
+      - mix ztripwire.sync_sde
+      - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix phx.server on http://0.0.0.0:4000{{.RESET}}"
+      - mix phx.server
+
+  docker:start:
+    desc: Build the image and serve it in the background
+    cmds:
+      - task: docker:stop
+      - task: docker:install
+      - echo -e "{{.BLUE}}[docker:start]{{.RESET}} {{.CYAN}}docker run {{.DOCKER_CONTAINER}}{{.RESET}}"
+      - |
+        docker run --detach \
+          --init \
+          --name {{.DOCKER_CONTAINER}} \
+          --restart unless-stopped \
+          --publish 4000:4000 \
+          --volume {{.DOCKER_DATA}}:/app/priv/db \
+          --volume {{.DOCKER_SECRETS}}:/app/priv/secrets \
+          --env PHX_SECRET_KEY_BASE \
+          --env ZTRIPWIRE_CLOAK_KEY \
+          --env EVESSO_CLIENT_ID \
+          --env EVESSO_CLIENT_SECRET \
+          --env EVESSO_SECRET_KEY \
+          --env EVESSO_CALLBACK_URL \
+          {{.DOCKER_IMAGE}}
+      - echo -e "{{.GREEN}}[docker:start]{{.RESET}} http://localhost:4000"
+
+  docker:stop:
+    desc: Stop and remove the container
+    preconditions:
+      - sh: command -v docker >/dev/null 2>&1
+        msg: Docker is required
+    cmds:
+      - |
+        if docker inspect {{.DOCKER_CONTAINER}} >/dev/null 2>&1; then
+          docker stop {{.DOCKER_CONTAINER}} >/dev/null
+          docker rm {{.DOCKER_CONTAINER}} >/dev/null
+          echo -e "{{.GREEN}}[docker:stop]{{.RESET}} stopped"
+        else
+          echo -e "{{.YELLOW}}[docker:stop]{{.RESET}} no container"
+        fi
+
+  docker:remove:
+    desc: Remove the container, the image, the data volume and the secrets volume
+    cmds:
+      - task: docker:stop
+      - docker rmi {{.DOCKER_IMAGE}} 2>/dev/null || true
+      - docker volume rm {{.DOCKER_DATA}} 2>/dev/null || true
+      - docker volume rm {{.DOCKER_SECRETS}} 2>/dev/null || true
+      - echo -e "{{.GREEN}}[docker:remove]{{.RESET}} removed"
+
+  diagram:
+    desc: Generate demo.gif, schema.svg and architecture.svg in assets
+    deps: [check]
+    preconditions:
+      - sh: command -v npm >/dev/null 2>&1
+        msg: Node and npm are required
+      - sh: command -v ffmpeg >/dev/null 2>&1
+        msg: ffmpeg is required
+      - sh: test -x assets/node_modules/.bin/mmdc
+        msg: Run task install first
+      - sh: test -x assets/node_modules/.bin/playwright
+        msg: Run task install and install the Playwright Chromium browser first
+    cmds:
+      - echo -e "{{.BLUE}}[diagram]{{.RESET}} {{.CYAN}}node assets/generate-diagrams.mjs{{.RESET}}"
+      - node assets/generate-diagrams.mjs
+      - echo -e "{{.BLUE}}[diagram]{{.RESET}} {{.CYAN}}node assets/record-demo.mjs{{.RESET}}"
+      - node assets/record-demo.mjs
+      - echo -e "{{.GREEN}}[diagram]{{.RESET}} assets/demo.gif assets/schema.svg assets/architecture.svg"
+
+  audit:
+    desc: Audit dependencies and scan the code for security issues
+    deps: [check]
+    cmds:
+      - echo -e "{{.BLUE}}[audit]{{.RESET}} {{.CYAN}}mix hex.audit{{.RESET}}"
+      - mix hex.audit
+      - echo -e "{{.BLUE}}[audit]{{.RESET}} {{.CYAN}}mix sobelow --skip{{.RESET}}"
+      - mix sobelow --skip
+      - echo -e "{{.GREEN}}[audit]{{.RESET}} review any sobelow findings above"

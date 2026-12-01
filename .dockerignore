@@ -1,0 +1,15 @@
+.git
+.github
+.elixir_ls
+.env
+.env.*
+!.env.example
+_build
+cover
+deps
+assets/node_modules
+logs
+priv/db
+priv/sde
+priv/secrets
+tmp

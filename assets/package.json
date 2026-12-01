@@ -1,0 +1,18 @@
+{
+  "scripts": {
+    "deploy": "cd .. && mix assets.deploy && rm -f _build/esbuild",
+    "generate:diagrams": "node generate-diagrams.mjs",
+    "record:demo": "node record-demo.mjs"
+  },
+  "dependencies": {
+    "echarts": "^6.0.0",
+    "gridstack": "^12.3.3",
+    "jquery": "^3.7.1"
+  },
+  "devDependencies": {
+    "@mermaid-js/mermaid-cli": "12.2.0",
+    "@types/jquery": "^3.5.33",
+    "daisyui": "^5.5.14",
+    "playwright": "1.65.1"
+  }
+}

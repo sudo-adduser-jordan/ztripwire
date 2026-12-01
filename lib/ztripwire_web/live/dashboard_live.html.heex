@@ -1,0 +1,729 @@
+<link phx-track-static rel="stylesheet" href={~p"/assets/js/dashboard.css"} />
+<script defer phx-track-static type="text/javascript" src={~p"/assets/js/dashboard.js"}>
+</script>
+
+<ZtripwireWeb.Layouts.app flash={@flash} current_user={@current_user}>
+  <div
+    id="page-background"
+    phx-hook="BackgroundVideo"
+    aria-hidden="true"
+    data-image={to_string(@show_background_image)}
+    data-video={to_string(@show_background_video)}
+    data-custom-image={to_string(@background_image not in [nil, ""])}
+    class="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
+  >
+    <img
+      :if={@show_background_image && @background_image not in [nil, ""]}
+      src={@background_image}
+      alt=""
+      class="absolute inset-0 size-full object-cover"
+    />
+  </div>
+
+  <div id="settings-shortcut" hidden phx-hook="SettingsShortcut"></div>
+
+  <.navigation_live
+    character={@character.name}
+    characters={@characters}
+    masks={@masks}
+    current_user={@current_user}
+    settings_open={@settings_open}
+    tq_online={@tq_online}
+    tq_players={@tq_players}
+    selected_system_name={@selected_system_name}
+    current_system_name={@current_system_name}
+    character_online={@character_online}
+    presences={@presences}
+    topbar_now={@topbar_now}
+    grid_locked={@grid_locked}
+    system_search={@system_search}
+    system_suggestions={@system_suggestions}
+    sso_configured?={@sso_configured?}
+    mask={@mask}
+    branding={@branding}
+    demo?={@demo?}
+  />
+
+  <div :if={@demo?} class="px-2 pt-3 sm:px-3">
+    <div class="alert alert-warning mx-auto max-w-[88rem] flex-wrap gap-2 py-2 text-sm">
+      <span :if={!@sso_configured?}>
+        Demo mode — EVE SSO is not configured. Set <kbd class="kbd kbd-sm">EVESSO_CLIENT_ID</kbd>
+        and <kbd class="kbd kbd-sm">EVESSO_CLIENT_SECRET</kbd>
+        to enable EVE login.
+      </span>
+      <span :if={@sso_configured?}>Demo mode — log in with EVE SSO for a personal map.</span>
+      <a :if={@sso_configured?} class="btn btn-sm ml-auto p-0" href={~p"/auth/evesso"}>
+        <img
+          class="h-8 sso-white"
+          src="/images/eve-sso-login-white-small.png"
+          alt="Log in with EVE SSO"
+        />
+        <img
+          class="h-8 sso-black"
+          src="/images/eve-sso-login-black-small.png"
+          alt="Log in with EVE SSO"
+        />
+      </a>
+    </div>
+  </div>
+
+  <div :if={@claim_admin?} class="px-2 pt-3 sm:px-3">
+    <div id="claim-admin-banner" class="alert alert-info flex-wrap gap-2 py-2 text-sm">
+      <span>
+        No admin is configured. Make {@character.name} the admin to unlock mask administration.
+      </span>
+      <button type="button" class="btn btn-primary btn-xs ml-auto" phx-click="open-claim-admin">
+        Make admin
+      </button>
+    </div>
+  </div>
+
+  <div
+    class="flex w-full max-w-full flex-col gap-2 overflow-x-clip p-2 sm:p-3"
+    id="dashboard-paste"
+    phx-hook="GlobalPaste"
+  >
+    <div
+      :if={@stale_ids != []}
+      id="stale-toast"
+      class="toast toast-top toast-end z-50 mt-16"
+      aria-live="polite"
+    >
+      <div class="alert alert-warning w-80 sm:w-96 max-w-80 sm:max-w-96 text-wrap">
+        <span>
+          {length(@stale_ids)} missing from paste ({Enum.join(@stale_ids, ", ")}). Delete them?
+        </span>
+        <div class="flex gap-2">
+          <button class="btn btn-error btn-xs" phx-click="delete-stale">
+            Delete missing
+          </button>
+          <button class="btn btn-xs" phx-click="dismiss-stale">Keep</button>
+        </div>
+      </div>
+    </div>
+    <div
+      class="grid-stack grid-stack-loading w-full max-w-full"
+      id="grid-stack"
+      phx-hook="GridStack"
+      data-grid-locked={to_string(@grid_locked)}
+    >
+      <.settings_live
+        :if={@settings_open}
+        map_layout={@map_layout}
+        show_row_guides={@show_row_guides}
+        show_row_counts={@show_row_counts}
+        show_jump_lines={@show_jump_lines}
+        show_line_glow={@show_line_glow}
+        show_node_badges={@show_node_badges}
+        line_weight={@line_weight}
+        node_spacing={@node_spacing}
+        node_roundness={@node_roundness}
+        map_scale={@map_scale}
+        background_image={@background_image}
+        show_background_image={@show_background_image}
+        show_background_video={@show_background_video}
+        settings_tab={@settings_tab}
+        widget_system={@widget_system}
+        widget_notes={@widget_notes}
+        widget_signatures={@widget_signatures}
+        widget_map={@widget_map}
+        layouts={@layouts}
+        active_layout={@active_layout}
+        layout_errors={@layout_errors}
+        characters={@characters}
+        masks={@masks}
+        admin_masks={@admin_masks}
+        corporations={@corporations}
+        new_mask_open={@new_mask_open}
+        mask_errors={@mask_errors}
+        character={@character}
+        mask={@mask}
+        sso_configured?={@sso_configured?}
+        presences={@presences}
+        current_user={@current_user}
+        demo?={@demo?}
+        admin?={admin?(assigns)}
+        mask_members={demo_mask_members(assigns)}
+        mask_corporations={@mask_corporations}
+        branding={@branding}
+        stats={demo_account_stats(assigns)}
+      />
+      <.live_component
+        :if={@widget_system}
+        module={ZtripwireWeb.SystemComponent}
+        id="system-live"
+        mask_id={@mask && @mask.id}
+        systems={@systems}
+        connections={@connections}
+        selected_system_id={@selected_system_id}
+        chart_system={@chart_system}
+        favorite_system_ids={@favorite_systems}
+        system_info={@system_info}
+        chart_range={@chart_range}
+        chart_view={@chart_view}
+        chart_hidden={@chart_hidden}
+        chart_data={@chart_data}
+        kill_stream={Map.get(assigns, :kill_stream, [])}
+        character={@character}
+        position={@widget_positions["system"]}
+      />
+      <.live_component
+        :if={@widget_notes}
+        module={ZtripwireWeb.NotesComponent}
+        id="notes-live"
+        selected_system_id={@selected_system_id}
+        selected_system_name={@selected_system_name}
+        comments={@comments}
+        character={@character}
+        demo?={@demo?}
+        position={@widget_positions["notes"]}
+      />
+      <.live_component
+        :if={@widget_signatures}
+        module={ZtripwireWeb.SignaturesComponent}
+        id="signatures"
+        selected_system_id={@selected_system_id}
+        selected_system_name={@selected_system_name}
+        signatures={@signatures}
+        connections={@connections}
+        systems={@systems}
+        character={@character}
+        demo?={@demo?}
+        automapper?={Enum.all?(Enum.filter(@characters, &tracked?/1), &automapper_on?/1)}
+        automapper_available?={Enum.any?(@characters, &tracked?/1)}
+        undo_available={Map.get(@undo, @selected_system_id, []) != []}
+        redo_available={Map.get(@redo, @selected_system_id, []) != []}
+        position={@widget_positions["signatures"]}
+      />
+      <.live_component
+        :if={@widget_map}
+        module={ZtripwireWeb.MapComponent}
+        id="map-live"
+        mask_id={@mask && @mask.id}
+        map={@map}
+        maps={Map.get(assigns, :maps, [])}
+        systems={@systems}
+        connections={@connections}
+        occupants={@occupants}
+        selected_system_id={@selected_system_id}
+        map_locked={@map_locked}
+        collapsed_system_ids={Map.get(@collapsed_by_map, @map && @map.id, [])}
+        show_row_guides={@show_row_guides}
+        show_row_counts={@show_row_counts}
+        map_layout={@map_layout}
+        show_jump_lines={@show_jump_lines}
+        show_line_glow={@show_line_glow}
+        show_node_badges={@show_node_badges}
+        show_favorites={@show_favorites}
+        favorite_leaves={Map.get(assigns, :favorite_leaves, [])}
+        line_weight={@line_weight}
+        node_roundness={@node_roundness}
+        map_scale={@map_scale}
+        map_name={if @map, do: @map.name, else: "Demo"}
+        demo_state={Map.get(assigns, :demo_state)}
+        position={@widget_positions["map"]}
+      />
+    </div>
+  </div>
+
+  <dialog
+    :if={@sig_modal_open}
+    id="sig-modal"
+    class="overlay-panel overlay-panel-wide"
+    popover="manual"
+    closedby="none"
+    data-overlay
+    data-close-event="close-sig-modal"
+    aria-labelledby="sig-modal-title"
+    phx-hook="DraggableModal"
+  >
+    <div class="modal-box">
+      <div class="flex items-start justify-between gap-3" data-overlay-handle>
+        <h1 id="sig-modal-title" class="text-lg font-bold">
+          {if @sig_edit_id, do: "Edit Signature", else: "Add Signature"}
+        </h1>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm btn-circle"
+          phx-click="close-sig-modal"
+          aria-label="Close"
+        >
+          ✕
+        </button>
+      </div>
+      <p :if={@sig_errors != []} class="alert alert-error mt-2 py-2 text-sm">
+        {Enum.join(@sig_errors, ", ")}
+      </p>
+      <p :if={is_nil(@selected_system_id)} class="mt-2 text-xs opacity-60">
+        {@selected_system_name || "This system"} is not on the chain yet — saving adds it.
+      </p>
+      <form
+        id="signature-form"
+        phx-submit="save-signature"
+        phx-change="sig-form-change"
+        phx-debounce="200"
+        class="mt-3"
+      >
+        <div class="flex gap-3">
+          <span class="hidden shrink-0 rotate-180 items-center justify-center text-xs uppercase tracking-widest opacity-60 [writing-mode:vertical-rl] md:flex">
+            {@selected_system_name || "This"} Side
+          </span>
+          <div class="flex min-w-0 flex-1 flex-col gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="label label-text w-14 justify-end">ID:</span>
+              <%= if @sig_form["site_type"] == "gate" do %>
+                <span class="font-mono text-sm opacity-70">Gate</span>
+              <% else %>
+                <input
+                  name="sig[prefix]"
+                  value={@sig_form["prefix"]}
+                  maxlength="3"
+                  pattern="[A-Za-z?]{3}"
+                  title="Three letters"
+                  required
+                  autofocus
+                  autocomplete="off"
+                  class="input input-bordered input-sm w-16 font-mono uppercase text-center"
+                />
+                <span class="font-mono opacity-60">-</span>
+                <input
+                  name="sig[number]"
+                  value={@sig_form["number"]}
+                  maxlength="3"
+                  pattern="[0-9?]{3}"
+                  title="Three digits"
+                  required
+                  autocomplete="off"
+                  class="input input-bordered input-sm w-16 font-mono text-center"
+                />
+              <% end %>
+              <select name="sig[site_type]" class="select select-bordered select-sm">
+                <option value="unknown" selected={@sig_form["site_type"] == "unknown"}>
+                  Unknown
+                </option>
+                <option value="combat" selected={@sig_form["site_type"] == "combat"}>
+                  Combat
+                </option>
+                <option value="wormhole" selected={@sig_form["site_type"] == "wormhole"}>
+                  Wormhole
+                </option>
+                <option value="gate" selected={@sig_form["site_type"] == "gate"}>Gate</option>
+                <option value="ore" selected={@sig_form["site_type"] == "ore"}>Ore</option>
+                <option value="data" selected={@sig_form["site_type"] == "data"}>Data</option>
+                <option value="gas" selected={@sig_form["site_type"] == "gas"}>Gas</option>
+                <option value="relic" selected={@sig_form["site_type"] == "relic"}>Relic</option>
+              </select>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="label label-text w-14 justify-end">Length:</span>
+              <%= if @sig_form["site_type"] == "gate" do %>
+                <span class="text-xs opacity-60">Permanent — gates do not expire</span>
+              <% else %>
+                <input
+                  name="sig[days]"
+                  value={@sig_form["days"]}
+                  type="number"
+                  min="0"
+                  max="30"
+                  class="input input-bordered input-sm w-16 text-center"
+                />
+                <span class="text-xs opacity-60">days</span>
+                <input
+                  name="sig[hours]"
+                  value={@sig_form["hours"]}
+                  type="number"
+                  min="0"
+                  max="23"
+                  class="input input-bordered input-sm w-16 text-center"
+                />
+                <span class="text-xs opacity-60">hours</span>
+                <input
+                  name="sig[minutes]"
+                  value={@sig_form["minutes"]}
+                  type="number"
+                  min="0"
+                  max="59"
+                  class="input input-bordered input-sm w-16 text-center"
+                />
+                <span class="text-xs opacity-60">minutes</span>
+              <% end %>
+            </div>
+
+            <%= if @sig_form["site_type"] == "wormhole" do %>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="label label-text w-14 justify-end">Type:</span>
+                <input
+                  name="sig[wormhole_code]"
+                  value={@sig_form["wormhole_code"]}
+                  list="sig-wormhole-types"
+                  maxlength="4"
+                  placeholder="K162"
+                  autocomplete="off"
+                  class="input input-bordered input-sm w-24 font-mono uppercase text-center"
+                />
+                <span class="flex flex-wrap gap-1">
+                  <button
+                    :for={code <- @sig_form["quick_types"]}
+                    type="button"
+                    phx-click="sig-type-pick"
+                    phx-value-code={code}
+                    class="btn btn-xs btn-outline font-mono"
+                    title={"Use #{code}"}
+                  >
+                    {code}
+                  </button>
+                </span>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="label label-text w-14 justify-end">Leads:</span>
+                <input
+                  name="sig[leads_to]"
+                  value={@sig_form["leads_to"]}
+                  list="sig-leads-systems"
+                  maxlength="40"
+                  placeholder="System or class"
+                  autocomplete="off"
+                  class="input input-bordered input-sm min-w-0 flex-1"
+                />
+              </div>
+              <div class="flex flex-wrap items-center gap-1 pl-16">
+                <button
+                  :for={{value, label} <- leads_chips()}
+                  type="button"
+                  phx-click="sig-leads-pick"
+                  phx-value-value={value}
+                  class="btn btn-xs btn-ghost font-mono"
+                  title={"Lead to #{value}"}
+                >
+                  {label}
+                </button>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="label label-text w-14 justify-end">Name:</span>
+                <input
+                  name="sig[type_name]"
+                  value={@sig_form["type_name"]}
+                  placeholder="Unstable Wormhole"
+                  autocomplete="off"
+                  class="input input-bordered input-sm min-w-0 flex-1"
+                />
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="label label-text w-14 justify-end">Life:</span>
+                <label
+                  :for={{value, label, title} <- life_choices()}
+                  class="flex items-center gap-1"
+                  title={title}
+                >
+                  <input
+                    type="radio"
+                    name="sig[life_status]"
+                    value={value}
+                    checked={@sig_form["life_status"] == value}
+                    class="radio radio-xs radio-primary"
+                  />
+                  <span class="text-xs">{label}</span>
+                </label>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="label label-text w-14 justify-end">Mass:</span>
+                <label
+                  :for={{value, label, title} <- mass_choices()}
+                  class="flex items-center gap-1"
+                  title={title}
+                >
+                  <input
+                    type="radio"
+                    name="sig[mass_status]"
+                    value={value}
+                    checked={@sig_form["mass_status"] == value}
+                    class="radio radio-xs radio-primary"
+                  />
+                  <span class="text-xs">{label}</span>
+                </label>
+              </div>
+
+              <div class="divider my-2"></div>
+
+              <div class="flex gap-3">
+                <span class="hidden shrink-0 rotate-180 items-center justify-center text-xs uppercase tracking-widest opacity-60 [writing-mode:vertical-rl] md:flex">
+                  Other Side
+                </span>
+                <div class="flex min-w-0 flex-1 flex-col gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="label label-text w-14 justify-end">ID:</span>
+                    <input
+                      name="sig[other_prefix]"
+                      value={@sig_form["other_prefix"]}
+                      maxlength="3"
+                      pattern="[A-Za-z?]{3}"
+                      placeholder="???"
+                      autocomplete="off"
+                      class="input input-bordered input-sm w-16 font-mono uppercase text-center"
+                    />
+                    <span class="font-mono opacity-60">-</span>
+                    <input
+                      name="sig[other_number]"
+                      value={@sig_form["other_number"]}
+                      maxlength="3"
+                      pattern="[0-9?]{3}"
+                      placeholder="###"
+                      autocomplete="off"
+                      class="input input-bordered input-sm w-16 font-mono text-center"
+                    />
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="label label-text w-14 justify-end">Type:</span>
+                    <input
+                      name="sig[other_wormhole_code]"
+                      value={@sig_form["other_wormhole_code"]}
+                      list="sig-wormhole-types"
+                      maxlength="4"
+                      placeholder="K162"
+                      autocomplete="off"
+                      class="input input-bordered input-sm w-24 font-mono uppercase text-center"
+                    />
+                    <span class="flex flex-wrap gap-1">
+                      <button
+                        :for={code <- @sig_form["quick_types"]}
+                        type="button"
+                        phx-click="sig-other-type-pick"
+                        phx-value-code={code}
+                        class="btn btn-xs btn-outline font-mono"
+                        title={"Use #{code}"}
+                      >
+                        {code}
+                      </button>
+                    </span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="label label-text w-14 justify-end">Name:</span>
+                    <input
+                      name="sig[other_type_name]"
+                      value={@sig_form["other_type_name"]}
+                      placeholder="Unstable Wormhole"
+                      autocomplete="off"
+                      class="input input-bordered input-sm min-w-0 flex-1"
+                    />
+                  </div>
+                </div>
+              </div>
+            <% else %>
+              <%= if @sig_form["site_type"] == "gate" do %>
+                <div class="flex items-center gap-2">
+                  <span class="label label-text w-14 justify-end">Connects:</span>
+                  <select
+                    name="sig[type_name]"
+                    class="select select-bordered select-sm min-w-0 flex-1"
+                  >
+                    <option value="" selected={@sig_form["type_name"] in [nil, ""]}>
+                      No gate link
+                    </option>
+                    <option
+                      :for={sys <- gate_system_options(@chart_system)}
+                      value={sys.name}
+                      selected={@sig_form["type_name"] == sys.name}
+                    >
+                      {sys.name}
+                    </option>
+                  </select>
+                </div>
+                <p
+                  :if={gate_system_options(@chart_system) == []}
+                  class="pl-16 text-xs opacity-60"
+                >
+                  No stargate connections available from this system.
+                </p>
+              <% else %>
+                <div class="flex items-center gap-2">
+                  <span class="label label-text w-14 justify-end">Name:</span>
+                  <input
+                    name="sig[type_name]"
+                    value={@sig_form["type_name"]}
+                    placeholder="Site name"
+                    autocomplete="off"
+                    class="input input-bordered input-sm min-w-0 flex-1"
+                  />
+                </div>
+              <% end %>
+            <% end %>
+          </div>
+        </div>
+
+        <input type="hidden" name="sig[kind]" value={@sig_form["kind"] || "signature"} />
+        <input type="hidden" name="sig[type_id]" value={@sig_form["type_id"]} />
+        <input type="hidden" name="sig[bookmark]" value={@sig_form["bookmark"]} />
+        <div class="modal-action justify-between">
+          <button
+            :if={@sig_edit_id}
+            type="button"
+            class="btn btn-error btn-sm"
+            phx-click="delete-signature"
+            phx-value-id={@sig_edit_id}
+            data-confirm="Delete this signature and its pair?"
+          >
+            Delete
+          </button>
+          <div class="ml-auto flex gap-2">
+            <button type="submit" class="btn btn-primary btn-sm">
+              {if @sig_edit_id, do: "Save", else: "Add"}
+            </button>
+            <button type="button" class="btn btn-sm" phx-click="close-sig-modal">Cancel</button>
+          </div>
+        </div>
+      </form>
+      <datalist id="sig-wormhole-types">
+        <option :for={code <- Ztripwire.Wormholes.all_codes()} value={code} />
+      </datalist>
+      <datalist id="sig-leads-systems">
+        <option
+          :for={name <- leads_system_options(@systems, @selected_system_id)}
+          value={name}
+        />
+        <option :for={{label, _short} <- leads_chips()} value={label} />
+      </datalist>
+    </div>
+  </dialog>
+
+  <dialog
+    :if={@map_modal_open}
+    id="map-modal"
+    class="overlay-panel"
+    popover="manual"
+    closedby="none"
+    data-overlay
+    data-close-event="close-map-modal"
+    aria-labelledby="map-modal-title"
+    phx-hook="DraggableModal"
+  >
+    <div class="modal-box">
+      <div class="flex items-start justify-between gap-3" data-overlay-handle>
+        <h1 id="map-modal-title" class="text-lg font-bold">Edit Map</h1>
+      </div>
+      <p :if={@map_errors != []} class="alert alert-error mt-2 py-2 text-sm">
+        {Enum.join(@map_errors, ", ")}
+      </p>
+      <form
+        id="map-settings-form"
+        phx-submit="save-map-settings"
+        class="mt-3 flex flex-col gap-3"
+      >
+        <label class="form-control">
+          <span class="label label-text">Map name</span>
+          <input
+            name="map[name]"
+            value={@map_form["name"]}
+            placeholder="Chain"
+            autocomplete="off"
+            class="input input-bordered input-sm w-full"
+          />
+        </label>
+        <label class="form-control">
+          <span class="label label-text">Home system</span>
+          <input
+            name="map[home]"
+            value={@map_form["home"]}
+            placeholder="Jita or 30000142"
+            autocomplete="off"
+            class="input input-bordered input-sm w-full"
+          />
+        </label>
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="label cursor-pointer justify-start gap-2">
+            <input
+              type="checkbox"
+              name="map[include_thera]"
+              value="true"
+              checked={@map_form["include_thera"]}
+              class="checkbox checkbox-sm"
+            />
+            <span class="label-text">Include Thera chain</span>
+          </label>
+          <button
+            type="button"
+            id="refresh-thera"
+            class="btn btn-ghost btn-xs"
+            phx-click="refresh-thera"
+            title="Fetch current EVE-Scout Thera signatures"
+          >
+            Refresh EVE-Scout
+          </button>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="label cursor-pointer justify-start gap-2">
+            <input
+              type="checkbox"
+              name="map[show_all]"
+              value="true"
+              checked={@map_form["show_all"]}
+              class="checkbox checkbox-sm"
+            />
+            <span class="label-text">Known space</span>
+          </label>
+          <p class="pl-7 text-xs opacity-60">
+            Everything scanned into this map, including a system that is missing from the
+            database because a tracked character is in it.
+          </p>
+        </div>
+        <div class="modal-action justify-between">
+          <button
+            :if={@map}
+            type="button"
+            id="delete-map"
+            class="btn btn-error btn-sm"
+            data-confirm={"Delete #{@map.name} and all of its systems?"}
+            phx-click="delete-map"
+            phx-value-id={@map.id}
+          >
+            Delete map
+          </button>
+          <div class="flex items-center gap-2">
+            <button type="button" class="btn btn-sm" phx-click="close-map-modal">
+              Cancel
+            </button>
+            <button type="submit" class="btn btn-primary btn-sm">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog
+    :if={@claim_admin_modal?}
+    id="claim-admin-modal"
+    class="overlay-panel overlay-panel-modal"
+    closedby="any"
+    data-overlay
+    data-close-event="defer-claim-admin"
+    aria-labelledby="claim-admin-title"
+    phx-hook="DraggableModal"
+  >
+    <div class="modal-box">
+      <h1 id="claim-admin-title" class="text-lg font-bold">No admin configured</h1>
+      <p class="mt-2 text-sm">
+        Enter the EVE application client secret to make {@character.name} the admin.
+        You can also decide later.
+      </p>
+      <form id="claim-admin-form" phx-submit="claim-admin" class="mt-3 flex flex-col gap-3">
+        <label for="claim-admin-code" class="text-sm font-medium">Client secret</label>
+        <input
+          id="claim-admin-code"
+          name="code"
+          type="password"
+          autocomplete="off"
+          class="input input-bordered w-full"
+          required
+          autofocus
+        />
+        <div class="modal-action justify-between">
+          <button type="button" class="btn btn-sm" phx-click="defer-claim-admin">
+            Later
+          </button>
+          <button type="submit" class="btn btn-primary btn-sm">
+            Make admin
+          </button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+</ZtripwireWeb.Layouts.app>

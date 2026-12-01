@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en" data-theme-lock={assigns[:theme_lock] && "true"}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="csrf-token" content={get_csrf_token()} />
+
+    <.live_title default={(assigns[:branding] && assigns[:branding].name) || "zTripwire"}>
+      {assigns[:page_title]}
+    </.live_title>
+
+    <link phx-track-static rel="stylesheet" href={~p"/assets/css/app.css"} />
+    <%!-- <link phx-track-static rel="stylesheet" href={~p"/assets/js/app.css"} /> --%>
+    <script defer phx-track-static type="text/javascript" src={~p"/assets/js/app.js"}>
+    </script>
+
+    <script nonce={assigns[:csp_nonce]}>
+      const themeKey = "phx:theme";
+      const modeKey = "phx:mode";
+      const solidKey = "phx:solid";
+      const fontKey = "phx:font";
+      const legacyThemes = {
+        eve: ["eve-online", "dark"],
+        ztripwire: ["eve-online", "dark"],
+        wanderer: ["eve-online", "dark"],
+        system: ["phoenix", "system"],
+        light: ["phoenix", "light"],
+        native: ["phoenix", "light"],
+        dark: ["phoenix", "dark"],
+        "native-dark": ["phoenix", "dark"]
+      };
+
+      const setTheme = (theme) => {
+        localStorage.setItem(themeKey, theme);
+        document.documentElement.setAttribute("data-theme", theme);
+      };
+
+      const setMode = (mode) => {
+        const next = mode === "dark" ? "dark" : "light";
+        localStorage.setItem(modeKey, next);
+        document.documentElement.setAttribute("data-mode", next);
+      };
+
+      const setSolid = (solid) => {
+        if (solid) {
+          document.documentElement.setAttribute("data-solid", "true");
+        } else {
+          document.documentElement.removeAttribute("data-solid");
+        }
+      };
+
+      const setFont = (font) => {
+        if (font && font !== "theme") {
+          document.documentElement.setAttribute("data-font", font);
+        } else {
+          document.documentElement.removeAttribute("data-font");
+        }
+      };
+
+      const locked = document.documentElement.getAttribute("data-theme-lock") === "true";
+      const storedTheme = localStorage.getItem(themeKey);
+      const legacy = legacyThemes[storedTheme];
+
+      if (locked) {
+        document.documentElement.setAttribute("data-theme", "eve-online");
+        document.documentElement.setAttribute("data-mode", "dark");
+      } else if (legacy) {
+        setTheme(legacy[0]);
+        if (!localStorage.getItem(modeKey)) setMode(legacy[1]);
+      } else {
+        setTheme(storedTheme || "eve-online");
+      }
+
+      setSolid(localStorage.getItem(solidKey) === "true");
+      setFont(locked ? "eve" : localStorage.getItem(fontKey) || "eve");
+
+      if (!locked) {
+        if (!document.documentElement.hasAttribute("data-mode")) {
+          setMode(localStorage.getItem(modeKey));
+        }
+
+        window.addEventListener("storage", (e) => {
+          if (e.key === themeKey) setTheme(e.newValue || "eve-online");
+          if (e.key === modeKey) setMode(e.newValue);
+          if (e.key === solidKey) setSolid(e.newValue === "true");
+          if (e.key === fontKey) setFont(e.newValue || "eve");
+        });
+        window.addEventListener("phx:set-theme", (e) =>
+          setTheme(e.target.dataset.phxTheme)
+        );
+        window.addEventListener("phx:set-mode", (e) => setMode(e.target.dataset.phxMode));
+      }
+      window.addEventListener("phx:set-solid", (e) => {
+        const solid = e.target.checked === true;
+        localStorage.setItem(solidKey, solid ? "true" : "false");
+        setSolid(solid);
+      });
+      document.addEventListener("change", (e) => {
+        if (!e.target.matches || !e.target.matches("[data-font-select]")) return;
+        localStorage.setItem(fontKey, e.target.value);
+        setFont(e.target.value);
+      });
+    </script>
+    <style nonce={assigns[:csp_nonce]}>
+      /* eveonline.com hero art: the Fractured Skies loop over its still frame */
+      .eve-hero {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        overflow: hidden;
+        pointer-events: none;
+        background: #010204;
+      }
+
+      .eve-hero picture,
+      .eve-hero img {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+
+      .eve-hero img {
+        z-index: 0;
+        object-fit: cover;
+        object-position: center top;
+      }
+
+      /* Hero loop docked right like the EVE site, blended at its left edge. */
+      .eve-hero video {
+        z-index: 0;
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: min(58vw, 1100px);
+        height: 100%;
+        object-fit: cover;
+        object-position: center top;
+        pointer-events: none;
+        -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22%);
+        mask-image: linear-gradient(to right, transparent 0, #000 22%);
+      }
+
+      /* Never expose playback chrome on this decorative loop. */
+      .eve-hero video::-webkit-media-controls,
+      .eve-hero video::-webkit-media-controls-enclosure,
+      .eve-hero video::-webkit-media-controls-panel,
+      .eve-hero video::-webkit-media-controls-play-button,
+      .eve-hero video::-webkit-media-controls-start-playback-button,
+      .eve-hero video::-webkit-media-controls-overlay-play-button {
+        display: none !important;
+        -webkit-appearance: none;
+      }
+
+      .eve-hero-shade {
+        z-index: 1;
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+          to right,
+          rgba(1, 2, 4, 0.82) 0,
+          rgba(1, 2, 4, 0.62) 45%,
+          rgba(1, 2, 4, 0.34) 100%
+        );
+      }
+
+      @media (max-width: 900px) {
+        .eve-hero video {
+          display: none;
+          top: 0;
+          right: 0;
+          bottom: auto;
+          width: 100%;
+          height: auto;
+          max-height: 62vh;
+          object-fit: contain;
+          -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent 100%);
+          mask-image: linear-gradient(to bottom, #000 55%, transparent 100%);
+        }
+
+        .eve-hero-shade {
+          background: linear-gradient(
+            to bottom,
+            rgba(1, 2, 4, 0.88) 0,
+            rgba(1, 2, 4, 0.9) 45%,
+            rgba(1, 2, 4, 0.94) 100%
+          );
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .eve-hero video {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+
+  <body class="font-sans antialiased overflow-x-clip">
+    <div class="eve-hero" aria-hidden="true">
+      <picture>
+        <source media="(max-width: 900px)" srcset={~p"/images/FracturedSkies-mobile2.jpg"} />
+        <img
+          src={~p"/images/FracturedSkies-bg.jpg"}
+          alt=""
+          width="1920"
+          height="1080"
+          fetchpriority="high"
+        />
+      </picture>
+      <video
+        autoplay
+        muted
+        playsinline
+        preload="none"
+        loading="lazy"
+        width="1100"
+        height="619"
+        poster={~p"/images/FracturedSkies-bg.jpg"}
+        disablepictureinpicture
+        disableremoteplayback
+      >
+        <source data-src={~p"/images/FracturedSkies-WH.webm"} type="video/webm" />
+      </video>
+      <div class="eve-hero-shade"></div>
+    </div>
+
+    <div class="relative z-10 mx-auto w-full max-w-full overflow-x-clip">
+      {@inner_content}
+    </div>
+  </body>
+</html>
