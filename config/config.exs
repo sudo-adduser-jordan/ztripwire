@@ -44,8 +44,8 @@ config :esbuild,
   version: "0.25.4",
   ztripwire: [
     args: ~w(
-      app=js/app.js
-      dashboard=js/dashboard
+      app=./js/app.js
+      dashboard=./js/dashboard
       --bundle
       --target=es2022
       --outdir=../priv/static/assets/js
