@@ -108,6 +108,11 @@ defmodule ZtripwireWeb.SystemComponent do
     {:noreply, socket}
   end
 
+  def handle_event("promote-chart-system", _params, socket) do
+    send(self(), :promote_chart_system)
+    {:noreply, socket}
+  end
+
   defp parse_id(id) do
     case Integer.parse(to_string(id)) do
       {value, ""} -> value
@@ -239,6 +244,22 @@ defmodule ZtripwireWeb.SystemComponent do
               >
                 {link.label}
               </a>
+              <span
+                :if={off_chain_system?(@chart_system, @selected_system_id)}
+                class="h-4 w-px shrink-0 bg-base-content/20"
+                aria-hidden="true"
+              ></span>
+              <button
+                :if={off_chain_system?(@chart_system, @selected_system_id)}
+                id="system-add-to-chain"
+                type="button"
+                class="link link-hover opacity-70 hover:opacity-100"
+                title="Add this system to the chain"
+                phx-click="promote-chart-system"
+                phx-target={@myself}
+              >
+                Add to chain
+              </button>
               <span
                 class="h-4 w-px shrink-0 bg-base-content/20"
                 aria-hidden="true"
@@ -610,6 +631,13 @@ defmodule ZtripwireWeb.SystemComponent do
 
   defp chart_name(%{name: name}) when is_binary(name) and name != "", do: name
   defp chart_name(_), do: "Jita"
+
+  defp off_chain_system?(%{solar_system_id: solar}, nil)
+       when is_integer(solar) and solar > 0 and solar < 31_000_000 do
+    Ztripwire.Systems.Gates.loaded?()
+  end
+
+  defp off_chain_system?(_chart_system, _selected_system_id), do: false
 
   defp gate_systems(chart, connected_systems) do
     with %{solar_system_id: solar} when is_integer(solar) <- chart,

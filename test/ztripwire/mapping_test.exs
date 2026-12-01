@@ -568,6 +568,70 @@ defmodule Ztripwire.MappingTest do
     assert Mapping.get_connection!(other.id).hole_type == "K162"
   end
 
+  test "sync_signature_to_connections/4 leaves a gate link alone" do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_021, name: "Gate Sync"})
+    {:ok, mask} = Masks.ensure_personal_mask(character)
+    {:ok, map} = Mapping.create_map(%{name: "Gate", mask_id: mask.id})
+
+    {:ok, a} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 30_000_142, name: "Jita"})
+
+    {:ok, b} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 30_000_144, name: "Perimeter"})
+
+    {:ok, conn, _new?} =
+      Mapping.upsert_connection(map.mask_id, a.id, b.id, %{
+        hole_type: "GATE",
+        source: "gate",
+        jumps: 1
+      })
+
+    :ok = Mapping.sync_signature_to_connections(map, a, nil, "B274")
+
+    connection = Mapping.get_connection!(conn.id)
+    assert Mapping.gate_connection?(connection)
+    assert connection.hole_type == "GATE"
+  end
+
+  test "a gate-linked system stays reachable from the map home", %{mask: mask, map: map} do
+    {:ok, jita} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 30_000_142, name: "Jita"})
+
+    {:ok, perimeter} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 30_000_144, name: "Perimeter"})
+
+    {:ok, _connection, _new?} =
+      Mapping.upsert_connection(mask.id, jita.id, perimeter.id, %{
+        hole_type: "GATE",
+        source: "gate",
+        jumps: 1
+      })
+
+    {:ok, _map} = Mapping.update_map(map, %{home_solar_system_id: 30_000_142})
+
+    assert {0, 0, 0} = Mapping.sync_map_after_signature_change(jita, [])
+    assert Mapping.get_system!(perimeter.id).hidden_at == nil
+  end
+
+  test "a detached system stays visible without a connection to home", %{map: map} do
+    {:ok, home} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 31_000_999, name: "J100999"})
+
+    {:ok, detached} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 30_001_385,
+        name: "Rancer",
+        detached: true
+      })
+
+    {:ok, _map} = Mapping.update_map(map, %{home_solar_system_id: home.solar_system_id})
+
+    assert Enum.any?(Mapping.list_chain_systems(map, false), &(&1.id == detached.id))
+
+    assert {0, 0, 0} = Mapping.sync_map_after_signature_change(detached, [])
+    assert Mapping.get_system!(detached.id).hidden_at == nil
+  end
+
   test "list_system_stats/1 returns activity keyed by system id" do
     {:ok, character} = Accounts.upsert_character(%{eve_id: 99_030, name: "Stat Map"})
     {:ok, mask} = Masks.ensure_personal_mask(character)

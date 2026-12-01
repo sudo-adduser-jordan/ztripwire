@@ -40,6 +40,7 @@ defmodule Ztripwire.Mapping do
   @thera_solar_system_id 31_000_005
   @thera_name "Thera"
   @jita_solar_system_id 30_000_142
+  @gate_hole_type "GATE"
 
   @welcome_shortcuts """
   # Shortcuts
@@ -61,6 +62,11 @@ defmodule Ztripwire.Mapping do
 
   def thera_solar_system_id, do: @thera_solar_system_id
   def thera_name, do: @thera_name
+  def gate_hole_type, do: @gate_hole_type
+
+  def gate_connection?(%{source: "gate"}), do: true
+  def gate_connection?(%{hole_type: @gate_hole_type}), do: true
+  def gate_connection?(_connection), do: false
 
   def ensure_chain_system(%Map{} = view, attrs) do
     solar_id = attrs[:solar_system_id] || attrs["solar_system_id"]
@@ -109,7 +115,7 @@ defmodule Ztripwire.Mapping do
 
       home_id ->
         reachable = reachable_system_ids(view.mask_id, home_id)
-        Enum.filter(systems, &Elixir.MapSet.member?(reachable, &1.id))
+        Enum.filter(systems, &(Elixir.MapSet.member?(reachable, &1.id) or &1.detached))
     end
   end
 
@@ -1149,7 +1155,7 @@ defmodule Ztripwire.Mapping do
     query =
       from(s in MapSystem,
         where:
-          s.mask_id == ^mask_id and is_nil(s.hidden_at) and
+          s.mask_id == ^mask_id and is_nil(s.hidden_at) and s.detached == false and
             s.id in ^candidate_ids and
             s.id not in ^connected_system_ids(mask_id)
       )
@@ -1201,7 +1207,7 @@ defmodule Ztripwire.Mapping do
         Repo.update_all(
           from(s in MapSystem,
             where:
-              s.mask_id == ^mask_id and is_nil(s.hidden_at) and
+              s.mask_id == ^mask_id and is_nil(s.hidden_at) and s.detached == false and
                 s.id not in ^Elixir.MapSet.to_list(reachable)
           ),
           set: [hidden_at: DateTime.utc_now() |> DateTime.truncate(:second)]

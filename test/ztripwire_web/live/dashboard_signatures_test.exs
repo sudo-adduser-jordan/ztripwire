@@ -1071,6 +1071,179 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     refute stale_html =~ "AutoDismiss"
   end
 
+  test "adding a signature to an off-chain gate system promotes it to the chain", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, map, _home} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, jita} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 30_000_142,
+        name: "Jita",
+        security: 0.9
+      })
+
+    seed_catalog([
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 30_000_144, name: "Perimeter", security: 1.0}
+    ])
+
+    seed_gates([{30_000_142, 30_000_144}])
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/Perimeter")
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    assert render(view) =~ "sig-modal"
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{"sig_id" => "PER-001", "kind" => "signature", "site_type" => "unknown"}
+    })
+
+    perimeter = Mapping.get_system_by_solar(mask.id, 30_000_144)
+    assert perimeter
+    assert perimeter.name == "Perimeter"
+
+    connection = Mapping.connection_between(mask.id, jita.id, perimeter.id)
+    assert connection
+    assert Mapping.gate_connection?(connection)
+    assert connection.hole_type == "GATE"
+    assert connection.source == "gate"
+    assert connection.jumps == 1
+
+    assert [%Mapping.Signature{sig_id: "PER-001"}] = Mapping.list_signatures(perimeter.id)
+
+    html = render(view)
+    assert html =~ "Perimeter added to the chain"
+    assert html =~ ~s|id="connection-#{connection.id}"|
+    refute html =~ "1 jump from Jita"
+  end
+
+  test "the system widget adds an off-chain gate system to the chain", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, map, _home} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, jita} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 30_000_142,
+        name: "Jita",
+        security: 0.9
+      })
+
+    seed_catalog([
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 30_000_144, name: "Perimeter", security: 1.0}
+    ])
+
+    seed_gates([{30_000_142, 30_000_144}])
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/Perimeter")
+
+    assert has_element?(view, "#system-add-to-chain")
+    view |> element("#system-add-to-chain") |> render_click()
+
+    html = render(view)
+    assert html =~ "Perimeter added to the chain"
+
+    perimeter = Mapping.get_system_by_solar(mask.id, 30_000_144)
+    assert perimeter
+    assert Mapping.connection_between(mask.id, jita.id, perimeter.id)
+
+    refute has_element?(view, "#system-add-to-chain")
+  end
+
+  test "pasting scans on an off-chain gate system promotes it to the chain", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, map, _home} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, jita} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 30_000_142,
+        name: "Jita",
+        security: 0.9
+      })
+
+    seed_catalog([
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 30_000_144, name: "Perimeter", security: 1.0}
+    ])
+
+    seed_gates([{30_000_142, 30_000_144}])
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/Perimeter")
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "PER-002\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    perimeter = Mapping.get_system_by_solar(mask.id, 30_000_144)
+    assert perimeter
+    assert Mapping.connection_between(mask.id, jita.id, perimeter.id)
+    assert [%Mapping.Signature{sig_id: "PER-002"}] = Mapping.list_signatures(perimeter.id)
+    assert render(view) =~ "Perimeter added to the chain"
+  end
+
+  test "adding a signature without a gate route adds a detached chain root", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, map, _home} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, _jita} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 30_000_142,
+        name: "Jita",
+        security: 0.9
+      })
+
+    seed_catalog([
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 30_000_144, name: "Perimeter", security: 1.0},
+      %{solar_system_id: 30_001_385, name: "Rancer", security: 0.3}
+    ])
+
+    seed_gates([{30_000_142, 30_000_144}])
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/Rancer")
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    assert render(view) =~ "sig-modal"
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{"sig_id" => "RAN-001", "kind" => "signature", "site_type" => "unknown"}
+    })
+
+    rancer = Mapping.get_system_by_solar(mask.id, 30_001_385)
+    assert rancer
+    assert rancer.detached
+    assert Mapping.list_connections(mask.id) == []
+    assert [%Mapping.Signature{sig_id: "RAN-001"}] = Mapping.list_signatures(rancer.id)
+    assert render(view) =~ "Rancer added to the chain"
+  end
+
   test "stale toast only appears for valid pastes with missing signatures", %{
     conn: conn,
     character: character

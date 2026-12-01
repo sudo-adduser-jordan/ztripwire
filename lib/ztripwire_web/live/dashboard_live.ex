@@ -434,6 +434,16 @@ defmodule ZtripwireWeb.DashboardLive do
     {:noreply, select_gate_system(socket, solar_system_id)}
   end
 
+  def handle_info(:promote_chart_system, socket) do
+    case promote_chart_system(socket) do
+      {:ok, system, socket} ->
+        {:noreply, put_flash(socket, :info, "#{system.name} added to the chain")}
+
+      {:error, message, socket} ->
+        {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
   def handle_info({:open_node_signature, system_id, signature_id}, socket) do
     if socket.assigns[:map_locked] do
       {:noreply,
@@ -802,58 +812,65 @@ defmodule ZtripwireWeb.DashboardLive do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   defp paste_signatures(socket, text) do
-    with system when not is_nil(system) <- selected_system(socket),
-         entries when entries != [] <- SigParser.parse_paste(text) do
-      before = Data.list_signatures(data(socket), system.id)
-      before_ids = MapSet.new(before, & &1.sig_id)
-
-      pasted_ids = entries |> Enum.map(& &1.sig_id) |> MapSet.new()
-
-      {{added, updated}, data} =
-        Data.upsert_signatures(data(socket), system, entries, socket.assigns.character)
-
-      socket = put_data(socket, data)
-
-      {{dropped, linked, hidden}, data} =
-        Data.sync_map_after_signature_change(data(socket), system, [])
-
-      socket = put_data(socket, data)
-
-      socket =
-        push_signature_history(
-          socket,
-          system.id,
-          {:batch, signature_diff_ops(before, Data.list_signatures(data(socket), system.id))}
-        )
-
-      missing = before_ids |> MapSet.difference(pasted_ids) |> Enum.sort()
-
-      socket =
-        if missing == [] do
-          socket |> assign(:stale_ids, []) |> assign(:stale_system_id, nil)
-        else
-          socket |> assign(:stale_ids, missing) |> assign(:stale_system_id, system.id)
-        end
-
-      {:noreply,
-       socket
-       |> reload_map_from_sync(dropped, linked, hidden)
-       |> reload_signatures()
-       |> maybe_match_flash(added, updated)}
-    else
-      nil ->
-        {:noreply,
-         socket
-         |> assign(:stale_ids, [])
-         |> assign(:stale_system_id, nil)
-         |> put_flash(:error, "Select a system first")}
-
+    case SigParser.parse_paste(text) do
       [] ->
         {:noreply,
          socket
          |> assign(:stale_ids, [])
          |> assign(:stale_system_id, nil)
          |> put_flash(:error, "No signatures recognized — bad input")}
+
+      entries ->
+        promoted? = is_nil(socket.assigns.selected_system_id)
+
+        case ensure_signature_system(socket) do
+          {:ok, system, socket} ->
+            before = Data.list_signatures(data(socket), system.id)
+            before_ids = MapSet.new(before, & &1.sig_id)
+
+            pasted_ids = entries |> Enum.map(& &1.sig_id) |> MapSet.new()
+
+            {{added, updated}, data} =
+              Data.upsert_signatures(data(socket), system, entries, socket.assigns.character)
+
+            socket = put_data(socket, data)
+
+            {{dropped, linked, hidden}, data} =
+              Data.sync_map_after_signature_change(data(socket), system, [])
+
+            socket = put_data(socket, data)
+
+            socket =
+              push_signature_history(
+                socket,
+                system.id,
+                {:batch,
+                 signature_diff_ops(before, Data.list_signatures(data(socket), system.id))}
+              )
+
+            missing = before_ids |> MapSet.difference(pasted_ids) |> Enum.sort()
+
+            socket =
+              if missing == [] do
+                socket |> assign(:stale_ids, []) |> assign(:stale_system_id, nil)
+              else
+                socket |> assign(:stale_ids, missing) |> assign(:stale_system_id, system.id)
+              end
+
+            {:noreply,
+             socket
+             |> reload_map_from_sync(dropped, linked, hidden)
+             |> reload_signatures()
+             |> maybe_match_flash(added, updated)
+             |> maybe_promotion_flash(promoted?, system)}
+
+          {:error, message, socket} ->
+            {:noreply,
+             socket
+             |> assign(:stale_ids, [])
+             |> assign(:stale_system_id, nil)
+             |> put_flash(:error, message)}
+        end
     end
   end
 
@@ -1988,12 +2005,12 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_event("open-add", _params, socket) do
-    case selected_system(socket) do
-      nil ->
-        {:noreply, put_flash(socket, :error, "Select a system first")}
-
-      _system ->
+    case signature_target(socket) do
+      {:ok, _system, _promote?} ->
         {:noreply, open_signature_add(socket)}
+
+      {:error, message} ->
+        {:noreply, put_flash(socket, :error, message)}
     end
   end
 
@@ -2098,11 +2115,10 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_event("save-signature", %{"sig" => params}, socket) do
-    case selected_system(socket) do
-      nil ->
-        {:noreply, put_flash(socket, :error, "Select a system first")}
+    promoted? = is_nil(socket.assigns.selected_system_id)
 
-      system ->
+    case ensure_signature_system(socket) do
+      {:ok, system, socket} ->
         existing =
           socket.assigns.sig_edit_id &&
             Data.get_signature(data(socket), socket.assigns.sig_edit_id)
@@ -2124,7 +2140,7 @@ defmodule ZtripwireWeb.DashboardLive do
                  |> apply_sig_links(sig, params)
                  |> reload_signatures()
                  |> reload_map()
-                 |> put_flash(:info, "Signature added")}
+                 |> put_flash(:info, added_flash(system, promoted?))}
 
               {{:error, changeset}, data} ->
                 {:noreply,
@@ -2158,6 +2174,9 @@ defmodule ZtripwireWeb.DashboardLive do
                  socket |> put_data(data) |> assign(:sig_errors, changeset_errors(changeset))}
             end
         end
+
+      {:error, message, socket} ->
+        {:noreply, put_flash(socket, :error, message)}
     end
   end
 
@@ -3203,6 +3222,172 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
+  defp signature_target(socket) do
+    case selected_system(socket) do
+      %{} = system ->
+        {:ok, system, false}
+
+      nil ->
+        case chart_promotion(socket) do
+          {:ok, _chart, _parent, _jumps} ->
+            {:ok, nil, true}
+
+          :not_promotable ->
+            {:error, "Select a system first"}
+        end
+    end
+  end
+
+  defp ensure_signature_system(socket) do
+    case signature_target(socket) do
+      {:ok, system, false} -> {:ok, system, socket}
+      {:ok, nil, true} -> promote_chart_system(socket)
+      {:error, message} -> {:error, message, socket}
+    end
+  end
+
+  defp chart_promotion(socket) do
+    systems = socket.assigns[:systems] || []
+
+    case socket.assigns[:chart_system] do
+      %{solar_system_id: solar, name: name} = chart
+      when is_integer(solar) and solar > 0 and solar < 31_000_000 and is_binary(name) and
+             name != "" ->
+        if Enum.any?(systems, &(&1.solar_system_id == solar)) do
+          :not_promotable
+        else
+          case gate_route(systems, solar) do
+            {parent, jumps} -> {:ok, chart, parent, jumps}
+            nil -> {:ok, chart, nil, nil}
+          end
+        end
+
+      _ ->
+        :not_promotable
+    end
+  end
+
+  defp gate_route(systems, solar) do
+    targets = Map.new(systems, &{&1.solar_system_id, &1})
+
+    if map_size(targets) == 0 or not Systems.Gates.loaded?() do
+      nil
+    else
+      gate_walk(:queue.from_list([{solar, 0}]), MapSet.new([solar]), targets)
+    end
+  end
+
+  defp gate_walk(queue, seen, targets) do
+    case :queue.out(queue) do
+      {:empty, _queue} ->
+        nil
+
+      {{:value, {solar, jumps}}, rest} ->
+        cond do
+          jumps > Ztripwire.Favorites.max() ->
+            nil
+
+          jumps > 0 and Map.has_key?(targets, solar) ->
+            {Map.fetch!(targets, solar), jumps}
+
+          true ->
+            {rest, seen} =
+              solar
+              |> Systems.Gates.neighbors()
+              |> Enum.reduce({rest, seen}, fn neighbor, {queue, visited} ->
+                if MapSet.member?(visited, neighbor) do
+                  {queue, visited}
+                else
+                  {:queue.in({neighbor, jumps + 1}, queue), MapSet.put(visited, neighbor)}
+                end
+              end)
+
+            gate_walk(rest, seen, targets)
+        end
+    end
+  end
+
+  defp promote_chart_system(%{assigns: %{map_locked: true}} = socket),
+    do: {:error, "Map is locked", socket}
+
+  defp promote_chart_system(%{assigns: %{map: nil}} = socket),
+    do: {:error, "Select a system first", socket}
+
+  defp promote_chart_system(socket) do
+    case chart_promotion(socket) do
+      {:ok, chart, parent, jumps} ->
+        attrs = %{solar_system_id: chart.solar_system_id, name: chart.name}
+        attrs = if is_nil(parent), do: Map.put(attrs, :detached, true), else: attrs
+
+        case Data.ensure_chain_system(data(socket), socket.assigns.map, attrs) do
+          {{:ok, system, _created?}, data} ->
+            socket =
+              socket
+              |> put_data(data)
+              |> ensure_detached(system, parent)
+
+            link_promoted_system(socket, system, parent, jumps)
+
+          {_error, data} ->
+            {:error, "Could not add #{chart.name} to the chain", put_data(socket, data)}
+        end
+
+      :not_promotable ->
+        {:error, "Select a system first", socket}
+    end
+  end
+
+  defp ensure_detached(socket, _system, parent) when not is_nil(parent), do: socket
+
+  defp ensure_detached(socket, %{detached: true}, nil), do: socket
+
+  defp ensure_detached(socket, system, nil) do
+    case Data.update_system(data(socket), system, %{detached: true}) do
+      {{:ok, _system}, data} -> put_data(socket, data)
+      _error -> socket
+    end
+  end
+
+  defp link_promoted_system(socket, system, nil, nil) do
+    {:ok, system, settle_promoted_system(socket, system)}
+  end
+
+  defp link_promoted_system(socket, system, parent, jumps) do
+    connection_attrs = %{
+      hole_type: Mapping.gate_hole_type(),
+      source: "gate",
+      jumps: jumps
+    }
+
+    case Data.upsert_connection(
+           data(socket),
+           socket.assigns.map.mask_id,
+           parent.id,
+           system.id,
+           connection_attrs
+         ) do
+      {{:ok, _connection, _created?}, data} ->
+        {:ok, system, settle_promoted_system(put_data(socket, data), system)}
+
+      {_error, data} ->
+        {:error, "Could not link #{system.name} to the chain", put_data(socket, data)}
+    end
+  end
+
+  defp settle_promoted_system(socket, system) do
+    socket
+    |> apply_tree_layout(socket.assigns[:map_layout] || "top")
+    |> select_system(system.id)
+  end
+
+  defp added_flash(system, true), do: "Signature added · #{system.name} added to the chain"
+  defp added_flash(_system, false), do: "Signature added"
+
+  defp maybe_promotion_flash(socket, true, system),
+    do: put_flash(socket, :info, "#{system.name} added to the chain")
+
+  defp maybe_promotion_flash(socket, _promoted?, _system), do: socket
+
   defp selected_signature(socket, id) do
     case socket.assigns[:selected_system_id] do
       nil ->
@@ -4033,11 +4218,27 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp refresh_quick_types(form, socket) do
-    source = selected_system(socket)
+    source =
+      case selected_system(socket) do
+        %{} = system -> system
+        nil -> chart_source(socket)
+      end
+
     target = sig_leads_endpoint(socket, form["leads_to"])
     codes = Wormholes.eligible_types(source, target).from
 
     Map.put(form, "quick_types", if(length(codes) in 1..3, do: codes, else: []))
+  end
+
+  defp chart_source(socket) do
+    case socket.assigns[:chart_system] do
+      %{solar_system_id: solar} = chart
+      when is_integer(solar) and solar > 0 and solar < 31_000_000 ->
+        chart
+
+      _ ->
+        nil
+    end
   end
 
   defp sig_leads_endpoint(_socket, value) when value in [nil, ""], do: nil
@@ -4123,6 +4324,7 @@ defmodule ZtripwireWeb.DashboardLive do
   defp sig_connection(socket, %{id: system_id}) do
     Enum.find_value(socket.assigns.connections, {nil, nil}, fn {connection, from, to} ->
       cond do
+        Mapping.gate_connection?(connection) -> nil
         connection.from_system_id == system_id -> {connection, to}
         connection.to_system_id == system_id -> {connection, from}
         true -> nil

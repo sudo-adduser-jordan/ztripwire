@@ -376,7 +376,7 @@ defmodule Ztripwire.Demo do
 
             home_id ->
               reachable = reachable_ids(state, view.mask_id, home_id)
-              Enum.filter(visible, &MapSet.member?(reachable, &1.id))
+              Enum.filter(visible, &(MapSet.member?(reachable, &1.id) or &1.detached))
           end
       end
 
@@ -1805,8 +1805,9 @@ defmodule Ztripwire.Demo do
     hide =
       state.systems
       |> Enum.filter(
-        &(&1.mask_id == mask_id and is_nil(&1.hidden_at) and &1.id in candidate_ids and
-            not MapSet.member?(connected, &1.id) and &1.solar_system_id not in home_solars)
+        &(&1.mask_id == mask_id and is_nil(&1.hidden_at) and not &1.detached and
+            &1.id in candidate_ids and not MapSet.member?(connected, &1.id) and
+            &1.solar_system_id not in home_solars)
       )
 
     ids = MapSet.new(hide, & &1.id)
@@ -1843,7 +1844,7 @@ defmodule Ztripwire.Demo do
       hide =
         state.systems
         |> Enum.filter(
-          &(&1.mask_id == mask_id and is_nil(&1.hidden_at) and
+          &(&1.mask_id == mask_id and is_nil(&1.hidden_at) and not &1.detached and
               not MapSet.member?(reachable, &1.id))
         )
 

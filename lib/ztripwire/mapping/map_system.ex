@@ -15,6 +15,7 @@ defmodule Ztripwire.Mapping.MapSystem do
     field :statics, {:array, :string}, default: []
     field :favorite, :boolean, default: false
     field :unknown, :boolean, default: false
+    field :detached, :boolean, default: false
     field :hidden_at, :utc_datetime
     field :x, :float, default: 0.0
     field :y, :float, default: 0.0
@@ -41,6 +42,7 @@ defmodule Ztripwire.Mapping.MapSystem do
       :statics,
       :favorite,
       :unknown,
+      :detached,
       :hidden_at,
       :x,
       :y

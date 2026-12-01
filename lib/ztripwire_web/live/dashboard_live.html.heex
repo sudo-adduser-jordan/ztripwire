@@ -253,6 +253,9 @@
       <p :if={@sig_errors != []} class="alert alert-error mt-2 py-2 text-sm">
         {Enum.join(@sig_errors, ", ")}
       </p>
+      <p :if={is_nil(@selected_system_id)} class="mt-2 text-xs opacity-60">
+        {@selected_system_name || "This system"} is not on the chain yet — saving adds it.
+      </p>
       <form
         id="signature-form"
         phx-submit="save-signature"

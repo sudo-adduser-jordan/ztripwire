@@ -842,6 +842,7 @@ defmodule ZtripwireWeb.MapComponent do
 
   defp edge_ink(conn, from, to) do
     cond do
+      Mapping.gate_connection?(conn) -> "#8b95a5"
       conn.time_status in ["critical", "<1h"] -> "#ff4747"
       conn.mass_status == "critical" -> "#ff4747"
       conn.mass_status == "destab" -> "#f5b544"
@@ -849,9 +850,14 @@ defmodule ZtripwireWeb.MapComponent do
     end
   end
 
-  defp edge_dash(%{time_status: "critical"}), do: "4"
-  defp edge_dash(%{time_status: "<1h"}), do: "2 2"
-  defp edge_dash(_), do: nil
+  defp edge_dash(conn) do
+    cond do
+      Mapping.gate_connection?(conn) -> "2 4"
+      conn.time_status == "critical" -> "4"
+      conn.time_status == "<1h" -> "2 2"
+      true -> nil
+    end
+  end
 
   defp edge_path(from, to, layout) when layout in ["left", "right"] do
     if same_lane?(from.x, to.x) do
@@ -1027,10 +1033,14 @@ defmodule ZtripwireWeb.MapComponent do
 
   defp signature_by_system(connections, wh_sigs) do
     by_system =
-      Enum.reduce(connections, %{}, fn {_conn, from, to} = pair, acc ->
-        acc
-        |> Map.put_new(from.id, pair)
-        |> Map.put_new(to.id, pair)
+      Enum.reduce(connections, %{}, fn {conn, from, to} = pair, acc ->
+        if Mapping.gate_connection?(conn) do
+          acc
+        else
+          acc
+          |> Map.put_new(from.id, pair)
+          |> Map.put_new(to.id, pair)
+        end
       end)
 
     Map.new(by_system, fn {system_id, {conn, _from, _to}} ->
@@ -1047,8 +1057,12 @@ defmodule ZtripwireWeb.MapComponent do
   end
 
   defp edge_stroke(conn, from, to, line_weight) do
-    factor = conn |> jump_for(from, to) |> mass_factor()
-    max(1, round(line_weight * factor))
+    if Mapping.gate_connection?(conn) do
+      1
+    else
+      factor = conn |> jump_for(from, to) |> mass_factor()
+      max(1, round(line_weight * factor))
+    end
   end
 
   defp jump_for(%{hole_type: code}, from, to) when is_binary(code) and code != "" do
@@ -1071,9 +1085,17 @@ defmodule ZtripwireWeb.MapComponent do
   defp mass_factor(_jump), do: 1.7
 
   defp edge_title(conn, from, to) do
-    case conn.hole_type do
-      code when is_binary(code) and code != "" -> Wormholes.render(code)
-      _ -> likely_title(from, to)
+    cond do
+      Mapping.gate_connection?(conn) -> gate_edge_title(conn)
+      is_binary(conn.hole_type) and conn.hole_type != "" -> Wormholes.render(conn.hole_type)
+      true -> likely_title(from, to)
+    end
+  end
+
+  defp gate_edge_title(conn) do
+    case conn.jumps || 1 do
+      1 -> "Stargate · 1 jump"
+      jumps -> "Stargate · #{jumps} jumps"
     end
   end
 
