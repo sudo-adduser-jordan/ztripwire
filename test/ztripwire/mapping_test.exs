@@ -593,6 +593,57 @@ defmodule Ztripwire.MappingTest do
     assert connection.hole_type == "GATE"
   end
 
+  test "prune_expired_signatures/1 never removes gate signatures" do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_022, name: "Gate Prune"})
+    {:ok, mask} = Masks.ensure_personal_mask(character)
+    {:ok, map} = Mapping.create_map(%{name: "Gate Prune", mask_id: mask.id})
+
+    {:ok, system} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 30_000_142, name: "Jita"})
+
+    {:ok, gate} =
+      Mapping.create_signature(system, %{sig_id: "GATE-1", site_type: "gate"}, character)
+
+    past =
+      DateTime.utc_now()
+      |> DateTime.add(-3600, :second)
+      |> DateTime.truncate(:second)
+
+    {:ok, _} = Repo.update(Ecto.Changeset.change(gate, expires_at: past))
+
+    assert {:ok, 0} = Mapping.prune_expired_signatures()
+    assert Repo.get(Ztripwire.Mapping.Signature, gate.id)
+  end
+
+  test "deleting a gate signature removes its gate connection" do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_023, name: "Gate Delete"})
+    {:ok, mask} = Masks.ensure_personal_mask(character)
+    {:ok, map} = Mapping.create_map(%{name: "Gate Delete", mask_id: mask.id})
+
+    {:ok, jita} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 30_000_142, name: "Jita"})
+
+    {:ok, perimeter} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 30_000_144, name: "Perimeter"})
+
+    {:ok, _connection, _new?} =
+      Mapping.upsert_connection(mask.id, jita.id, perimeter.id, %{
+        hole_type: "GATE",
+        source: "gate",
+        jumps: 1
+      })
+
+    {:ok, gate} =
+      Mapping.create_signature(
+        jita,
+        %{sig_id: "GATE-1", site_type: "gate", type_name: "Perimeter"},
+        character
+      )
+
+    assert {:ok, _} = Mapping.delete_signature(gate, character)
+    refute Mapping.connection_between(mask.id, jita.id, perimeter.id)
+  end
+
   test "a gate-linked system stays reachable from the map home", %{mask: mask, map: map} do
     {:ok, jita} =
       Mapping.add_system_to_map(map, %{solar_system_id: 30_000_142, name: "Jita"})

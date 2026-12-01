@@ -206,7 +206,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
   defp clipboard_row(sig, assigns) do
     [
-      sig.sig_id || "",
+      signature_id_label(sig) || "",
       site_label(sig),
       sig.type_name || "",
       life_label(life_status(sig)),
@@ -458,7 +458,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
       phx-click="open-edit"
       phx-value-id={@sig.id}
     >
-      {@sig.sig_id}
+      {signature_id_label(@sig)}
     </button>
     """
   end
@@ -519,6 +519,9 @@ defmodule ZtripwireWeb.SignaturesComponent do
     """
   end
 
+  defp signature_id_label(%{site_type: "gate"}), do: "Gate"
+  defp signature_id_label(sig), do: sig.sig_id
+
   defp ordered_columns(order) do
     by_key = Map.new(@columns, &{&1.key, &1})
     ordered = Enum.flat_map(order, fn key -> List.wrap(Map.get(by_key, key)) end)
@@ -574,8 +577,12 @@ defmodule ZtripwireWeb.SignaturesComponent do
     Enum.sort_by(signatures, &sort_key(&1, column, wh_links, wh_mass), dir)
   end
 
-  defp sort_key(sig, "status", _wh_links, _wh_mass), do: {scan_rank(sig), sig.sig_id}
-  defp sort_key(sig, "id", _wh_links, _wh_mass), do: String.downcase(sig.sig_id || "")
+  defp sort_key(sig, "status", _wh_links, _wh_mass),
+    do: {scan_rank(sig), signature_id_label(sig)}
+
+  defp sort_key(sig, "id", _wh_links, _wh_mass),
+    do: String.downcase(signature_id_label(sig) || "")
+
   defp sort_key(sig, "type", _wh_links, _wh_mass), do: String.downcase(site_label(sig))
 
   defp sort_key(sig, "name", wh_links, _wh_mass) do
@@ -670,6 +677,8 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
   defp scan_icon_class(_), do: "text-error"
 
+  defp life_seconds(%{site_type: "gate"}), do: :infinity
+
   defp life_seconds(%{inserted_at: inserted_at, life_length: life_length}) do
     inserted_at
     |> DateTime.from_naive!("Etc/UTC")
@@ -690,23 +699,23 @@ defmodule ZtripwireWeb.SignaturesComponent do
     "#{hours}h #{String.pad_leading(Integer.to_string(minutes), 2, "0")}m"
   end
 
-  defp life_title(%{site_type: "gate"}), do: "Never expires"
+  defp life_title(%{site_type: "gate"}), do: "Does not expire"
   defp life_title(sig), do: "Expires in " <> format_life_left(sig)
 
-  defp life_status(%{site_type: "gate"}), do: :never
+  defp life_status(%{site_type: "gate"}), do: :permanent
   defp life_status(sig), do: sig |> life_seconds() |> SigParser.life_status()
 
   defp life_label(:stable), do: "Stable"
   defp life_label(:eol), do: "EOL"
   defp life_label(:critical), do: "Critical"
   defp life_label(:expired), do: "Expired"
-  defp life_label(:never), do: "—"
+  defp life_label(:permanent), do: "Permanent"
 
   defp life_text_class(:stable), do: "text-success"
   defp life_text_class(:eol), do: "text-warning"
   defp life_text_class(:critical), do: "text-error"
   defp life_text_class(:expired), do: "text-error"
-  defp life_text_class(:never), do: "opacity-60"
+  defp life_text_class(:permanent), do: "opacity-60"
 
   defp format_age(sig) do
     sig |> age_seconds() |> format_duration()

@@ -33,7 +33,7 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert [%Mapping.Signature{sig_id: "QWE-123"}] = Mapping.list_signatures(system.id)
   end
 
-  test "saving a gate signature stores and renders the gate type", %{
+  test "saving a gate signature generates a permanent gate without an ID entry", %{
     conn: conn,
     character: character
   } do
@@ -47,20 +47,27 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     |> render_click()
 
     view
+    |> element("#sig-modal form[phx-change='sig-form-change']")
+    |> render_change(%{"sig" => %{"site_type" => "gate"}})
+
+    refute has_element?(view, "#sig-modal input[name='sig[prefix]']")
+    refute has_element?(view, "#sig-modal input[name='sig[days]']")
+    assert render(view) =~ "Permanent — gates do not expire"
+
+    view
     |> element("#sig-modal form[phx-submit='save-signature']")
-    |> render_submit(%{
-      "sig" => %{"sig_id" => "GAT-001", "kind" => "signature", "site_type" => "gate"}
-    })
+    |> render_submit(%{"sig" => %{"kind" => "signature", "site_type" => "gate"}})
 
-    assert [%Mapping.Signature{site_type: "gate", sig_id: "GAT-001"}] =
-             Mapping.list_signatures(system.id)
-
-    [gate] = Mapping.list_signatures(system.id)
+    assert [gate] = Mapping.list_signatures(system.id)
+    assert gate.site_type == "gate"
+    assert gate.sig_id =~ ~r/^GATE-\d+$/
+    assert gate.life_length == nil
     assert gate.expires_at == nil
 
     html = render(view)
-    assert html =~ "GAT-001"
     assert html =~ "Gate"
+    assert html =~ "Permanent"
+    refute html =~ gate.sig_id
   end
 
   test "gate signatures list and link valid stargate neighbours", %{
@@ -1248,6 +1255,9 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert perimeter
     assert Mapping.connection_between(mask.id, jita.id, perimeter.id)
 
+    assert [%Mapping.Signature{site_type: "gate", type_name: "Perimeter"}] =
+             Mapping.list_signatures(jita.id)
+
     refute has_element?(view, "#system-add-to-chain")
   end
 
@@ -1330,6 +1340,44 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert Mapping.list_connections(mask.id) == []
     assert [%Mapping.Signature{sig_id: "RAN-001"}] = Mapping.list_signatures(rancer.id)
     assert render(view) =~ "Rancer added to the chain"
+  end
+
+  test "gate signatures are excluded from paste stale deletion", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, _old} =
+      Mapping.create_signature(system, %{sig_id: "OLD-001", site_type: "combat"}, character)
+
+    {:ok, _gate} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "GATE-1", site_type: "gate", type_name: "Jita"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J150321")
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "NEW-002\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    html = render(view)
+    assert html =~ "1 missing from paste"
+    assert html =~ "OLD-001"
+    refute html =~ "GATE-1"
+
+    view
+    |> element("#stale-toast button[phx-click='delete-stale']")
+    |> render_click()
+
+    signatures = Mapping.list_signatures(system.id)
+    refute Enum.any?(signatures, &(&1.sig_id == "OLD-001"))
+    assert Enum.any?(signatures, &(&1.sig_id == "GATE-1"))
   end
 
   test "stale toast only appears for valid pastes with missing signatures", %{

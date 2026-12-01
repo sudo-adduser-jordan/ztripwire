@@ -45,9 +45,28 @@ defmodule Ztripwire.Mapping.Signature do
     ])
     |> validate_required([:map_system_id, :sig_id])
     |> update_change(:sig_id, &String.upcase/1)
-    |> validate_format(:sig_id, ~r/^[A-Z]{3}-\d{3}$/)
+    |> validate_sig_id()
     |> validate_inclusion(:kind, @kinds)
     |> validate_inclusion(:site_type, @site_types)
     |> unique_constraint([:map_system_id, :sig_id])
+    |> keep_gate_permanent()
+  end
+
+  defp validate_sig_id(changeset) do
+    if get_field(changeset, :site_type) == "gate" do
+      validate_format(changeset, :sig_id, ~r/^(?:[A-Z]{3}-\d{3}|GATE-\d+)$/)
+    else
+      validate_format(changeset, :sig_id, ~r/^[A-Z]{3}-\d{3}$/)
+    end
+  end
+
+  defp keep_gate_permanent(changeset) do
+    if get_field(changeset, :site_type) == "gate" do
+      changeset
+      |> put_change(:life_length, nil)
+      |> put_change(:expires_at, nil)
+    else
+      changeset
+    end
   end
 end

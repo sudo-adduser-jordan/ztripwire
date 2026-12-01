@@ -270,28 +270,32 @@
           <div class="flex min-w-0 flex-1 flex-col gap-2">
             <div class="flex flex-wrap items-center gap-2">
               <span class="label label-text w-14 justify-end">ID:</span>
-              <input
-                name="sig[prefix]"
-                value={@sig_form["prefix"]}
-                maxlength="3"
-                pattern="[A-Za-z?]{3}"
-                title="Three letters"
-                required
-                autofocus
-                autocomplete="off"
-                class="input input-bordered input-sm w-16 font-mono uppercase text-center"
-              />
-              <span class="font-mono opacity-60">-</span>
-              <input
-                name="sig[number]"
-                value={@sig_form["number"]}
-                maxlength="3"
-                pattern="[0-9?]{3}"
-                title="Three digits"
-                required
-                autocomplete="off"
-                class="input input-bordered input-sm w-16 font-mono text-center"
-              />
+              <%= if @sig_form["site_type"] == "gate" do %>
+                <span class="font-mono text-sm opacity-70">Gate</span>
+              <% else %>
+                <input
+                  name="sig[prefix]"
+                  value={@sig_form["prefix"]}
+                  maxlength="3"
+                  pattern="[A-Za-z?]{3}"
+                  title="Three letters"
+                  required
+                  autofocus
+                  autocomplete="off"
+                  class="input input-bordered input-sm w-16 font-mono uppercase text-center"
+                />
+                <span class="font-mono opacity-60">-</span>
+                <input
+                  name="sig[number]"
+                  value={@sig_form["number"]}
+                  maxlength="3"
+                  pattern="[0-9?]{3}"
+                  title="Three digits"
+                  required
+                  autocomplete="off"
+                  class="input input-bordered input-sm w-16 font-mono text-center"
+                />
+              <% end %>
               <select name="sig[site_type]" class="select select-bordered select-sm">
                 <option value="unknown" selected={@sig_form["site_type"] == "unknown"}>
                   Unknown
@@ -311,33 +315,37 @@
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <span class="label label-text w-14 justify-end">Length:</span>
-              <input
-                name="sig[days]"
-                value={@sig_form["days"]}
-                type="number"
-                min="0"
-                max="30"
-                class="input input-bordered input-sm w-16 text-center"
-              />
-              <span class="text-xs opacity-60">days</span>
-              <input
-                name="sig[hours]"
-                value={@sig_form["hours"]}
-                type="number"
-                min="0"
-                max="23"
-                class="input input-bordered input-sm w-16 text-center"
-              />
-              <span class="text-xs opacity-60">hours</span>
-              <input
-                name="sig[minutes]"
-                value={@sig_form["minutes"]}
-                type="number"
-                min="0"
-                max="59"
-                class="input input-bordered input-sm w-16 text-center"
-              />
-              <span class="text-xs opacity-60">minutes</span>
+              <%= if @sig_form["site_type"] == "gate" do %>
+                <span class="text-xs opacity-60">Permanent — gates do not expire</span>
+              <% else %>
+                <input
+                  name="sig[days]"
+                  value={@sig_form["days"]}
+                  type="number"
+                  min="0"
+                  max="30"
+                  class="input input-bordered input-sm w-16 text-center"
+                />
+                <span class="text-xs opacity-60">days</span>
+                <input
+                  name="sig[hours]"
+                  value={@sig_form["hours"]}
+                  type="number"
+                  min="0"
+                  max="23"
+                  class="input input-bordered input-sm w-16 text-center"
+                />
+                <span class="text-xs opacity-60">hours</span>
+                <input
+                  name="sig[minutes]"
+                  value={@sig_form["minutes"]}
+                  type="number"
+                  min="0"
+                  max="59"
+                  class="input input-bordered input-sm w-16 text-center"
+                />
+                <span class="text-xs opacity-60">minutes</span>
+              <% end %>
             </div>
 
             <%= if @sig_form["site_type"] == "wormhole" do %>

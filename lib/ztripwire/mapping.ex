@@ -1384,6 +1384,9 @@ defmodule Ztripwire.Mapping do
     existing = Repo.get_by(Signature, map_system_id: system.id, sig_id: entry.sig_id)
 
     case existing do
+      %Signature{site_type: "gate"} ->
+        {added, updated, counts}
+
       nil ->
         attrs =
           entry
@@ -1502,6 +1505,8 @@ defmodule Ztripwire.Mapping do
   def delete_signature(%Signature{} = signature, character \\ nil) do
     result =
       Repo.transaction(fn ->
+        drop_gate_connection(signature)
+
         signature
         |> paired_signatures()
         |> Enum.each(&delete_signature_row(&1, character))
@@ -1527,6 +1532,33 @@ defmodule Ztripwire.Mapping do
 
     result
   end
+
+  defp drop_gate_connection(%Signature{site_type: "gate", type_name: name} = signature)
+       when is_binary(name) and name != "" do
+    with %MapSystem{} = system <- get_system(signature.map_system_id),
+         %MapConnection{} = connection <- gate_connection_for(system, name) do
+      Repo.delete(connection)
+    else
+      _ -> :ok
+    end
+  end
+
+  defp drop_gate_connection(_signature), do: :ok
+
+  defp gate_connection_for(%MapSystem{} = system, name) do
+    system.mask_id
+    |> list_connections_with_endpoints()
+    |> Enum.find_value(fn {connection, from, to} ->
+      if gate_connection?(connection) and
+           ((from.id == system.id and same_system_name?(to.name, name)) or
+              (to.id == system.id and same_system_name?(from.name, name))),
+         do: connection
+    end)
+  end
+
+  defp same_system_name?(nil, _name), do: false
+  defp same_system_name?(_name, nil), do: false
+  defp same_system_name?(name, other), do: String.downcase(name) == String.downcase(other)
 
   defp paired_signatures(%Signature{site_type: "wormhole"} = signature) do
     with code when not is_nil(code) <- SigParser.wormhole_code(signature.type_name),

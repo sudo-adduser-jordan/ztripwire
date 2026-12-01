@@ -826,7 +826,11 @@ defmodule ZtripwireWeb.DashboardLive do
         case ensure_signature_system(socket) do
           {:ok, system, socket} ->
             before = Data.list_signatures(data(socket), system.id)
-            before_ids = MapSet.new(before, & &1.sig_id)
+
+            before_ids =
+              before
+              |> Enum.reject(&(&1.site_type == "gate"))
+              |> MapSet.new(& &1.sig_id)
 
             pasted_ids = entries |> Enum.map(& &1.sig_id) |> MapSet.new()
 
@@ -1971,7 +1975,7 @@ defmodule ZtripwireWeb.DashboardLive do
         deleted =
           system_id
           |> then(&Data.list_signatures(data(socket), &1))
-          |> Enum.filter(&MapSet.member?(stale_set, &1.sig_id))
+          |> Enum.filter(&(&1.site_type != "gate" and MapSet.member?(stale_set, &1.sig_id)))
 
         {socket, deleted} =
           Enum.reduce(deleted, {socket, []}, fn signature, {socket, acc} ->
@@ -2123,7 +2127,10 @@ defmodule ZtripwireWeb.DashboardLive do
           socket.assigns.sig_edit_id &&
             Data.get_signature(data(socket), socket.assigns.sig_edit_id)
 
-        attrs = signature_attrs(params, existing)
+        attrs =
+          params
+          |> signature_attrs(existing)
+          |> ensure_signature_id(socket, system, existing)
 
         case socket.assigns.sig_edit_id do
           nil ->
@@ -3369,7 +3376,12 @@ defmodule ZtripwireWeb.DashboardLive do
            connection_attrs
          ) do
       {{:ok, _connection, _created?}, data} ->
-        {:ok, system, settle_promoted_system(put_data(socket, data), system)}
+        socket =
+          socket
+          |> put_data(data)
+          |> ensure_gate_signature(parent, system)
+
+        {:ok, system, settle_promoted_system(socket, system)}
 
       {_error, data} ->
         {:error, "Could not link #{system.name} to the chain", put_data(socket, data)}
@@ -3901,6 +3913,75 @@ defmodule ZtripwireWeb.DashboardLive do
   defp sig_hole_code(%{site_type: "wormhole", type_name: name}), do: SigParser.wormhole_code(name)
   defp sig_hole_code(_), do: nil
 
+  defp ensure_signature_id(attrs, socket, system, existing) do
+    cond do
+      attrs[:sig_id] not in [nil, ""] ->
+        attrs
+
+      existing && (existing.site_type == "gate" or attrs[:site_type] == "gate") ->
+        Map.put(attrs, :sig_id, existing.sig_id)
+
+      attrs[:site_type] == "gate" ->
+        Map.put(attrs, :sig_id, next_gate_id(socket, system))
+
+      true ->
+        attrs
+    end
+  end
+
+  defp next_gate_id(socket, system) do
+    used =
+      data(socket)
+      |> Data.list_signatures(system.id)
+      |> Enum.map(& &1.sig_id)
+      |> MapSet.new()
+
+    number =
+      Enum.find(1..999, fn number ->
+        not MapSet.member?(used, gate_signature_id(number))
+      end) || 1
+
+    gate_signature_id(number)
+  end
+
+  defp gate_signature_id(number), do: "GATE-" <> Integer.to_string(number)
+
+  defp ensure_gate_signature(socket, source, target) do
+    if gate_signature_exists?(socket, source, target) do
+      socket
+    else
+      create_gate_signature(socket, source, target)
+    end
+  end
+
+  defp gate_signature_exists?(socket, source, target) do
+    name = String.downcase(target.name || "")
+
+    data(socket)
+    |> Data.list_signatures(source.id)
+    |> Enum.any?(&(&1.site_type == "gate" and String.downcase(&1.type_name || "") == name))
+  end
+
+  defp create_gate_signature(socket, source, target) do
+    case socket.assigns[:character] do
+      %{} = character ->
+        attrs = %{
+          sig_id: next_gate_id(socket, source),
+          kind: "signature",
+          site_type: "gate",
+          type_name: target.name
+        }
+
+        case Data.create_signature(data(socket), source, attrs, character) do
+          {{:ok, _signature}, data} -> put_data(socket, data)
+          {_error, data} -> put_data(socket, data)
+        end
+
+      _ ->
+        socket
+    end
+  end
+
   defp signature_attrs(params, existing \\ nil) do
     params =
       if params["site_type"] == "wormhole" do
@@ -4027,9 +4108,11 @@ defmodule ZtripwireWeb.DashboardLive do
 
       system ->
         case Data.create_signature(data(socket), system, attrs, socket.assigns.character) do
-          {{:ok, _signature}, data} ->
+          {{:ok, signature}, data} ->
+            socket = socket |> put_data(data) |> apply_gate_link(signature)
+
             {{dropped, linked, hidden}, data} =
-              Data.sync_map_after_signature_change(data, system, [])
+              Data.sync_map_after_signature_change(data(socket), system, [])
 
             socket = put_data(socket, data)
             {:ok, socket |> reload_map_from_sync(dropped, linked, hidden) |> reload_signatures()}
@@ -4131,7 +4214,14 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp sig_form_for(socket, system, sig) do
     base = if sig, do: SigParser.form_from(sig), else: SigParser.default_form()
-    {prefix, number} = SigParser.split_id(base["sig_id"])
+
+    {prefix, number} =
+      if sig && sig.site_type == "gate" do
+        {"", ""}
+      else
+        SigParser.split_id(base["sig_id"])
+      end
+
     life_length = parse_integer(base["life_length"]) || SigParser.default_life_length()
     {days, hours, minutes} = SigParser.length_parts(life_length)
     {connection, far} = sig_connection(socket, system)
@@ -4429,8 +4519,13 @@ defmodule ZtripwireWeb.DashboardLive do
            target.id,
            attrs
          ) do
-      {{:ok, _connection, _created?}, data} -> put_data(socket, data)
-      _error -> socket
+      {{:ok, _connection, _created?}, data} ->
+        socket
+        |> put_data(data)
+        |> ensure_gate_signature(source, target)
+
+      _error ->
+        socket
     end
   end
 
