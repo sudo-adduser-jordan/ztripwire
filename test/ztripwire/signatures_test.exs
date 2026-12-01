@@ -48,6 +48,15 @@ defmodule Ztripwire.SignaturesTest do
       assert parsed.kind == :signature
     end
 
+    test "parses gate signatures" do
+      {:ok, parsed} =
+        Signatures.parse_line("ABC-123\tCosmic Signature\tStargate\t\t100.00%\t1.21 AU")
+
+      assert parsed.name == nil
+      assert parsed.category == :gate
+      assert parsed.kind == :signature
+    end
+
     test "parses a typed non-wormhole site" do
       {:ok, parsed} =
         Signatures.parse_line("ABC-123\tCosmic Signature\tCombat Site\tSerpentis Frigate Den")
@@ -69,7 +78,13 @@ defmodule Ztripwire.SignaturesTest do
         {"GHI-462\tKosmische Signatur\tWurmloch\t\t100%\t1,21 AU", :signature, :wormhole, nil},
         {"GHI-463\t宇宙のシグネチャ\tワームホール\t\t100%\t1.21 AU", :signature, :wormhole, nil},
         {"GHI-464\t코즈믹 시그니처\t웜홀\t\t100%\t1.21 AU", :signature, :wormhole, nil},
-        {"GHI-465\tСкрытый сигнал\tЧервоточина\t\t100%\t1,21 AU", :signature, :wormhole, nil}
+        {"GHI-465\tСкрытый сигнал\tЧервоточина\t\t100%\t1,21 AU", :signature, :wormhole, nil},
+        {"GHI-466\tSignature cosmique\tPortail stellaire\t\t100%\t1,21 AU", :signature, :gate,
+         nil},
+        {"GHI-467\tKosmische Signatur\tSternentor\t\t100%\t1,21 AU", :signature, :gate, nil},
+        {"GHI-468\t宇宙のシグネチャ\tスターゲート\t\t100%\t1.21 AU", :signature, :gate, nil},
+        {"GHI-469\t코즈믹 시그니처\t스타게이트\t\t100%\t1.21 AU", :signature, :gate, nil},
+        {"GHI-470\tСкрытый сигнал\tЗвёздные врата\t\t100%\t1,21 AU", :signature, :gate, nil}
       ]
 
       for {line, kind, category, name} <- cases do
@@ -242,6 +257,33 @@ defmodule Ztripwire.SignaturesTest do
       assert attrs.type_name == "New Name"
       assert attrs.life_length == 259_200
       assert attrs.expires_at == ~N[2026-01-04 12:00:00]
+    end
+
+    test "a gate never gets an expiry" do
+      parsed = %Ztripwire.Signatures.Parsed{
+        sig_id: "GAT-001",
+        kind: :signature,
+        name: "Stargate",
+        wormhole_type: nil,
+        category: :gate
+      }
+
+      attrs = Signatures.scan_insert_attrs(parsed, ~N[2026-01-01 12:00:00])
+      assert attrs.site_type == "gate"
+      assert attrs.expires_at == nil
+
+      existing = %Ztripwire.Mapping.Signature{
+        sig_id: "GAT-001",
+        kind: "signature",
+        site_type: "gate",
+        type_name: "Jita"
+      }
+
+      changed = %{parsed | name: "Perimeter"}
+
+      attrs = Signatures.scan_update_attrs(existing, changed, ~N[2026-01-01 12:00:00])
+      assert attrs.type_name == "Perimeter"
+      assert attrs.expires_at == nil
     end
   end
 

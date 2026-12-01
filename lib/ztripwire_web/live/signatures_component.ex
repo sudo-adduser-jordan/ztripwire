@@ -512,7 +512,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
     ~H"""
     <span
       class={["text-xs", life_text_class(life_status(@sig))]}
-      title={"Expires in " <> format_life_left(@sig)}
+      title={life_title(@sig)}
     >
       {life_label(life_status(@sig))}
     </span>
@@ -587,9 +587,14 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
   defp sort_key(sig, "mass", _wh_links, wh_mass), do: mass_rank(mass_for(sig, wh_mass))
   defp sort_key(sig, "age", _wh_links, _wh_mass), do: age_seconds(sig)
+
+  defp sort_key(%{site_type: "gate"}, "life", _wh_links, _wh_mass), do: 9_999_999_999
+
   defp sort_key(sig, "life", _wh_links, _wh_mass), do: life_seconds(sig)
 
-  defp scan_rank(%{site_type: type}) when type in ~w(combat data relic ore gas wormhole), do: 0
+  defp scan_rank(%{site_type: type}) when type in ~w(combat data relic ore gas wormhole gate),
+    do: 0
+
   defp scan_rank(_sig), do: 1
 
   defp mass_rank(nil), do: 3
@@ -639,7 +644,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
   defp site_label(%{kind: "anomaly"}), do: "Anomaly"
 
-  defp site_label(%{site_type: type}) when type in ~w(combat data relic ore gas wormhole),
+  defp site_label(%{site_type: type}) when type in ~w(combat data relic ore gas wormhole gate),
     do: String.capitalize(type)
 
   defp site_label(sig), do: kind_label(sig)
@@ -651,15 +656,17 @@ defmodule ZtripwireWeb.SignaturesComponent do
   defp site_badge(%{site_type: "relic"}), do: "badge-secondary"
   defp site_badge(%{site_type: "ore"}), do: "badge-accent"
   defp site_badge(%{site_type: "gas"}), do: "badge-success"
+  defp site_badge(%{site_type: "gate"}), do: "badge-primary"
   defp site_badge(_), do: "badge-ghost"
 
-  defp scan_icon(%{site_type: type}) when type in ~w(combat data relic ore gas wormhole),
+  defp scan_icon(%{site_type: type}) when type in ~w(combat data relic ore gas wormhole gate),
     do: "hero-check"
 
   defp scan_icon(_), do: "hero-x-mark"
 
-  defp scan_icon_class(%{site_type: type}) when type in ~w(combat data relic ore gas wormhole),
-    do: "text-success"
+  defp scan_icon_class(%{site_type: type})
+       when type in ~w(combat data relic ore gas wormhole gate),
+       do: "text-success"
 
   defp scan_icon_class(_), do: "text-error"
 
@@ -683,19 +690,23 @@ defmodule ZtripwireWeb.SignaturesComponent do
     "#{hours}h #{String.pad_leading(Integer.to_string(minutes), 2, "0")}m"
   end
 
-  defp life_status(sig) do
-    sig |> life_seconds() |> SigParser.life_status()
-  end
+  defp life_title(%{site_type: "gate"}), do: "Never expires"
+  defp life_title(sig), do: "Expires in " <> format_life_left(sig)
+
+  defp life_status(%{site_type: "gate"}), do: :never
+  defp life_status(sig), do: sig |> life_seconds() |> SigParser.life_status()
 
   defp life_label(:stable), do: "Stable"
   defp life_label(:eol), do: "EOL"
   defp life_label(:critical), do: "Critical"
   defp life_label(:expired), do: "Expired"
+  defp life_label(:never), do: "—"
 
   defp life_text_class(:stable), do: "text-success"
   defp life_text_class(:eol), do: "text-warning"
   defp life_text_class(:critical), do: "text-error"
   defp life_text_class(:expired), do: "text-error"
+  defp life_text_class(:never), do: "opacity-60"
 
   defp format_age(sig) do
     sig |> age_seconds() |> format_duration()

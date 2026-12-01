@@ -33,6 +33,94 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert [%Mapping.Signature{sig_id: "QWE-123"}] = Mapping.list_signatures(system.id)
   end
 
+  test "saving a gate signature stores and renders the gate type", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J150321")
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{"sig_id" => "GAT-001", "kind" => "signature", "site_type" => "gate"}
+    })
+
+    assert [%Mapping.Signature{site_type: "gate", sig_id: "GAT-001"}] =
+             Mapping.list_signatures(system.id)
+
+    [gate] = Mapping.list_signatures(system.id)
+    assert gate.expires_at == nil
+
+    html = render(view)
+    assert html =~ "GAT-001"
+    assert html =~ "Gate"
+  end
+
+  test "gate signatures list and link valid stargate neighbours", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, map, _home} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, jita} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 30_000_142,
+        name: "Jita",
+        security: 0.9
+      })
+
+    seed_catalog([
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 30_000_144, name: "Perimeter", security: 1.0}
+    ])
+
+    seed_gates([{30_000_142, 30_000_144}])
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/Jita")
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-change='sig-form-change']")
+    |> render_change(%{"sig" => %{"site_type" => "gate"}})
+
+    assert has_element?(
+             view,
+             "#sig-modal select[name='sig[type_name]'] option[value='Perimeter']"
+           )
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{
+        "sig_id" => "GAT-002",
+        "kind" => "signature",
+        "site_type" => "gate",
+        "type_name" => "Perimeter"
+      }
+    })
+
+    perimeter = Mapping.get_system_by_solar(mask.id, 30_000_144)
+    assert perimeter
+
+    connection = Mapping.connection_between(mask.id, jita.id, perimeter.id)
+    assert connection
+    assert Mapping.gate_connection?(connection)
+
+    assert [%Mapping.Signature{site_type: "gate", type_name: "Perimeter"}] =
+             Mapping.list_signatures(jita.id)
+  end
+
   test "signature editor saves the hidden type id and bookmark and keeps the scan time", %{
     conn: conn,
     character: character

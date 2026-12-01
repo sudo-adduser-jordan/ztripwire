@@ -1312,13 +1312,15 @@ defmodule Ztripwire.Mapping do
   end
 
   def prune_expired_signatures(now \\ DateTime.utc_now()) do
-    expired =
-      Repo.all(from(s in Signature, where: not is_nil(s.expires_at) and s.expires_at < ^now))
-
-    {count, _} =
-      Repo.delete_all(
-        from(s in Signature, where: not is_nil(s.expires_at) and s.expires_at < ^now)
+    expired_query =
+      from(s in Signature,
+        where:
+          (is_nil(s.site_type) or s.site_type != "gate") and not is_nil(s.expires_at) and
+            s.expires_at < ^now
       )
+
+    expired = Repo.all(expired_query)
+    {count, _} = Repo.delete_all(expired_query)
 
     expired
     |> Enum.filter(&(&1.site_type == "wormhole"))
@@ -1484,9 +1486,15 @@ defmodule Ztripwire.Mapping do
       attrs[:inserted_at] || attrs["inserted_at"] || (existing && existing.inserted_at) ||
         DateTime.utc_now() |> DateTime.to_naive() |> NaiveDateTime.truncate(:second)
 
+    site_type = attrs[:site_type] || attrs["site_type"] || (existing && existing.site_type)
+
     expires_at =
-      attrs[:expires_at] || attrs["expires_at"] ||
-        NaiveDateTime.add(scanned_at, life_length, :second)
+      if site_type == "gate" do
+        nil
+      else
+        attrs[:expires_at] || attrs["expires_at"] ||
+          NaiveDateTime.add(scanned_at, life_length, :second)
+      end
 
     attrs |> Elixir.Map.put(:life_length, life_length) |> Elixir.Map.put(:expires_at, expires_at)
   end

@@ -302,6 +302,7 @@
                 <option value="wormhole" selected={@sig_form["site_type"] == "wormhole"}>
                   Wormhole
                 </option>
+                <option value="gate" selected={@sig_form["site_type"] == "gate"}>Gate</option>
                 <option value="ore" selected={@sig_form["site_type"] == "ore"}>Ore</option>
                 <option value="data" selected={@sig_form["site_type"] == "data"}>Data</option>
                 <option value="gas" selected={@sig_form["site_type"] == "gas"}>Gas</option>
@@ -499,16 +500,43 @@
                 </div>
               </div>
             <% else %>
-              <div class="flex items-center gap-2">
-                <span class="label label-text w-14 justify-end">Name:</span>
-                <input
-                  name="sig[type_name]"
-                  value={@sig_form["type_name"]}
-                  placeholder="Site name"
-                  autocomplete="off"
-                  class="input input-bordered input-sm min-w-0 flex-1"
-                />
-              </div>
+              <%= if @sig_form["site_type"] == "gate" do %>
+                <div class="flex items-center gap-2">
+                  <span class="label label-text w-14 justify-end">Connects:</span>
+                  <select
+                    name="sig[type_name]"
+                    class="select select-bordered select-sm min-w-0 flex-1"
+                  >
+                    <option value="" selected={@sig_form["type_name"] in [nil, ""]}>
+                      No gate link
+                    </option>
+                    <option
+                      :for={sys <- gate_system_options(@chart_system)}
+                      value={sys.name}
+                      selected={@sig_form["type_name"] == sys.name}
+                    >
+                      {sys.name}
+                    </option>
+                  </select>
+                </div>
+                <p
+                  :if={gate_system_options(@chart_system) == []}
+                  class="pl-16 text-xs opacity-60"
+                >
+                  No stargate connections available from this system.
+                </p>
+              <% else %>
+                <div class="flex items-center gap-2">
+                  <span class="label label-text w-14 justify-end">Name:</span>
+                  <input
+                    name="sig[type_name]"
+                    value={@sig_form["type_name"]}
+                    placeholder="Site name"
+                    autocomplete="off"
+                    class="input input-bordered input-sm min-w-0 flex-1"
+                  />
+                </div>
+              <% end %>
             <% end %>
           </div>
         </div>

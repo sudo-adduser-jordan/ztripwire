@@ -26,36 +26,43 @@ defmodule Ztripwire.Signatures do
     "ore site" => :ore,
     "relic site" => :relic,
     "wormhole" => :wormhole,
+    "stargate" => :gate,
+    "gate" => :gate,
     "site de combat" => :combat,
     "site de données" => :data,
     "site de collecte de gaz" => :gas,
     "site de minerai" => :ore,
     "site de reliques" => :relic,
     "trou de ver" => :wormhole,
+    "portail stellaire" => :gate,
     "kampfgebiet" => :combat,
     "datengebiet" => :data,
     "gasgebiet" => :gas,
     "mineraliengebiet" => :ore,
     "reliktgebiet" => :relic,
     "wurmloch" => :wormhole,
+    "sternentor" => :gate,
     "戦闘サイト" => :combat,
     "データサイト" => :data,
     "ガスサイト" => :gas,
     "鉱石サイト" => :ore,
     "遺物サイト" => :relic,
     "ワームホール" => :wormhole,
+    "スターゲート" => :gate,
     "전투 사이트" => :combat,
     "데이터 사이트" => :data,
     "가스 사이트" => :gas,
     "채광 사이트" => :ore,
     "유물 사이트" => :relic,
     "웜홀" => :wormhole,
+    "스타게이트" => :gate,
     "боевой район" => :combat,
     "информационный район" => :data,
     "газовый район" => :gas,
     "астероидный район" => :ore,
     "археологический район" => :relic,
-    "червоточина" => :wormhole
+    "червоточина" => :wormhole,
+    "звёздные врата" => :gate
   }
 
   @distance_units ["au", "ua", "ae", "m", "km", "а.е.", "км", "м"]
@@ -132,7 +139,7 @@ defmodule Ztripwire.Signatures do
       type_name: entry.name || entry.wormhole_type,
       site_type: site_type_string(entry.category),
       life_length: default_life_length(),
-      expires_at: NaiveDateTime.add(now, default_life_length(), :second)
+      expires_at: scan_expires_at(entry.category, now)
     }
   end
 
@@ -150,6 +157,15 @@ defmodule Ztripwire.Signatures do
       site_type == "wormhole" ->
         %{kind: kind, site_type: "wormhole", type_name: name || existing_name}
 
+      site_type == "gate" ->
+        %{
+          kind: kind,
+          site_type: "gate",
+          type_name: name || existing_name,
+          life_length: default_life_length(),
+          expires_at: nil
+        }
+
       not scan_changed?(existing, name, site_type, kind) ->
         :skip
 
@@ -163,6 +179,11 @@ defmodule Ztripwire.Signatures do
         }
     end
   end
+
+  defp scan_expires_at(:gate, _now), do: nil
+
+  defp scan_expires_at(_category, now),
+    do: NaiveDateTime.add(now, default_life_length(), :second)
 
   defp scan_changed?(existing, name, site_type, kind) do
     (is_binary(name) and name != (Map.get(existing, :type_name) || "")) or
@@ -564,6 +585,7 @@ defmodule Ztripwire.Signatures do
 
     cond do
       lowered =~ "wormhole" -> :wormhole
+      lowered =~ "stargate" -> :gate
       lowered =~ "relic" -> :relic
       lowered =~ "data" -> :data
       lowered =~ "gas" or lowered =~ "withdrawal" or lowered =~ "reservoir" -> :gas

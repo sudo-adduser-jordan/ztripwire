@@ -1371,4 +1371,30 @@ defmodule Ztripwire.MappingTest do
     assert Mapping.list_visible_systems(map.mask_id) == []
     assert length(Mapping.list_systems(map.mask_id)) == 2
   end
+
+  test "prune_expired_signatures/1 keeps gates", %{mask: mask} do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_104, name: "Gate Expiry"})
+    {:ok, map} = Mapping.create_map(%{name: "Gate Expiry", mask_id: mask.id})
+
+    {:ok, a} = Mapping.add_system_to_map(map, %{solar_system_id: 30_000_142, name: "Jita"})
+
+    past = NaiveDateTime.add(NaiveDateTime.utc_now(), -3600, :second)
+
+    {:ok, sig} =
+      Mapping.create_signature(
+        a,
+        %{
+          sig_id: "GAT-001",
+          kind: "signature",
+          site_type: "gate",
+          type_name: "Perimeter",
+          expires_at: past
+        },
+        character
+      )
+
+    assert sig.expires_at == nil
+    assert {:ok, 0} = Mapping.prune_expired_signatures()
+    assert [%{sig_id: "GAT-001"}] = Mapping.list_signatures(a.id)
+  end
 end

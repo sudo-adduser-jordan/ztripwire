@@ -6,7 +6,7 @@ defmodule Ztripwire.Mapping.Signature do
   alias Ztripwire.Mapping.MapSystem
 
   @kinds ~w(anomaly signature)
-  @site_types ~w(unknown combat data relic ore gas wormhole)
+  @site_types ~w(unknown combat data relic ore gas wormhole gate)
 
   schema "signatures" do
     field :sig_id, :string

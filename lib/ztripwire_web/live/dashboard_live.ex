@@ -2138,6 +2138,7 @@ defmodule ZtripwireWeb.DashboardLive do
                  |> assign(:sig_errors, [])
                  |> sync_map_hole_type(system, nil, sig_hole_code(attrs))
                  |> apply_sig_links(sig, params)
+                 |> apply_gate_link(sig)
                  |> reload_signatures()
                  |> reload_map()
                  |> put_flash(:info, added_flash(system, promoted?))}
@@ -2165,6 +2166,7 @@ defmodule ZtripwireWeb.DashboardLive do
                  |> assign(:sig_errors, [])
                  |> sync_map_hole_type(system, sig_hole_code(sig), sig_hole_code(attrs))
                  |> apply_sig_links(sig, params)
+                 |> apply_gate_link(sig)
                  |> reload_signatures()
                  |> reload_map()
                  |> put_flash(:info, "Signature updated")}
@@ -3917,11 +3919,13 @@ defmodule ZtripwireWeb.DashboardLive do
 
     attrs
     |> Map.put(:inserted_at, inserted_at)
-    |> Map.put(
-      :expires_at,
-      SigParser.expires_at_for(params["life_status"], attrs[:life_length], inserted_at)
-    )
+    |> Map.put(:expires_at, expires_at_for_attrs(params, attrs, inserted_at))
   end
+
+  defp expires_at_for_attrs(%{"site_type" => "gate"}, _attrs, _inserted_at), do: nil
+
+  defp expires_at_for_attrs(params, attrs, inserted_at),
+    do: SigParser.expires_at_for(params["life_status"], attrs[:life_length], inserted_at)
 
   defp deleted_flash([]), do: "No signatures deleted"
   defp deleted_flash([_]), do: "Deleted 1 signature"
@@ -4317,6 +4321,122 @@ defmodule ZtripwireWeb.DashboardLive do
       {"destab", "<50%", "Less than 50% remaining"},
       {"critical", "<10%", "Less than 10% remaining"}
     ]
+  end
+
+  defp gate_system_options(nil), do: []
+
+  defp gate_system_options(%{solar_system_id: solar}) when is_integer(solar) and solar > 0 do
+    if solar < 31_000_000 and Systems.Gates.loaded?() and Systems.Catalog.loaded?() do
+      solar
+      |> Systems.Gates.neighbors()
+      |> Enum.reject(&(&1 >= 31_000_000))
+      |> Enum.map(&Systems.Catalog.get/1)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq_by(& &1.solar_system_id)
+      |> Enum.sort_by(&String.downcase(&1.name || ""))
+    else
+      []
+    end
+  end
+
+  defp gate_system_options(_system), do: []
+
+  defp apply_gate_link(socket, %{site_type: "gate", type_name: name} = sig)
+       when is_binary(name) and name != "" do
+    with %{} = system <- Data.get_system(data(socket), sig.map_system_id),
+         {:ok, target} <- gate_neighbor(system, name),
+         {:ok, socket, target_system} <- ensure_gate_target(socket, system, target) do
+      socket
+      |> link_gate(system, target_system)
+      |> apply_tree_layout(socket.assigns[:map_layout] || "top")
+    else
+      _ -> socket
+    end
+  end
+
+  defp apply_gate_link(socket, _sig), do: socket
+
+  defp gate_neighbor(system, name) do
+    wanted = name |> to_string() |> String.trim() |> String.downcase()
+
+    case Enum.find(gate_system_options(system), &(String.downcase(&1.name || "") == wanted)) do
+      %{} = target -> {:ok, target}
+      nil -> :error
+    end
+  end
+
+  defp ensure_gate_target(socket, source, target) do
+    case Enum.find(
+           socket.assigns[:systems] || [],
+           &(&1.solar_system_id == target.solar_system_id)
+         ) do
+      %{} = target_system ->
+        {:ok, ensure_gate_detached(socket, source, target_system), target_system}
+
+      nil ->
+        attrs = %{solar_system_id: target.solar_system_id, name: target.name}
+        attrs = if source.detached, do: Map.put(attrs, :detached, true), else: attrs
+
+        case Data.ensure_chain_system(data(socket), socket.assigns.map, attrs) do
+          {{:ok, target_system, _created?}, data} ->
+            {:ok, put_data(socket, data), target_system}
+
+          _error ->
+            :error
+        end
+    end
+  end
+
+  defp ensure_gate_detached(socket, %{detached: true}, %{detached: false} = target) do
+    case Data.update_system(data(socket), target, %{detached: true}) do
+      {{:ok, _target}, data} -> put_data(socket, data)
+      _error -> socket
+    end
+  end
+
+  defp ensure_gate_detached(socket, _source, _target), do: socket
+
+  defp link_gate(socket, source, target) do
+    existing =
+      Enum.find(socket.assigns[:connections] || [], fn {_connection, from, to} ->
+        gate_pair?(from, to, source, target)
+      end)
+
+    case existing do
+      nil ->
+        create_gate_link(socket, source, target)
+
+      {connection, _from, _to} ->
+        if Mapping.gate_connection?(connection) do
+          create_gate_link(socket, source, target)
+        else
+          socket
+        end
+    end
+  end
+
+  defp create_gate_link(socket, source, target) do
+    attrs = %{
+      hole_type: Mapping.gate_hole_type(),
+      source: "gate",
+      jumps: 1
+    }
+
+    case Data.upsert_connection(
+           data(socket),
+           socket.assigns.map.mask_id,
+           source.id,
+           target.id,
+           attrs
+         ) do
+      {{:ok, _connection, _created?}, data} -> put_data(socket, data)
+      _error -> socket
+    end
+  end
+
+  defp gate_pair?(from, to, source, target) do
+    (from.id == source.id and to.id == target.id) or
+      (from.id == target.id and to.id == source.id)
   end
 
   defp sig_connection(_socket, nil), do: {nil, nil}
