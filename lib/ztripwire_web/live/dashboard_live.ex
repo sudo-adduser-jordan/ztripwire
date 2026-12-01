@@ -411,7 +411,7 @@ defmodule ZtripwireWeb.DashboardLive do
     systems = socket.assigns[:systems] || []
 
     cond do
-      system_name && systems != [] ->
+      system_name ->
         case Enum.find(systems, &(String.downcase(&1.name) == String.downcase(system_name))) do
           %{id: id} ->
             socket = expand_hidden_selection(socket, id)
@@ -2066,8 +2066,8 @@ defmodule ZtripwireWeb.DashboardLive do
 
   def handle_event("open-add", _params, socket) do
     case signature_target(socket) do
-      {:ok, _system, _promote?} ->
-        {:noreply, open_signature_add(socket)}
+      {:ok, system, _promote?} ->
+        {:noreply, socket |> select_signature_system(system) |> open_signature_add()}
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
@@ -3294,19 +3294,43 @@ defmodule ZtripwireWeb.DashboardLive do
         {:ok, system, false}
 
       nil ->
-        case chart_promotion(socket) do
-          {:ok, _chart, _parent, _jumps} ->
-            {:ok, nil, true}
-
-          :not_promotable ->
-            {:error, "Select a system first"}
+        case chart_chain_system(socket) do
+          %{} = system -> {:ok, system, false}
+          nil -> chart_signature_target(socket)
         end
+    end
+  end
+
+  defp chart_signature_target(socket) do
+    case chart_promotion(socket) do
+      {:ok, _chart, _parent, _jumps} -> {:ok, nil, true}
+      :not_promotable -> {:error, "Select a system first"}
+    end
+  end
+
+  defp chart_chain_system(socket) do
+    case socket.assigns[:chart_system] do
+      %{solar_system_id: solar} when is_integer(solar) ->
+        Enum.find(socket.assigns[:systems] || [], &(&1.solar_system_id == solar))
+
+      _ ->
+        nil
+    end
+  end
+
+  defp select_signature_system(socket, nil), do: socket
+
+  defp select_signature_system(socket, %{id: id}) do
+    if socket.assigns[:selected_system_id] == id do
+      socket
+    else
+      select_system(socket, id)
     end
   end
 
   defp ensure_signature_system(socket) do
     case signature_target(socket) do
-      {:ok, system, false} -> {:ok, system, socket}
+      {:ok, system, false} -> {:ok, system, select_signature_system(socket, system)}
       {:ok, nil, true} -> promote_chart_system(socket)
       {:error, message} -> {:error, message, socket}
     end
@@ -3317,15 +3341,19 @@ defmodule ZtripwireWeb.DashboardLive do
 
     case socket.assigns[:chart_system] do
       %{solar_system_id: solar, name: name} = chart
-      when is_integer(solar) and solar > 0 and solar < 31_000_000 and is_binary(name) and
-             name != "" ->
-        if Enum.any?(systems, &(&1.solar_system_id == solar)) do
-          :not_promotable
-        else
-          case gate_route(systems, solar) do
-            {parent, jumps} -> {:ok, chart, parent, jumps}
-            nil -> {:ok, chart, nil, nil}
-          end
+      when is_integer(solar) and solar > 0 and is_binary(name) and name != "" ->
+        cond do
+          Enum.any?(systems, &(&1.solar_system_id == solar)) ->
+            :not_promotable
+
+          kspace_solar?(solar) ->
+            case gate_route(systems, solar) do
+              {parent, jumps} -> {:ok, chart, parent, jumps}
+              nil -> {:ok, chart, nil, nil}
+            end
+
+          true ->
+            {:ok, chart, nil, nil}
         end
 
       _ ->
@@ -3591,15 +3619,11 @@ defmodule ZtripwireWeb.DashboardLive do
   defp select_named_offchain(socket, system_name, systems) do
     case Systems.Catalog.find(system_name) do
       %{solar_system_id: solar_system_id} when is_integer(solar_system_id) ->
-        if kspace_solar?(solar_system_id) do
-          if chart_solar(socket.assigns[:chart_system]) == solar_system_id and
-               is_nil(socket.assigns[:selected_system_id]) do
-            {:noreply, socket}
-          else
-            {:noreply, select_gate_system(socket, solar_system_id, patch: false)}
-          end
+        if chart_solar(socket.assigns[:chart_system]) == solar_system_id and
+             is_nil(socket.assigns[:selected_system_id]) do
+          {:noreply, socket}
         else
-          {:noreply, select_preferred(socket, systems)}
+          {:noreply, select_gate_system(socket, solar_system_id, patch: false)}
         end
 
       _ ->
@@ -3613,7 +3637,7 @@ defmodule ZtripwireWeb.DashboardLive do
         socket |> select_system(id) |> push_patch(to: "/" <> name)
 
       nil ->
-        socket
+        push_patch(socket, to: "/dashboard")
     end
   end
 
@@ -4900,7 +4924,7 @@ defmodule ZtripwireWeb.DashboardLive do
         socket |> select_system(id) |> push_patch(to: "/" <> name)
 
       nil ->
-        socket
+        push_patch(socket, to: "/dashboard")
     end
   end
 

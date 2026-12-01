@@ -16,6 +16,21 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert Mapping.list_systems(mask.id) == []
   end
 
+  test "switching to an empty mask clears the selected system from the path", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, public} = Masks.ensure_public_mask()
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/J150321")
+
+    render_click(view, "switch-mask", %{"id" => to_string(public.id)})
+
+    assert_patch(view, "/dashboard")
+    refute render(view) =~ "J150321"
+  end
+
   test "legacy sessions with nested atom keys still provision the character", %{
     conn: conn,
     character: character

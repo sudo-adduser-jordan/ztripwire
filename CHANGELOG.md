@@ -8,6 +8,13 @@
   toggled off, instead of only the single tracked character.
 - Characters parked in an off-chain system keep their occupant badge when Known
   space renders that system as a view-only node.
+- Signatures can be added or pasted on any catalog system, including W-space
+  systems and systems not on the chain, without a "Select a system first" flash.
+  Off-chain systems are materialized as detached map roots.
+- A `/:system_name` URL resolves even when the chain is empty, and switching to
+  an empty mask or map no longer leaves a stale system name in the path.
+- Scan pastes reach signature import even while the topbar system search has
+  focus; single-line system-name pastes still go to the search field.
 
 ### Changed
 

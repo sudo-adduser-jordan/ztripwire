@@ -633,8 +633,8 @@ defmodule ZtripwireWeb.SystemComponent do
   defp chart_name(_), do: "Jita"
 
   defp off_chain_system?(%{solar_system_id: solar}, nil)
-       when is_integer(solar) and solar > 0 and solar < 31_000_000 do
-    Ztripwire.Systems.Gates.loaded?()
+       when is_integer(solar) and solar > 0 do
+    true
   end
 
   defp off_chain_system?(_chart_system, _selected_system_id), do: false

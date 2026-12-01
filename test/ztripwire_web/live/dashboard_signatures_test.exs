@@ -261,6 +261,41 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert sig.type_name == "Unstable Wormhole (Z647)"
   end
 
+  test "global paste imports anomaly scans with scan percentage and distance", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    view
+    |> render_click("global-paste", %{
+      "text" =>
+        "AWM-472\tCosmic Anomaly\tCombat Site\tGuristas Refuge\t100.0%\t2.66 AU\n" <>
+          "DDG-303\tCosmic Anomaly\tCombat Site\tGuristas Refuge\t100.0%\t10.38 AU"
+    })
+
+    html = render(view)
+    assert html =~ "AWM-472"
+    assert html =~ "DDG-303"
+    assert html =~ "Guristas Refuge"
+
+    assert [awm, ddg] = Enum.sort_by(Mapping.list_signatures(system.id), & &1.sig_id)
+
+    assert awm.sig_id == "AWM-472"
+    assert awm.kind == "anomaly"
+    assert awm.site_type == "combat"
+    assert awm.type_name == "Guristas Refuge"
+
+    assert ddg.sig_id == "DDG-303"
+    assert ddg.kind == "anomaly"
+    assert ddg.site_type == "combat"
+    assert ddg.type_name == "Guristas Refuge"
+  end
+
   test "global paste rejects text over the size limit", %{
     conn: conn,
     character: character
@@ -1340,6 +1375,70 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert Mapping.list_connections(mask.id) == []
     assert [%Mapping.Signature{sig_id: "RAN-001"}] = Mapping.list_signatures(rancer.id)
     assert render(view) =~ "Rancer added to the chain"
+  end
+
+  test "pasting scans on a named system works with an empty chain", %{
+    conn: conn,
+    character: character
+  } do
+    {:ok, mask} = Masks.ensure_personal_mask(character)
+
+    seed_catalog([%{solar_system_id: 30_000_142, name: "Jita", security: 0.9}])
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/Jita")
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "JIT-001\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    html = render(view)
+    refute html =~ "Select a system first"
+
+    jita = Mapping.get_system_by_solar(mask.id, 30_000_142)
+    assert jita
+    assert jita.detached
+    assert [%Mapping.Signature{sig_id: "JIT-001"}] = Mapping.list_signatures(jita.id)
+  end
+
+  test "signatures can be added to an off-chain wormhole system", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, _map, _home} = setup_with_system(%{character: character}, "J150321")
+
+    seed_catalog([%{solar_system_id: 31_001_663, name: "J231710", security: -1.0}])
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/J231710")
+
+    assert has_element?(view, "#system-add-to-chain")
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    assert render(view) =~ "sig-modal"
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{"sig_id" => "WHS-001", "kind" => "signature", "site_type" => "unknown"}
+    })
+
+    j231710 = Mapping.get_system_by_solar(mask.id, 31_001_663)
+    assert j231710
+    assert j231710.detached
+    assert [%Mapping.Signature{sig_id: "WHS-001"}] = Mapping.list_signatures(j231710.id)
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "WHS-002\tCosmic Signature\tSerpentis Frigate Den"
+    })
+
+    html = render(view)
+    refute html =~ "Select a system first"
+    assert html =~ "WHS-002"
+    assert Enum.any?(Mapping.list_signatures(j231710.id), &(&1.sig_id == "WHS-002"))
   end
 
   test "gate signatures are excluded from paste stale deletion", %{
