@@ -1,7 +1,11 @@
 defmodule Ztripwire.Repo.Migrations.CreateInitialSchema do
   use Ecto.Migration
 
-  @backend Ztripwire.Config.Database.backend()
+  @backend (case Ztripwire.Repo.__adapter__() do
+              Ecto.Adapters.MyXQL -> :mysql
+              Ecto.Adapters.Postgres -> :postgres
+              _ -> :sqlite
+            end)
 
   @table_options if @backend == :mysql,
                    do: [options: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"],

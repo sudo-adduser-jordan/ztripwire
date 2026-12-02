@@ -524,6 +524,35 @@ tasks:
       - docker volume rm {{.DOCKER_SECRETS}} 2>/dev/null || true
       - echo -e "{{.GREEN}}[docker:remove]{{.RESET}} removed"
 
+  gigalixir:deploy:
+    desc: Push the current branch to the Gigalixir remote
+    vars:
+      BRANCH: '{{.BRANCH | default "main"}}'
+    cmds:
+      - echo -e "{{.BLUE}}[gigalixir:deploy]{{.RESET}} {{.CYAN}}git push gigalixir {{.BRANCH}}{{.RESET}}"
+      - git push gigalixir {{.BRANCH}}
+
+  gigalixir:migrate:
+    desc: Run production migrations on the running Gigalixir node
+    cmds:
+      - echo -e "{{.BLUE}}[gigalixir:migrate]{{.RESET}} {{.CYAN}}gigalixir ps:migrate{{.RESET}}"
+      - gigalixir ps:migrate
+
+  gigalixir:bootstrap:
+    desc: Migrate, backfill and sync the SDE in a Gigalixir job container
+    cmds:
+      - echo -e "{{.BLUE}}[gigalixir:bootstrap]{{.RESET}} {{.CYAN}}Ztripwire.Release.migrate/0{{.RESET}}"
+      - gigalixir run "/app/bin/ztripwire eval 'Ztripwire.Release.migrate()'"
+      - task: gigalixir:seed
+
+  gigalixir:seed:
+    desc: Backfill map systems and sync the SDE in a Gigalixir job container
+    cmds:
+      - echo -e "{{.BLUE}}[gigalixir:seed]{{.RESET}} {{.CYAN}}Ztripwire.Release.backfill_system_data/0{{.RESET}}"
+      - gigalixir run "/app/bin/ztripwire eval 'Ztripwire.Release.backfill_system_data()'"
+      - echo -e "{{.BLUE}}[gigalixir:seed]{{.RESET}} {{.CYAN}}Ztripwire.Release.sync_sde/0{{.RESET}}"
+      - gigalixir run "/app/bin/ztripwire eval 'Ztripwire.Release.sync_sde()'"
+
   diagram:
     desc: Generate demo.gif, schema.svg and architecture.svg in assets
     deps: [check]

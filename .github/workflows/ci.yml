@@ -111,3 +111,26 @@ jobs:
 
       - name: Build assets
         run: mix assets.build
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GIGALIXIR_EMAIL: ${{ secrets.GIGALIXIR_EMAIL }}
+      GIGALIXIR_API_KEY: ${{ secrets.GIGALIXIR_API_KEY }}
+      GIGALIXIR_APP_NAME: ${{ secrets.GIGALIXIR_APP_NAME }}
+    steps:
+      - name: Check Gigalixir secrets
+        if: env.GIGALIXIR_APP_NAME == ''
+        run: echo "GIGALIXIR_EMAIL, GIGALIXIR_API_KEY and GIGALIXIR_APP_NAME are unset; skipping the Gigalixir deploy."
+
+      - name: Check out
+        if: env.GIGALIXIR_APP_NAME != ''
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push to Gigalixir
+        if: env.GIGALIXIR_APP_NAME != ''
+        run: git push "https://${GIGALIXIR_EMAIL}:${GIGALIXIR_API_KEY}@git.gigalixir.com/${GIGALIXIR_APP_NAME}.git" "HEAD:main"

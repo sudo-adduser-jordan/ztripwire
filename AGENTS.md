@@ -5,6 +5,7 @@
 | Need | Source |
 |---|---|
 | Upstream reference (PHP) | https://bitbucket.org/daimian/tripwire |
+| Gigalixir platform docs | https://www.gigalixir.com/docs/ |
 | EVE ESI docs | https://developers.eveonline.com/docs/ |
 | ESI best practices | https://developers.eveonline.com/docs/services/esi/best-practices/ |
 | Setup, env vars, task list, deploy | `README.md` |

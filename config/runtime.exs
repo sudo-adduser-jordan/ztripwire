@@ -94,18 +94,23 @@ if config_env() in [:dev, :prod] do
 
   secret_key_base =
     fetch_secret.("PHX_SECRET_KEY_BASE", "phx_secret_key_base", fn ->
-      if config_env() == :dev do
-        # The development key that shipped before secrets were generated. Sessions are
-        # disposable, but keeping it makes a direct `mix phx.server` work without `task`.
-        "d6Em9Z/PYa9kQOeMPRR/ChECGgNrfYgyGu61Rji27OuX/XAsGgxPDe0tIYyx8djf"
-      else
-        raise """
-        PHX_SECRET_KEY_BASE is missing.
+      cond do
+        value = present.(System.get_env("SECRET_KEY_BASE")) ->
+          value
 
-        Set it to a secret of at least 64 bytes, or restore
-        priv/secrets/prod/phx_secret_key_base. Run `task secrets` to create the file.
-        Generate one with: mix phx.gen.secret
-        """
+        config_env() == :dev ->
+          # The development key that shipped before secrets were generated. Sessions are
+          # disposable, but keeping it makes a direct `mix phx.server` work without `task`.
+          "d6Em9Z/PYa9kQOeMPRR/ChECGgNrfYgyGu61Rji27OuX/XAsGgxPDe0tIYyx8djf"
+
+        true ->
+          raise """
+          PHX_SECRET_KEY_BASE is missing.
+
+          Set it to a secret of at least 64 bytes (Gigalixir provides SECRET_KEY_BASE,
+          which is used instead), or restore priv/secrets/prod/phx_secret_key_base.
+          Run `task secrets` to create the file. Generate one with: mix phx.gen.secret
+          """
       end
     end)
 
@@ -125,6 +130,30 @@ if config_env() in [:dev, :prod] do
     ]
 
   config :ztripwire, ZtripwireWeb.Endpoint, secret_key_base: secret_key_base
+
+  sde_archive = "eve-online-static-data-latest-jsonl.zip"
+
+  sde_path =
+    cond do
+      path = System.get_env("ZTRIPWIRE_SDE_PATH") ->
+        path
+
+      root = System.get_env("RELEASE_ROOT") ->
+        root
+        |> Path.join("lib/ztripwire-*/priv/sde/#{sde_archive}")
+        |> Path.wildcard()
+        |> case do
+          [path | _] -> path
+          [] -> Path.join(root, "priv/sde/#{sde_archive}")
+        end
+
+      true ->
+        Path.expand("../priv/sde/#{sde_archive}", __DIR__)
+    end
+
+  config :ztripwire, :sde_path, sde_path
+  config :ztripwire, Ztripwire.Systems.Catalog, path: sde_path
+  config :ztripwire, Ztripwire.Systems.Gates, path: sde_path
 end
 
 if config_env() == :prod do
@@ -132,8 +161,20 @@ if config_env() == :prod do
     server: true,
     http: [ip: {0, 0, 0, 0, 0, 0, 0, 0}]
 
+  database_url =
+    case System.get_env("DATABASE_URL") do
+      nil -> nil
+      value -> if String.trim(value) == "", do: nil, else: String.trim(value)
+    end
+
+  ssl? =
+    System.get_env("ZTRIPWIRE_DB_SSL") in ["1", "true", "TRUE", "yes"] or
+      String.contains?(database_url || "", "ssl=true")
+
+  backend = Application.get_env(:ztripwire, :db_backend, :sqlite)
+
   repo_options =
-    case Ztripwire.Config.Database.backend() do
+    case backend do
       :sqlite ->
         [
           database: Path.expand("priv/db/ztripwire-prod.db"),
@@ -143,12 +184,22 @@ if config_env() == :prod do
         ]
 
       backend when backend in [:postgres, :mysql] ->
-        Ztripwire.Config.Database.connection(:prod) ++
-          [
-            pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
-            queue_target: 50,
-            queue_interval: 1000
-          ]
+        base = [
+          url: database_url,
+          pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
+          queue_target: 50,
+          queue_interval: 1000
+        ]
+
+        ssl_options = if ssl?, do: [ssl: true], else: []
+
+        case backend do
+          :postgres ->
+            base ++ ssl_options ++ [parameters: [application_name: "ztripwire"]]
+
+          :mysql ->
+            base ++ ssl_options ++ [charset: "utf8mb4"]
+        end
     end
 
   config :ztripwire, Ztripwire.Repo, repo_options

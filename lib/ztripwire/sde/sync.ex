@@ -50,7 +50,9 @@ defmodule Ztripwire.Sde.Sync do
   @batch 100
 
   def run(opts \\ []) do
-    path = Keyword.get(opts, :sde) || @default_sde
+    path =
+      Keyword.get(opts, :sde) || Application.get_env(:ztripwire, :sde_path) || @default_sde
+
     force? = Keyword.get(opts, :force, false)
     strategy = opts |> Keyword.get(:strategy, :auto) |> normalize_strategy()
     dry_run? = Keyword.get(opts, :dry_run, false)

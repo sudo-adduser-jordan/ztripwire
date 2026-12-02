@@ -219,12 +219,6 @@ config :tailwind,
     cd: Path.expand("..", __DIR__)
   ]
 
-config :ztripwire, Ztripwire.Systems.Catalog,
-  path: Path.expand("../priv/sde/eve-online-static-data-latest-jsonl.zip", __DIR__)
-
-config :ztripwire, Ztripwire.Systems.Gates,
-  path: Path.expand("../priv/sde/eve-online-static-data-latest-jsonl.zip", __DIR__)
-
 config :ztripwire, :environment, config_env()
 
 config :ztripwire, Ztripwire.Log,

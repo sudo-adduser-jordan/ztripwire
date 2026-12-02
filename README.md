@@ -45,6 +45,41 @@ To build the image for PostgreSQL or MySQL, compile the adapter in with `DB_BACK
 task docker:start DB_BACKEND=postgres DATABASE_URL=postgres://user:pass@host:5432/ztripwire
 ```
 
+### Gigalixir
+
+Gigalixir runs the app as an Elixir release. `.buildpacks` pins the Elixir, Phoenix static and releases buildpacks; `elixir_buildpack.config` pins Elixir 1.19.4 with OTP 28.5.0.2, and `phoenix_static_buildpack.config` pins Node 24.23.0. The build runs `mix ztripwire.download_sde`, so the release ships with the SDE archive under `priv/sde` and the system catalog loads at boot.
+
+Gigalixir provides `PORT`, `SECRET_KEY_BASE` and, after `pg:create`, `DATABASE_URL`. The Ecto adapter is compiled in, so set `ZTRIPWIRE_DB_BACKEND` before the first deploy:
+
+```sh
+gigalixir create -n ztripwire
+gigalixir pg:create
+gigalixir config:set ZTRIPWIRE_DB_BACKEND=postgres
+gigalixir config:set ZTRIPWIRE_DB_SSL=1
+gigalixir config:set POOL_SIZE=2
+gigalixir config:set PUPPETEER_SKIP_DOWNLOAD=true
+gigalixir config:set ZTRIPWIRE_CLOAK_KEY="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+gigalixir config:set EVESSO_CLIENT_ID=...
+gigalixir config:set EVESSO_CLIENT_SECRET=...
+gigalixir config:set EVESSO_CALLBACK_URL=https://ztripwire.gigalixirapp.com/auth/evesso/callback
+git push gigalixir main
+gigalixir run "/app/bin/ztripwire eval 'Ztripwire.Release.migrate()'"
+gigalixir run "/app/bin/ztripwire eval 'Ztripwire.Release.backfill_system_data()'"
+gigalixir run "/app/bin/ztripwire eval 'Ztripwire.Release.sync_sde()'"
+gigalixir ps
+```
+
+A fresh database has no schema, so the first release restarts (and the first `git push` may report it unhealthy) until the migration job finishes. `gigalixir run` builds its own container from the same release, so it does not need a healthy web node; `task gigalixir:bootstrap` runs all three jobs. After later deploys, `gigalixir ps:migrate` (`task gigalixir:migrate`, after `gigalixir account:ssh_keys:add`) applies new migrations on the live node, and `task gigalixir:seed` refreshes the system data.
+
+The same steps are available as `task gigalixir:deploy`. Pushes to `main` also deploy through the `deploy` job in CI when `GIGALIXIR_EMAIL` (URI encoded), `GIGALIXIR_API_KEY` and `GIGALIXIR_APP_NAME` are set as repository secrets.
+
+Notes:
+
+- SQLite cannot be used on Gigalixir because the filesystem is ephemeral; `ZTRIPWIRE_DB_BACKEND=postgres` must be set before the build that produces the release.
+- The free tier database allows two connections and 10,000 rows, which cannot hold the SDE (about 36,000 rows); use a standard tier database and raise `POOL_SIZE` to the connection limit.
+- `PHX_SECRET_KEY_BASE` is optional on Gigalixir because `SECRET_KEY_BASE` is used when it is unset.
+- `PUPPETEER_SKIP_DOWNLOAD=true` keeps the asset build from downloading Chromium for the diagram-only development dependencies.
+
 ## Variables
 
 | Variable | Purpose |
@@ -52,7 +87,9 @@ task docker:start DB_BACKEND=postgres DATABASE_URL=postgres://user:pass@host:543
 | `EVESSO_CLIENT_ID` | EVE application client id; required for SSO (demo mode works without it) |
 | `EVESSO_CLIENT_SECRET` | EVE application secret (alias `EVESSO_SECRET_KEY`) |
 | `EVESSO_CALLBACK_URL` | Overrides the request-derived callback URL; the registered dev URI is `http://localhost:4000/auth/evesso/callback`; set the public HTTPS URL behind a proxy |
+| `SECRET_KEY_BASE` | Used as the session secret when `PHX_SECRET_KEY_BASE` is unset; Gigalixir sets it for you |
 | `COMMIT_HASH` | Deployment commit SHA recorded in every log event (`env.commit_hash`); Docker builds set it via `--build-arg COMMIT_HASH=$(git rev-parse HEAD)` (alias `GITHUB_SHA`) |
+| `ZTRIPWIRE_SDE_PATH` | Overrides the SDE archive location; defaults to `priv/sde/eve-online-static-data-latest-jsonl.zip`, resolved inside the release when one is running |
 | `DATABASE_URL` | Selects the database backend: `postgres://…` or `mysql://…`; unset keeps the default SQLite files under `priv/db/` |
 | `ZTRIPWIRE_DB_BACKEND` | Overrides the compiled adapter (`sqlite`, `postgres`, `mysql`) when the URL is only known at runtime, such as a prebuilt image |
 | `ZTRIPWIRE_DB_SSL` | `1` enables TLS for Postgres/MySQL connections (`?ssl=true` in the URL also works) |
@@ -112,6 +149,10 @@ task docker         # build and serve in the background (same as docker:start)
 task docker:start
 task docker:stop
 task docker:remove
+task gigalixir:deploy    # push the current branch to the Gigalixir remote
+task gigalixir:bootstrap # migrate, backfill and sync the SDE on a fresh Gigalixir app
+task gigalixir:migrate   # run production migrations on the running Gigalixir node
+task gigalixir:seed      # backfill map systems and sync the SDE on Gigalixir
 ```
 
 ![Database schema](assets/schema.svg)

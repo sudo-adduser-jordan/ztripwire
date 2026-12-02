@@ -8,6 +8,12 @@
   `postgres://…` or `mysql://…` and the same schema, queries and migrations run
   there; SQLite remains the default when it is unset.
 - `task db:reset` to drop, create, migrate and seed the selected backend.
+- Gigalixir deployment as an Elixir release: pinned buildpacks and toolchain,
+  a build-time `mix ztripwire.download_sde` step, `Ztripwire.Release` tasks for
+  migrations, system-data backfill and SDE sync, `gigalixir:*` tasks and a
+  `deploy` job in CI.
+- `SECRET_KEY_BASE` is used as the session secret when `PHX_SECRET_KEY_BASE` is
+  unset, and `ZTRIPWIRE_SDE_PATH` overrides the SDE archive location.
 - README badges for every supported database.
 
 ### Changed
@@ -17,6 +23,9 @@
 - Array columns (`scopes`, `statics`, `chart_hidden`, `favorite_systems`,
   `services`) store JSON through `Ztripwire.EctoTypes.List`, which is portable
   across every backend.
+- The SDE archive path is resolved at runtime, including inside a release, and
+  migrations read the backend from the compiled repo adapter so they run without
+  the build-time config module.
 - Common theme section in Settings → Themes with Nord, Dracula, Gruvbox, Tokyo Night,
   Catppuccin, One Dark, Solarized Dark and Everforest color schemes.
 
