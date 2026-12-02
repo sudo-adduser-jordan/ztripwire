@@ -604,7 +604,7 @@ defmodule Ztripwire.Sde.Sync do
     end
   end
 
-  defp name_map(entries, field \\ "name") do
+  def name_map(entries, field \\ "name") do
     Enum.reduce(entries, %{}, fn entry, acc ->
       value = get_in(entry, [field, "en"])
 
@@ -616,7 +616,7 @@ defmodule Ztripwire.Sde.Sync do
     end)
   end
 
-  defp group_map(entries) do
+  def group_map(entries) do
     Enum.reduce(entries, %{}, fn entry, acc ->
       if is_integer(entry["_key"]) do
         Map.put(acc, entry["_key"], %{
@@ -642,7 +642,7 @@ defmodule Ztripwire.Sde.Sync do
     end)
   end
 
-  defp sun_map(entries) do
+  def sun_map(entries) do
     Enum.reduce(entries, %{}, fn entry, acc ->
       system = entry["solarSystemID"]
 
@@ -676,7 +676,7 @@ defmodule Ztripwire.Sde.Sync do
     end)
   end
 
-  defp referenced_type_ids(stations, suns) do
+  def referenced_type_ids(stations, suns) do
     station_ids = Enum.map(stations, & &1["typeID"])
     sun_ids = Enum.map(suns, fn {_system, sun} -> sun.type_id end)
 

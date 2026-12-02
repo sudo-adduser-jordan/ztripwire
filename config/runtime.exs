@@ -154,6 +154,26 @@ if config_env() in [:dev, :prod] do
   config :ztripwire, :sde_path, sde_path
   config :ztripwire, Ztripwire.Systems.Catalog, path: sde_path
   config :ztripwire, Ztripwire.Systems.Gates, path: sde_path
+
+  sde_dir =
+    cond do
+      path = System.get_env("ZTRIPWIRE_SDE_DIR") ->
+        path
+
+      root = System.get_env("RELEASE_ROOT") ->
+        root
+        |> Path.join("lib/ztripwire-*/priv/sde/extracted")
+        |> Path.wildcard()
+        |> case do
+          [path | _] -> path
+          [] -> Path.join(root, "priv/sde/extracted")
+        end
+
+      true ->
+        Path.expand("../priv/sde/extracted", __DIR__)
+    end
+
+  config :ztripwire, Ztripwire.Sde.Store, dir: sde_dir, zip: sde_path
 end
 
 if config_env() == :prod do

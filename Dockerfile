@@ -79,7 +79,8 @@ RUN mkdir -p priv/sde \
        --output /tmp/sde.zip \
        "https://developers.eveonline.com/static-data/tranquility/eve-online-static-data-${SDE_BUILD}-jsonl.zip" \
     && echo "${SDE_SHA256}  /tmp/sde.zip" | sha256sum --check --strict - \
-    && mv /tmp/sde.zip priv/sde/eve-online-static-data-latest-jsonl.zip
+    && mv /tmp/sde.zip priv/sde/eve-online-static-data-latest-jsonl.zip \
+    && mix ztripwire.extract_sde
 
 RUN mix tailwind ztripwire --minify \
     && mix esbuild ztripwire --minify \

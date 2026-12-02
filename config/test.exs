@@ -35,6 +35,7 @@ config :ztripwire, Ztripwire.Vault,
 
 config :ztripwire, Ztripwire.Systems.Catalog, path: nil
 config :ztripwire, Ztripwire.Systems.Gates, path: nil
+config :ztripwire, Ztripwire.Sde.Store, dir: nil, zip: nil
 
 config :ztripwire, Ztripwire.ESI,
   req_options: [plug: Ztripwire.ESIStub],

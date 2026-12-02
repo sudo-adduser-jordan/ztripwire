@@ -241,8 +241,8 @@ tasks:
         vars: {DB_ENV: dev}
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix ecto.setup{{.RESET}}"
       - mix ecto.setup
-      - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
-      - mix ztripwire.sync_sde
+      - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix ztripwire.extract_sde{{.RESET}}"
+      - mix ztripwire.extract_sde
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix assets.build{{.RESET}}"
       - mix assets.build
       - echo -e "{{.GREEN}}[setup]{{.RESET}} setup complete"
@@ -284,14 +284,14 @@ tasks:
       - mix ecto.setup
       - echo -e "{{.BLUE}}[db:reset]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
       - mix ztripwire.backfill_system_data
-      - echo -e "{{.BLUE}}[db:reset]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
-      - mix ztripwire.sync_sde
+      - echo -e "{{.BLUE}}[db:reset]{{.RESET}} {{.CYAN}}mix ztripwire.extract_sde{{.RESET}}"
+      - mix ztripwire.extract_sde
       - MIX_ENV=test mix ecto.drop --force
       - MIX_ENV=test mix ecto.migrate
       - echo -e "{{.GREEN}}[db:reset]{{.RESET}} reset complete"
 
   migrate:
-    desc: Migrate the dev and test databases, backfill system data, and sync the SDE
+    desc: Migrate the dev and test databases, backfill system data, and extract the SDE
     deps: [check]
     cmds:
       - task: secrets
@@ -302,8 +302,8 @@ tasks:
       - mix ecto.migrate
       - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
       - mix ztripwire.backfill_system_data
-      - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
-      - mix ztripwire.sync_sde
+      - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}mix ztripwire.extract_sde{{.RESET}}"
+      - mix ztripwire.extract_sde
       - task: db:compile
         vars: {DB_ENV: test}
       - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}MIX_ENV=test mix ecto.migrate{{.RESET}}"
@@ -311,7 +311,7 @@ tasks:
       - echo -e "{{.GREEN}}[migrate]{{.RESET}} migrations complete"
 
   migrate:prod:
-    desc: Migrate the production database, backfill system data, and sync the SDE
+    desc: Migrate the production database, backfill system data, and extract the SDE
     cmds:
       - echo -e "{{.BLUE}}[migrate:prod]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
       - task: prod
@@ -319,9 +319,9 @@ tasks:
       - echo -e "{{.BLUE}}[migrate:prod]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
       - task: prod
         vars: {ARGS: ztripwire.backfill_system_data}
-      - echo -e "{{.BLUE}}[migrate:prod]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
+      - echo -e "{{.BLUE}}[migrate:prod]{{.RESET}} {{.CYAN}}mix ztripwire.extract_sde{{.RESET}}"
       - task: prod
-        vars: {ARGS: ztripwire.sync_sde}
+        vars: {ARGS: ztripwire.extract_sde}
       - echo -e "{{.GREEN}}[migrate:prod]{{.RESET}} production migrations complete"
 
   start:
@@ -338,9 +338,9 @@ tasks:
       - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}system data backfill{{.RESET}}"
       - task: prod
         vars: {ARGS: ztripwire.backfill_system_data}
-      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}SDE sync{{.RESET}}"
+      - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}SDE extract{{.RESET}}"
       - task: prod
-        vars: {ARGS: ztripwire.sync_sde}
+        vars: {ARGS: ztripwire.extract_sde}
       - echo -e "{{.BLUE}}[start]{{.RESET}} {{.CYAN}}MIX_ENV=prod mix tailwind ztripwire --minify{{.RESET}}"
       - task: prod
         vars: {ARGS: 'tailwind ztripwire --minify'}
@@ -408,9 +408,9 @@ tasks:
         vars: {DB_ENV: dev}
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
       - mix ecto.migrate
-      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
+      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix ztripwire.extract_sde{{.RESET}}"
       - |
-        mix ztripwire.sync_sde || echo -e "{{.YELLOW}}[dev]{{.RESET}} SDE sync failed; gate neighbours unavailable"
+        mix ztripwire.extract_sde || echo -e "{{.YELLOW}}[dev]{{.RESET}} SDE extract failed; reading the archive at boot"
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix phx.server on http://localhost:4000{{.RESET}}"
       - mix phx.server
 
@@ -457,7 +457,7 @@ tasks:
       - docker build --build-arg ZTRIPWIRE_DB_BACKEND="{{.DB_BACKEND | default \"sqlite\"}}" --tag {{.DOCKER_IMAGE}} .
 
   docker:serve:
-    desc: Run inside the container - migrate, backfill, sync the SDE and serve
+    desc: Run inside the container - migrate, backfill, extract the SDE and serve
     env:
       MIX_ENV: prod
     cmds:
@@ -469,8 +469,8 @@ tasks:
       - mix ecto.migrate
       - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
       - mix ztripwire.backfill_system_data
-      - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
-      - mix ztripwire.sync_sde
+      - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ztripwire.extract_sde{{.RESET}}"
+      - mix ztripwire.extract_sde
       - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix phx.server on http://0.0.0.0:4000{{.RESET}}"
       - mix phx.server
 
@@ -539,19 +539,17 @@ tasks:
       - gigalixir ps:migrate
 
   gigalixir:bootstrap:
-    desc: Migrate, backfill and sync the SDE in a Gigalixir job container
+    desc: Migrate and backfill in a Gigalixir job container
     cmds:
       - echo -e "{{.BLUE}}[gigalixir:bootstrap]{{.RESET}} {{.CYAN}}Ztripwire.Release.migrate/0{{.RESET}}"
-      - gigalixir run "/app/bin/ztripwire eval 'Ztripwire.Release.migrate()'"
+      - gigalixir run /app/bin/ztripwire eval 'Ztripwire.Release.migrate()'
       - task: gigalixir:seed
 
   gigalixir:seed:
-    desc: Backfill map systems and sync the SDE in a Gigalixir job container
+    desc: Backfill map systems in a Gigalixir job container
     cmds:
       - echo -e "{{.BLUE}}[gigalixir:seed]{{.RESET}} {{.CYAN}}Ztripwire.Release.backfill_system_data/0{{.RESET}}"
-      - gigalixir run "/app/bin/ztripwire eval 'Ztripwire.Release.backfill_system_data()'"
-      - echo -e "{{.BLUE}}[gigalixir:seed]{{.RESET}} {{.CYAN}}Ztripwire.Release.sync_sde/0{{.RESET}}"
-      - gigalixir run "/app/bin/ztripwire eval 'Ztripwire.Release.sync_sde()'"
+      - gigalixir run /app/bin/ztripwire eval 'Ztripwire.Release.backfill_system_data()'
 
   diagram:
     desc: Generate demo.gif, schema.svg and architecture.svg in assets

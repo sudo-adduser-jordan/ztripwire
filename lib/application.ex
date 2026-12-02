@@ -12,6 +12,7 @@ defmodule Ztripwire.Application do
       Ztripwire.RateLimit,
       Ztripwire.Systems.Catalog,
       Ztripwire.Systems.Gates,
+      Ztripwire.Sde.Store,
       {Phoenix.PubSub, name: Ztripwire.PubSub},
       Ztripwire.Tracking.Presence,
       Ztripwire.Tracking.PollerSupervisor,

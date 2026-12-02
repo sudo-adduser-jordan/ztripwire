@@ -47,7 +47,7 @@ task docker:start DB_BACKEND=postgres DATABASE_URL=postgres://user:pass@host:543
 
 ### Gigalixir
 
-Gigalixir runs the app as an Elixir release. `.buildpacks` pins the Elixir, Phoenix static and releases buildpacks; `elixir_buildpack.config` pins Elixir 1.19.4 with OTP 28.5.0.2, and `phoenix_static_buildpack.config` pins Node 24.23.0. The build runs `mix ztripwire.download_sde`, so the release ships with the SDE archive under `priv/sde` and the system catalog loads at boot.
+Gigalixir runs the app as an Elixir release. `.buildpacks` pins the Elixir, Phoenix static and releases buildpacks; `elixir_buildpack.config` pins Elixir 1.19.4 with OTP 28.5.0.2, and `phoenix_static_buildpack.config` pins Node 24.23.0. The build runs `mix ztripwire.download_sde && mix ztripwire.extract_sde`, so the release ships with the SDE archive plus the extracted JSONL files under `priv/sde/extracted`, and the system catalog, gate map and SDE store all load from files at boot without any `sde_*` database rows.
 
 Gigalixir provides `PORT`, `SECRET_KEY_BASE` and, after `pg:create`, `DATABASE_URL`. The Ecto adapter is compiled in, so set `ZTRIPWIRE_DB_BACKEND` before the first deploy:
 
@@ -63,20 +63,19 @@ gigalixir config:set EVESSO_CLIENT_ID=...
 gigalixir config:set EVESSO_CLIENT_SECRET=...
 gigalixir config:set EVESSO_CALLBACK_URL=https://ztripwire.gigalixirapp.com/auth/evesso/callback
 git push gigalixir main
-gigalixir run "/app/bin/ztripwire eval 'Ztripwire.Release.migrate()'"
-gigalixir run "/app/bin/ztripwire eval 'Ztripwire.Release.backfill_system_data()'"
-gigalixir run "/app/bin/ztripwire eval 'Ztripwire.Release.sync_sde()'"
+gigalixir run /app/bin/ztripwire eval 'Ztripwire.Release.migrate()'
+gigalixir run /app/bin/ztripwire eval 'Ztripwire.Release.backfill_system_data()'
 gigalixir ps
 ```
 
-A fresh database has no schema, so the first release restarts (and the first `git push` may report it unhealthy) until the migration job finishes. `gigalixir run` builds its own container from the same release, so it does not need a healthy web node; `task gigalixir:bootstrap` runs all three jobs. After later deploys, `gigalixir ps:migrate` (`task gigalixir:migrate`, after `gigalixir account:ssh_keys:add`) applies new migrations on the live node, and `task gigalixir:seed` refreshes the system data.
+A fresh database has no schema, so the first release restarts (and the first `git push` may report it unhealthy) until the migration job finishes. `gigalixir run` builds its own container from the same release, so it does not need a healthy web node; `task gigalixir:bootstrap` runs both jobs. After later deploys, `gigalixir ps:migrate` (`task gigalixir:migrate`, after `gigalixir account:ssh_keys:add`) applies new migrations on the live node, and `task gigalixir:seed` refreshes the system data.
 
 The same steps are available as `task gigalixir:deploy`. Pushes to `main` also deploy through the `deploy` job in CI when `GIGALIXIR_EMAIL` (URI encoded), `GIGALIXIR_API_KEY` and `GIGALIXIR_APP_NAME` are set as repository secrets.
 
 Notes:
 
 - SQLite cannot be used on Gigalixir because the filesystem is ephemeral; `ZTRIPWIRE_DB_BACKEND=postgres` must be set before the build that produces the release.
-- The free tier database allows two connections and 10,000 rows, which cannot hold the SDE (about 36,000 rows); use a standard tier database and raise `POOL_SIZE` to the connection limit.
+- The free tier database allows two connections, so keep `POOL_SIZE=2`. The SDE reads from the extracted JSONL files instead of the database, so no extra rows are needed.
 - `PHX_SECRET_KEY_BASE` is optional on Gigalixir because `SECRET_KEY_BASE` is used when it is unset.
 - `PUPPETEER_SKIP_DOWNLOAD=true` keeps the asset build from downloading Chromium for the diagram-only development dependencies.
 
@@ -90,6 +89,7 @@ Notes:
 | `SECRET_KEY_BASE` | Used as the session secret when `PHX_SECRET_KEY_BASE` is unset; Gigalixir sets it for you |
 | `COMMIT_HASH` | Deployment commit SHA recorded in every log event (`env.commit_hash`); Docker builds set it via `--build-arg COMMIT_HASH=$(git rev-parse HEAD)` (alias `GITHUB_SHA`) |
 | `ZTRIPWIRE_SDE_PATH` | Overrides the SDE archive location; defaults to `priv/sde/eve-online-static-data-latest-jsonl.zip`, resolved inside the release when one is running |
+| `ZTRIPWIRE_SDE_DIR` | Overrides the extracted SDE directory the store loads at boot; defaults to `priv/sde/extracted` (`mix ztripwire.extract_sde` keeps it current) |
 | `DATABASE_URL` | Selects the database backend: `postgres://…` or `mysql://…`; unset keeps the default SQLite files under `priv/db/` |
 | `ZTRIPWIRE_DB_BACKEND` | Overrides the compiled adapter (`sqlite`, `postgres`, `mysql`) when the URL is only known at runtime, such as a prebuilt image |
 | `ZTRIPWIRE_DB_SSL` | `1` enables TLS for Postgres/MySQL connections (`?ssl=true` in the URL also works) |
@@ -129,10 +129,10 @@ task install     # deps.get, assets.setup, npm ci
 task update      # deps.update --all, npm update
 task remove      # rm -rf _build deps assets/node_modules priv/static/assets cover
 task secrets     # generate dev/prod keys under priv/secrets/<env>
-task setup       # install, secrets, log dirs, SDE download, wormhole data, ecto.setup, sync_sde, assets.build
-task migrate     # dev + test migrations, secrets, backfill, sync_sde
-task dev         # stop, secrets, SDE refresh, dev migrate, sync_sde, mix phx.server on port 4000
-task start       # stop, SDE refresh, prod migrate/backfill/sync, assets, digest, detached prod server
+task setup       # install, secrets, log dirs, SDE download, wormhole data, ecto.setup, extract_sde, assets.build
+task migrate     # dev + test migrations, secrets, backfill, extract_sde
+task dev         # stop, secrets, SDE refresh, dev migrate, extract_sde, mix phx.server on port 4000
+task start       # stop, SDE refresh, prod migrate/backfill/extract, assets, digest, detached prod server
 task stop        # stop every server bound to this directory
 task test        # mix test
 task test:parallel PARTITIONS=4  # parallel OS-process partitions
@@ -143,16 +143,16 @@ task audit       # mix hex.audit + mix sobelow --skip
 `task diagram` needs ffmpeg and Playwright's Chromium (`npx playwright install chromium` in `assets/`); it boots a temporary dev server, so it also needs a migrated dev database.
 
 ```sh
-task migrate:prod   # production migrations, backfill, sync_sde
+task migrate:prod   # production migrations, backfill, extract_sde
 task docker:install # build ztripwire:local
 task docker         # build and serve in the background (same as docker:start)
 task docker:start
 task docker:stop
 task docker:remove
 task gigalixir:deploy    # push the current branch to the Gigalixir remote
-task gigalixir:bootstrap # migrate, backfill and sync the SDE on a fresh Gigalixir app
+task gigalixir:bootstrap # migrate and backfill on a fresh Gigalixir app
 task gigalixir:migrate   # run production migrations on the running Gigalixir node
-task gigalixir:seed      # backfill map systems and sync the SDE on Gigalixir
+task gigalixir:seed      # backfill map systems on Gigalixir
 ```
 
 ![Database schema](assets/schema.svg)
