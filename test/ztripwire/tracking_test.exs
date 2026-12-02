@@ -305,9 +305,9 @@ defmodule Ztripwire.TrackingTest do
                ship_name: "Cenotaph",
                ship_type_id: 58_716
              }
-           ] = Tracking.list_occupants(map.id)
+           ] = Tracking.list_occupants(map.mask_id)
 
-    assert [%{system_id: system_id}] = Tracking.list_occupants(map.id)
+    assert [%{system_id: system_id}] = Tracking.list_occupants(map.mask_id)
     assert system_id == system.id
   end
 
@@ -322,7 +322,7 @@ defmodule Ztripwire.TrackingTest do
     {:ok, _} = Tracking.TestPresence.ensure_started(character, map, system)
     {:ok, _} = Accounts.update_character(character, %{character_on_chain: false})
 
-    assert [] = Tracking.list_occupants(map.id)
+    assert [] = Tracking.list_occupants(map.mask_id)
   end
 
   test "list_occupants/1 hides untracked characters", %{map: map} do
@@ -334,11 +334,11 @@ defmodule Ztripwire.TrackingTest do
       Mapping.add_system_to_map(map, %{solar_system_id: 31_000_004, name: "J150324"})
 
     {:ok, _} = Tracking.TestPresence.ensure_started(character, map, system)
-    assert [_] = Tracking.list_occupants(map.id)
+    assert [_] = Tracking.list_occupants(map.mask_id)
 
     {:ok, _} = Accounts.update_character(character, %{tracked: false})
 
-    assert [] = Tracking.list_occupants(map.id)
+    assert [] = Tracking.list_occupants(map.mask_id)
   end
 
   test "list_occupants/1 hides ships hidden on chain", %{map: map} do
@@ -358,6 +358,6 @@ defmodule Ztripwire.TrackingTest do
     {:ok, _} = Accounts.update_character(character, %{ship_on_chain: false})
 
     assert [%{character_name: "Sneaky", ship_name: nil, ship_type_id: nil}] =
-             Tracking.list_occupants(map.id)
+             Tracking.list_occupants(map.mask_id)
   end
 end

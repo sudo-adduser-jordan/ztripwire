@@ -3,12 +3,22 @@ import Config
 partition = System.get_env("MIX_TEST_PARTITION")
 partition_suffix = if partition in [nil, ""], do: "", else: "-#{partition}"
 
-config :ztripwire, Ztripwire.Repo,
-  database: Path.expand("../priv/db/ztripwire-test#{partition_suffix}.db", __DIR__),
-  pool: Ecto.Adapters.SQL.Sandbox,
-  pool_size: 1,
-  journal_mode: :wal,
-  busy_timeout: 15_000
+repo_options =
+  case Ztripwire.Config.Database.backend() do
+    :sqlite ->
+      [
+        database: Path.expand("../priv/db/ztripwire-test#{partition_suffix}.db", __DIR__),
+        pool_size: 1,
+        journal_mode: :wal,
+        busy_timeout: 15_000
+      ]
+
+    backend when backend in [:postgres, :mysql] ->
+      Ztripwire.Config.Database.connection(:test) ++
+        [pool_size: 10, ownership_timeout: 120_000, queue_target: 50, queue_interval: 1000]
+  end
+
+config :ztripwire, Ztripwire.Repo, repo_options ++ [pool: Ecto.Adapters.SQL.Sandbox]
 
 config :ztripwire, ZtripwireWeb.Endpoint,
   http: [ip: {127, 0, 0, 1}, port: 4002],

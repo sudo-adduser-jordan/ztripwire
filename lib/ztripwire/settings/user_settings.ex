@@ -33,8 +33,8 @@ defmodule Ztripwire.Settings.UserSettings do
     field :show_favorites, :boolean, default: false
     field :chart_range, :string, default: "24h"
     field :chart_view, :string, default: "graph"
-    field :chart_hidden, {:array, :string}, default: []
-    field :favorite_systems, {:array, :integer}
+    field :chart_hidden, Ztripwire.EctoTypes.List, inner: :string, default: []
+    field :favorite_systems, Ztripwire.EctoTypes.List, inner: :integer
     field :active_layout, :string
     field :widget_layout, :map
 

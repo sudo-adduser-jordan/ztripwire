@@ -180,7 +180,9 @@ defmodule Ztripwire.Masks do
       corporation_id: corporation_id,
       name: name
     })
-    |> Repo.insert(on_conflict: {:replace, [:name]}, conflict_target: [:mask_id, :corporation_id])
+    |> Repo.insert(
+      Ztripwire.Repo.Upsert.conflict_options({:replace, [:name]}, [:mask_id, :corporation_id])
+    )
   end
 
   defp scope_mask_to_corporation(%Mask{kind: "custom"} = mask, corporation_id) do

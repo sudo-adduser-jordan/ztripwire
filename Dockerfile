@@ -3,6 +3,9 @@ FROM hexpm/elixir:1.19.4-erlang-28.5.0.2-debian-trixie-20260610-slim@sha256:933b
 ENV MIX_ENV=prod \
     LANG=C.UTF-8
 
+ARG ZTRIPWIRE_DB_BACKEND=sqlite
+ENV ZTRIPWIRE_DB_BACKEND=${ZTRIPWIRE_DB_BACKEND}
+
 COPY --from=node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 /usr/local /usr/local
 
 RUN apt-get update \
@@ -64,11 +67,12 @@ RUN rm -rf priv/static/assets priv/static/cache_manifest.json
 
 RUN mix compile
 
+ENV ZTRIPWIRE_DB_BACKEND=""
+
 ARG SDE_BUILD=3754864
 ARG SDE_SHA256=8f0a1e2f486aa064718bc3a912af91dbd0f4734c322f3c246a8193dd2fd2d7ef
 ARG COMMIT_HASH=unknown
 ENV COMMIT_HASH=${COMMIT_HASH}
-
 RUN mkdir -p priv/sde \
     && curl --fail --location --silent --show-error \
        --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 900 \

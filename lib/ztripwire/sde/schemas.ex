@@ -49,7 +49,7 @@ defmodule Ztripwire.Sde.Station do
     field :operation, :string
     field :type_id, :integer
     field :type_name, :string
-    field :services, {:array, :string}, default: []
+    field :services, Ztripwire.EctoTypes.List, inner: :string, default: []
   end
 end
 

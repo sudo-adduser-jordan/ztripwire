@@ -162,6 +162,8 @@ tasks:
     cmds:
       - task: secrets
         vars: {TARGET_ENV: prod}
+      - task: db:compile
+        vars: {DB_ENV: prod}
       - mix {{.ARGS}}
 
   serve-prod:
@@ -235,6 +237,8 @@ tasks:
         vars: {TAG: setup, MODE: strict}
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix ztripwire.build_wormhole_systems{{.RESET}}"
       - mix ztripwire.build_wormhole_systems
+      - task: db:compile
+        vars: {DB_ENV: dev}
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix ecto.setup{{.RESET}}"
       - mix ecto.setup
       - echo -e "{{.BLUE}}[setup]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
@@ -243,18 +247,65 @@ tasks:
       - mix assets.build
       - echo -e "{{.GREEN}}[setup]{{.RESET}} setup complete"
 
+  db:compile:
+    internal: true
+    desc: Recompile when DATABASE_URL selects a different backend than the build
+    vars:
+      DB_ENV: '{{.DB_ENV | default "dev"}}'
+    cmds:
+      - |
+        case "${DATABASE_URL:-}" in
+          ""|sqlite://*) wanted="Ecto.Adapters.SQLite3" ;;
+          postgres*) wanted="Ecto.Adapters.Postgres" ;;
+          mysql*) wanted="Ecto.Adapters.MyXQL" ;;
+          *) wanted="Ecto.Adapters.SQLite3" ;;
+        esac
+
+        beam="_build/{{.DB_ENV}}/lib/ztripwire/ebin/Elixir.Ztripwire.Repo.beam"
+
+        if [ -f "$beam" ] && grep -aq "$wanted" "$beam"; then
+          exit 0
+        fi
+
+        printf '%b[db]%b %brecompiling for %s%b\n' '{{.BLUE}}' '{{.RESET}}' '{{.CYAN}}' "$wanted" '{{.RESET}}'
+        MIX_ENV={{.DB_ENV}} mix compile --force
+
+  db:reset:
+    desc: Drop, create, migrate and seed the database selected by DATABASE_URL
+    deps: [check]
+    cmds:
+      - task: secrets
+        vars: {TARGET_ENV: dev}
+      - task: db:compile
+        vars: {DB_ENV: dev}
+      - echo -e "{{.BLUE}}[db:reset]{{.RESET}} {{.CYAN}}mix ecto.drop{{.RESET}}"
+      - mix ecto.drop --force
+      - echo -e "{{.BLUE}}[db:reset]{{.RESET}} {{.CYAN}}mix ecto.setup{{.RESET}}"
+      - mix ecto.setup
+      - echo -e "{{.BLUE}}[db:reset]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
+      - mix ztripwire.backfill_system_data
+      - echo -e "{{.BLUE}}[db:reset]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
+      - mix ztripwire.sync_sde
+      - MIX_ENV=test mix ecto.drop --force
+      - MIX_ENV=test mix ecto.migrate
+      - echo -e "{{.GREEN}}[db:reset]{{.RESET}} reset complete"
+
   migrate:
     desc: Migrate the dev and test databases, backfill system data, and sync the SDE
     deps: [check]
     cmds:
       - task: secrets
         vars: {TARGET_ENV: dev}
+      - task: db:compile
+        vars: {DB_ENV: dev}
       - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
       - mix ecto.migrate
       - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
       - mix ztripwire.backfill_system_data
       - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
       - mix ztripwire.sync_sde
+      - task: db:compile
+        vars: {DB_ENV: test}
       - echo -e "{{.BLUE}}[migrate]{{.RESET}} {{.CYAN}}MIX_ENV=test mix ecto.migrate{{.RESET}}"
       - MIX_ENV=test mix ecto.migrate
       - echo -e "{{.GREEN}}[migrate]{{.RESET}} migrations complete"
@@ -353,6 +404,8 @@ tasks:
       - mkdir -p logs/test logs/errors priv/sde
       - task: sde
         vars: {TAG: dev}
+      - task: db:compile
+        vars: {DB_ENV: dev}
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
       - mix ecto.migrate
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix ztripwire.sync_sde{{.RESET}}"
@@ -365,6 +418,8 @@ tasks:
     desc: Run the test suite
     deps: [check]
     cmds:
+      - task: db:compile
+        vars: {DB_ENV: test}
       - mix test
 
   test:parallel:
@@ -373,6 +428,8 @@ tasks:
     vars:
       PARTITIONS: '{{.PARTITIONS | default "4"}}'
     cmds:
+      - task: db:compile
+        vars: {DB_ENV: test}
       - |
         pids=""
         status=0
@@ -396,8 +453,8 @@ tasks:
       - sh: command -v docker >/dev/null 2>&1
         msg: Docker is required
     cmds:
-      - echo -e "{{.BLUE}}[docker:install]{{.RESET}} {{.CYAN}}docker build --tag {{.DOCKER_IMAGE}} .{{.RESET}}"
-      - docker build --tag {{.DOCKER_IMAGE}} .
+      - echo -e "{{.BLUE}}[docker:install]{{.RESET}} {{.CYAN}}docker build --build-arg ZTRIPWIRE_DB_BACKEND={{.DB_BACKEND | default \"sqlite\"}} --tag {{.DOCKER_IMAGE}} .{{.RESET}}"
+      - docker build --build-arg ZTRIPWIRE_DB_BACKEND="{{.DB_BACKEND | default \"sqlite\"}}" --tag {{.DOCKER_IMAGE}} .
 
   docker:serve:
     desc: Run inside the container - migrate, backfill, sync the SDE and serve
@@ -406,6 +463,8 @@ tasks:
     cmds:
       - task: secrets
         vars: {TARGET_ENV: prod}
+      - task: db:compile
+        vars: {DB_ENV: prod}
       - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
       - mix ecto.migrate
       - echo -e "{{.BLUE}}[docker:serve]{{.RESET}} {{.CYAN}}mix ztripwire.backfill_system_data{{.RESET}}"
@@ -431,6 +490,9 @@ tasks:
           --volume {{.DOCKER_SECRETS}}:/app/priv/secrets \
           --env PHX_SECRET_KEY_BASE \
           --env ZTRIPWIRE_CLOAK_KEY \
+          --env DATABASE_URL \
+          --env ZTRIPWIRE_DB_SSL \
+          --env POOL_SIZE \
           --env EVESSO_CLIENT_ID \
           --env EVESSO_CLIENT_SECRET \
           --env EVESSO_SECRET_KEY \

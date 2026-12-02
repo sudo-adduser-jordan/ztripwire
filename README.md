@@ -4,6 +4,9 @@
 ![Phoenix](https://img.shields.io/badge/Phoenix-1.8-FD4F00?logo=phoenixframework&logoColor=white)
 ![LiveView](https://img.shields.io/badge/LiveView-1.2-FD4F00?logo=phoenixframework&logoColor=white)
 ![Ecto SQLite](https://img.shields.io/badge/Ecto-SQLite-003B57?logo=sqlite&logoColor=white)
+![Ecto PostgreSQL](https://img.shields.io/badge/Ecto-PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![Ecto MySQL](https://img.shields.io/badge/Ecto-MySQL-4479A1?logo=mysql&logoColor=white)
+![Ecto SQL Server](https://img.shields.io/badge/Ecto-SQL%20Server-CC2927?logo=microsoftsqlserver&logoColor=white)
 ![Bandit](https://img.shields.io/badge/Bandit-1.15-1F2D3D)
 ![EVE SSO](https://img.shields.io/badge/EVE%20Online-SSO-2E5C8A)
 [![CI](https://github.com/sudo-adduser-jordan/ztripwire/actions/workflows/ci.yml/badge.svg)](https://github.com/sudo-adduser-jordan/ztripwire/actions/workflows/ci.yml)
@@ -35,6 +38,13 @@ task start
 ```sh
 task docker:start
 ```
+
+To build the image for PostgreSQL or MySQL, compile the adapter in with `DB_BACKEND` and pass `DATABASE_URL` at run time:
+
+```sh
+task docker:start DB_BACKEND=postgres DATABASE_URL=postgres://user:pass@host:5432/ztripwire
+```
+
 ## Variables
 
 | Variable | Purpose |
@@ -43,6 +53,29 @@ task docker:start
 | `EVESSO_CLIENT_SECRET` | EVE application secret (alias `EVESSO_SECRET_KEY`) |
 | `EVESSO_CALLBACK_URL` | Overrides the request-derived callback URL; the registered dev URI is `http://localhost:4000/auth/evesso/callback`; set the public HTTPS URL behind a proxy |
 | `COMMIT_HASH` | Deployment commit SHA recorded in every log event (`env.commit_hash`); Docker builds set it via `--build-arg COMMIT_HASH=$(git rev-parse HEAD)` (alias `GITHUB_SHA`) |
+| `DATABASE_URL` | Selects the database backend: `postgres://…` or `mysql://…`; unset keeps the default SQLite files under `priv/db/` |
+| `ZTRIPWIRE_DB_BACKEND` | Overrides the compiled adapter (`sqlite`, `postgres`, `mysql`) when the URL is only known at runtime, such as a prebuilt image |
+| `ZTRIPWIRE_DB_SSL` | `1` enables TLS for Postgres/MySQL connections (`?ssl=true` in the URL also works) |
+| `ZTRIPWIRE_TEST_DATABASE_URL` | Overrides the derived test database URL |
+| `POOL_SIZE` | Pool size for network backends in production (default 10) |
+
+## Databases
+
+SQLite is the default and needs no configuration. Point `DATABASE_URL` at PostgreSQL or MySQL to run the same schema, migrations and queries on either backend:
+
+```sh
+export DATABASE_URL=postgres://postgres:postgres@localhost:5432/ztripwire_dev
+task dev
+```
+
+| Backend | `DATABASE_URL` | Notes |
+|---|---|---|
+| SQLite (default) | unset | `priv/db/ztripwire-{dev,test,prod}.db` |
+| PostgreSQL | `postgres://user:pass@host:5432/ztripwire_dev` | native booleans and partial indexes |
+| MySQL / MariaDB | `mysql://user:pass@host:3306/ztripwire_dev` | MySQL 8.0.13+ or MariaDB 10.2+ for the generated-column index; connects as utf8mb4 |
+| SQL Server | `sqlserver://…` | Recognized but not wired up yet; selecting it raises with a clear message |
+
+The adapter is fixed at compile time because `Ecto.Repo` requires it in `use`, so the Taskfile checks `DATABASE_URL` against the compiled adapter and recompiles before `dev`, `test`, `migrate` and `start` when they differ; a bare `mix` command after switching backends raises with the fix (`mix compile --force`). A prebuilt image needs `--build-arg ZTRIPWIRE_DB_BACKEND=postgres` (or `mysql`) so the slug is compiled with the right adapter; `DATABASE_URL` itself is read at boot. Tests derive `<database>_test` (plus `_<partition>` for the parallel shards), so an exported dev URL never points the suite at live data. `task db:reset` drops, creates, migrates and seeds the selected backend. SQL Server support, including the TDS upsert rewrite, is the next step.
 
 ## Logging
 

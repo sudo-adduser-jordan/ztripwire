@@ -4,6 +4,19 @@
 
 ### Added
 
+- PostgreSQL and MySQL as first-class database backends: set `DATABASE_URL` to
+  `postgres://…` or `mysql://…` and the same schema, queries and migrations run
+  there; SQLite remains the default when it is unset.
+- `task db:reset` to drop, create, migrate and seed the selected backend.
+- README badges for every supported database.
+
+### Changed
+
+- All migrations squashed into a single `create_initial_schema` baseline, so an
+  existing SQLite database under `priv/db/` must be reset once (`task db:reset`).
+- Array columns (`scopes`, `statics`, `chart_hidden`, `favorite_systems`,
+  `services`) store JSON through `Ztripwire.EctoTypes.List`, which is portable
+  across every backend.
 - Common theme section in Settings → Themes with Nord, Dracula, Gruvbox, Tokyo Night,
   Catppuccin, One Dark, Solarized Dark and Everforest color schemes.
 

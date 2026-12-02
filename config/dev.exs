@@ -1,12 +1,23 @@
 import Config
 
-config :ztripwire, Ztripwire.Repo,
-  database: Path.expand("../priv/db/ztripwire-dev.db", __DIR__),
-  pool_size: 5,
-  stacktrace: true,
-  show_sensitive_data_on_connection_error: true,
-  journal_mode: :wal,
-  busy_timeout: 5000
+repo_options =
+  case Ztripwire.Config.Database.backend() do
+    :sqlite ->
+      [
+        database: Path.expand("../priv/db/ztripwire-dev.db", __DIR__),
+        pool_size: 5,
+        journal_mode: :wal,
+        busy_timeout: 5000
+      ]
+
+    backend when backend in [:postgres, :mysql] ->
+      Ztripwire.Config.Database.connection(:dev) ++
+        [pool_size: 10, queue_target: 50, queue_interval: 1000]
+  end
+
+config :ztripwire,
+       Ztripwire.Repo,
+       repo_options ++ [stacktrace: true, show_sensitive_data_on_connection_error: true]
 
 watchers =
   if System.get_env("ZTRIPWIRE_NO_WATCHERS") == "1" do

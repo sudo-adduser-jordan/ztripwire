@@ -164,7 +164,7 @@ defmodule Ztripwire.Mapping.MapSystem do
     field :security, :float
     field :sys_class, :string
     field :effect, :string
-    field :statics, {:array, :string}, default: []
+    field :statics, Ztripwire.EctoTypes.List, inner: :string, default: []
     field :favorite, :boolean, default: false
     field :unknown, :boolean, default: false
     field :detached, :boolean, default: false

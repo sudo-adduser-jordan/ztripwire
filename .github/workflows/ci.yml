@@ -13,6 +13,41 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - db: sqlite
+            database_url: ""
+          - db: postgres
+            database_url: postgres://postgres:postgres@localhost:5432/ztripwire
+          - db: mysql
+            database_url: mysql://root:root@127.0.0.1:3306/ztripwire
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: ${{ matrix.database_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -28,8 +63,8 @@ jobs:
           path: |
             deps
             _build
-          key: ${{ runner.os }}-otp28-elixir1.19-${{ hashFiles('mix.lock') }}
-          restore-keys: ${{ runner.os }}-otp28-elixir1.19-
+          key: ${{ runner.os }}-otp28-elixir1.19-${{ matrix.db }}-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-otp28-elixir1.19-${{ matrix.db }}-
 
       - name: Install Mix tooling
         run: |

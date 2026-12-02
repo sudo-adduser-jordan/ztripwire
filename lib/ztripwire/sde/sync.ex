@@ -504,10 +504,11 @@ defmodule Ztripwire.Sde.Sync do
           upserts
           |> Enum.chunk_every(@batch)
           |> Enum.each(fn chunk ->
-            Repo.insert_all(schema, chunk,
-              on_conflict: {:replace, replace_fields},
-              conflict_target: pk,
-              log: false
+            Repo.insert_all(
+              schema,
+              chunk,
+              Ztripwire.Repo.Upsert.conflict_options({:replace, replace_fields}, pk) ++
+                [log: false]
             )
           end)
         end

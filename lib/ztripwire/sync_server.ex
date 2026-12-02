@@ -235,9 +235,13 @@ defmodule Ztripwire.SyncServer do
           }
         end)
 
-      Repo.insert_all(SystemStat, entries,
-        on_conflict: {:replace, [field, :recorded_at, :updated_at]},
-        conflict_target: :map_system_id
+      Repo.insert_all(
+        SystemStat,
+        entries,
+        Ztripwire.Repo.Upsert.conflict_options(
+          {:replace, [field, :recorded_at, :updated_at]},
+          :map_system_id
+        )
       )
     end
 

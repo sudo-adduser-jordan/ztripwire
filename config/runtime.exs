@@ -132,9 +132,24 @@ if config_env() == :prod do
     server: true,
     http: [ip: {0, 0, 0, 0, 0, 0, 0, 0}]
 
-  config :ztripwire, Ztripwire.Repo,
-    database: Path.expand("priv/db/ztripwire-prod.db"),
-    pool_size: 10,
-    journal_mode: :wal,
-    busy_timeout: 5000
+  repo_options =
+    case Ztripwire.Config.Database.backend() do
+      :sqlite ->
+        [
+          database: Path.expand("priv/db/ztripwire-prod.db"),
+          pool_size: 10,
+          journal_mode: :wal,
+          busy_timeout: 5000
+        ]
+
+      backend when backend in [:postgres, :mysql] ->
+        Ztripwire.Config.Database.connection(:prod) ++
+          [
+            pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
+            queue_target: 50,
+            queue_interval: 1000
+          ]
+    end
+
+  config :ztripwire, Ztripwire.Repo, repo_options
 end

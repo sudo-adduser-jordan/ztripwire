@@ -14,7 +14,7 @@
 
 ## Stack
 
-Elixir ~> 1.19 / Phoenix ~> 1.8 / LiveView / Ecto + SQLite (`ecto_sqlite3`) / Bandit / Cloak (`ZTRIPWIRE_CLOAK_KEY`) / Ueberauth EVE Online. Compiled paths: `lib` plus `test/support` in test (`mix.exs`).
+Elixir ~> 1.19 / Phoenix ~> 1.8 / LiveView / Ecto + SQLite (`ecto_sqlite3`), PostgreSQL (`postgrex`) or MySQL (`myxql`) selected by `DATABASE_URL` / Bandit / Cloak (`ZTRIPWIRE_CLOAK_KEY`) / Ueberauth EVE Online. Compiled paths: `lib` plus `test/support` in test (`mix.exs`).
 
 ## Commands
 

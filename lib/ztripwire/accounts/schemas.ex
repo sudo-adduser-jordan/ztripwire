@@ -59,7 +59,7 @@ defmodule Ztripwire.Accounts.Character do
     field :corporation_name, :string
     field :alliance_id, :integer
     field :alliance_name, :string
-    field :scopes, {:array, :string}, default: []
+    field :scopes, Ztripwire.EctoTypes.List, inner: :string, default: []
     field :refresh_token, EncryptedBinary
     field :owner_hash, :string
     field :last_login_at, :utc_datetime

@@ -176,7 +176,9 @@ defmodule Ztripwire.Mapping do
         nil ->
           %MapViewSystem{}
           |> MapViewSystem.changeset(attrs)
-          |> Repo.insert(on_conflict: :nothing, conflict_target: [:map_id, :map_system_id])
+          |> Repo.insert(
+            Ztripwire.Repo.Upsert.conflict_options(:nothing, [:map_id, :map_system_id])
+          )
 
         %MapViewSystem{} = position ->
           position
@@ -199,7 +201,7 @@ defmodule Ztripwire.Mapping do
         x: system.x,
         y: system.y
       })
-      |> Repo.insert(on_conflict: :nothing, conflict_target: [:map_id, :map_system_id])
+      |> Repo.insert(Ztripwire.Repo.Upsert.conflict_options(:nothing, [:map_id, :map_system_id]))
     end
 
     :ok
@@ -565,7 +567,7 @@ defmodule Ztripwire.Mapping do
         x: position.x,
         y: position.y
       })
-      |> Repo.insert(on_conflict: :nothing, conflict_target: [:map_id, :map_system_id])
+      |> Repo.insert(Ztripwire.Repo.Upsert.conflict_options(:nothing, [:map_id, :map_system_id]))
     end)
   end
 
