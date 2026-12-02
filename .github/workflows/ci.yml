@@ -133,4 +133,4 @@ jobs:
 
       - name: Push to Gigalixir
         if: env.GIGALIXIR_APP_NAME != ''
-        run: git push "https://${GIGALIXIR_EMAIL}:${GIGALIXIR_API_KEY}@git.gigalixir.com/${GIGALIXIR_APP_NAME}.git" "HEAD:main"
+        run: git push "https://${GIGALIXIR_EMAIL}:${GIGALIXIR_API_KEY}@git.gigalixir.com/ztripwire.git" "HEAD:main"
