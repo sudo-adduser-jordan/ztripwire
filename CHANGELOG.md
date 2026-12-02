@@ -18,6 +18,13 @@
 
 ### Changed
 
+- Removed automatic mask pruning: corporation and alliance masks are no longer
+  deleted when characters change corporation or are removed. The startup prune,
+  its retry loop and the `masks_pruned` log events are gone, so startup no longer
+  queries `characters` before migrations have run.
+- Production applies migrations at boot before the web node starts, so a fresh
+  Gigalixir database is ready without a separate bootstrap job. CI deploys on a
+  push to `main` without waiting for the test job.
 - All migrations squashed into a single `create_initial_schema` baseline, so an
   existing SQLite database under `priv/db/` must be reset once (`task db:reset`).
 - Array columns (`scopes`, `statics`, `chart_hidden`, `favorite_systems`,

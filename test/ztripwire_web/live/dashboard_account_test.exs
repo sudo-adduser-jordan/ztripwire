@@ -247,7 +247,7 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
     assert Accounts.get_character(character.id) != nil
   end
 
-  test "removing a character only prunes its own corporation mask", %{
+  test "removing a character keeps all corporation masks", %{
     conn: conn,
     character: character
   } do
@@ -284,7 +284,7 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
     |> render_click()
 
     assert Accounts.get_character(other.id) == nil
-    assert Masks.get_mask(leaving_mask.id) == nil
+    assert Masks.get_mask(leaving_mask.id) != nil
     assert Masks.get_mask(staying_mask.id) != nil
   end
 
@@ -402,7 +402,7 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
     end
   end
 
-  test "removing the last character of a corporation prunes its mask", %{
+  test "removing the last character of a corporation keeps its mask", %{
     conn: conn,
     character: character
   } do
@@ -449,8 +449,8 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
            )
 
     assert view |> element("#topbar-mask") |> render() =~ "Private"
-    refute Enum.any?(Masks.list_masks(), &(&1.id == corp_mask.id))
-    assert Mapping.list_maps_for_mask(corp_mask.id) == []
+    assert Enum.any?(Masks.list_masks(), &(&1.id == corp_mask.id))
+    assert Mapping.list_maps_for_mask(corp_mask.id) != []
   end
 
   test "the personal mask is shared by every character", %{conn: conn, character: character} do

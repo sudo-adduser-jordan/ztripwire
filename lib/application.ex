@@ -3,6 +3,10 @@ defmodule Ztripwire.Application do
 
   @impl true
   def start(_type, _args) do
+    if Application.get_env(:ztripwire, :environment) == :prod do
+      Ztripwire.Release.migrate()
+    end
+
     children = [
       ZtripwireWeb.Telemetry,
       Ztripwire.Repo,

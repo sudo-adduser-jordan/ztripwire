@@ -9,7 +9,7 @@
 | EVE ESI docs | https://developers.eveonline.com/docs/ |
 | ESI best practices | https://developers.eveonline.com/docs/services/esi/best-practices/ |
 | Setup, env vars, task list, deploy | `README.md` |
-| CI steps and pinned versions | `.github/workflows/ci.yml` |
+| CI deploy job | `.github/workflows/ci.yml` |
 | Release notes | `CHANGELOG.md` |
 | Generated assets (run `task diagram`) | `assets/demo.gif`, `assets/schema.svg`, `assets/architecture.svg` |
 

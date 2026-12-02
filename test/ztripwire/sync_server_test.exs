@@ -87,16 +87,8 @@ defmodule Ztripwire.SyncServerTest do
     assert row.ship_kills == 0
   end
 
-  test "init defers the startup prune past boot" do
-    assert {:ok, _state, {:continue, :startup_prune}} = SyncServer.init([])
-  end
-
-  test "startup continue and retry stay alive when prune_on_start is false" do
-    {:ok, state, {:continue, :startup_prune}} = SyncServer.init([])
-
-    assert {:noreply, ^state} = SyncServer.handle_continue(:startup_prune, state)
-    assert {:noreply, ^state} = SyncServer.handle_info(:retry_startup_prune, state)
-    assert Process.alive?(self())
+  test "init returns ready state without deferring work" do
+    assert {:ok, _state} = SyncServer.init([])
   end
 
   test "fetches through the shared ESI client" do

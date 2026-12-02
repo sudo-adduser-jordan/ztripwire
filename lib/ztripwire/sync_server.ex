@@ -3,14 +3,12 @@ defmodule Ztripwire.SyncServer do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Ztripwire.{Accounts, ESI, Mapping, Masks, Repo}
+  alias Ztripwire.{Accounts, ESI, Mapping, Repo}
   alias Ztripwire.Mapping.{MapSystem, SystemActivity, SystemStat}
 
   @corp_sync_interval 6 * 60 * 60 * 1000
 
   @activity_interval 60 * 60 * 1000
-
-  @startup_prune_retry 10_000
 
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -24,26 +22,7 @@ defmodule Ztripwire.SyncServer do
     schedule(:corp_sync, corp_sync_interval)
     schedule(:activity, activity_interval)
 
-    {:ok, %{corp_sync_interval: corp_sync_interval, activity_interval: activity_interval},
-     {:continue, :startup_prune}}
-  end
-
-  @impl true
-  def handle_continue(:startup_prune, state) do
-    if Application.get_env(:ztripwire, __MODULE__, []) |> Keyword.get(:prune_on_start, true) do
-      startup_prune()
-    end
-
-    {:noreply, state}
-  end
-
-  @impl true
-  def handle_info(:retry_startup_prune, state) do
-    if Application.get_env(:ztripwire, __MODULE__, []) |> Keyword.get(:prune_on_start, true) do
-      startup_prune()
-    end
-
-    {:noreply, state}
+    {:ok, %{corp_sync_interval: corp_sync_interval, activity_interval: activity_interval}}
   end
 
   @impl true
@@ -94,8 +73,6 @@ defmodule Ztripwire.SyncServer do
         end)
       end)
 
-    pruned = safe_prune("corp_sync")
-
     Ztripwire.Log.info(%{
       event: "corp_sync",
       outcome: if(length(failures) == 0, do: "success", else: "error"),
@@ -103,7 +80,6 @@ defmodule Ztripwire.SyncServer do
       synced: synced,
       failed: length(failures),
       failures: failures |> Enum.reverse() |> Enum.take(10),
-      pruned_masks: length(pruned),
       duration_ms: System.monotonic_time(:millisecond) - started
     })
   end
@@ -182,48 +158,6 @@ defmodule Ztripwire.SyncServer do
       name: character.name,
       error: Ztripwire.Log.error_from(reason)
     }
-  end
-
-  defp startup_prune do
-    Masks.prune_orphan_masks()
-    |> log_pruned_masks("startup")
-  rescue
-    e ->
-      Ztripwire.Log.emit(:error, %{
-        event: "masks_pruned",
-        outcome: "deferred",
-        context: "startup",
-        error: Ztripwire.Log.error_from(e)
-      })
-
-      Process.send_after(self(), :retry_startup_prune, @startup_prune_retry)
-      :ok
-  end
-
-  defp safe_prune(context) do
-    Masks.prune_orphan_masks()
-  rescue
-    e ->
-      Ztripwire.Log.emit(:error, %{
-        event: "masks_pruned",
-        outcome: "skipped",
-        context: context,
-        error: Ztripwire.Log.error_from(e)
-      })
-
-      []
-  end
-
-  defp log_pruned_masks([], _context), do: :ok
-
-  defp log_pruned_masks(masks, context) do
-    Ztripwire.Log.info(%{
-      event: "masks_pruned",
-      outcome: "success",
-      context: context,
-      count: length(masks),
-      names: Enum.map(masks, & &1.name)
-    })
   end
 
   defp record_activity_history(jumps, kills, now) do

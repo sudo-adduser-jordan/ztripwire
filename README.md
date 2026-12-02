@@ -63,21 +63,19 @@ gigalixir config:set EVESSO_CLIENT_ID=...
 gigalixir config:set EVESSO_CLIENT_SECRET=...
 gigalixir config:set EVESSO_CALLBACK_URL=https://ztripwire.gigalixirapp.com/auth/evesso/callback
 git push gigalixir main
-gigalixir run /app/bin/ztripwire eval 'Ztripwire.Release.migrate()'
-gigalixir run /app/bin/ztripwire eval 'Ztripwire.Release.backfill_system_data()'
 gigalixir ps
 ```
 
-A fresh database has no schema, so the first release restarts (and the first `git push` may report it unhealthy) until the migration job finishes. `gigalixir run` builds its own container from the same release, so it does not need a healthy web node; `task gigalixir:bootstrap` runs both jobs. After later deploys, `gigalixir ps:migrate` (`task gigalixir:migrate`, after `gigalixir account:ssh_keys:add`) applies new migrations on the live node, and `task gigalixir:seed` refreshes the system data.
+The app applies migrations at boot in `Application.start/2` via `Ztripwire.Release.migrate/0`, so a fresh database has its schema before the web node starts serving requests; no separate bootstrap job is required. The migration is idempotent and runs again on every deploy. `task gigalixir:bootstrap` (`gigalixir run ... Ztripwire.Release.migrate()`) and `task gigalixir:seed` remain available for explicit runs, as does `gigalixir ps:migrate` (`task gigalixir:migrate`) on a live node.
 
-The same steps are available as `task gigalixir:deploy`. Pushes to `main` also deploy through the `deploy` job in CI when `GIGALIXIR_EMAIL` (URI encoded), `GIGALIXIR_API_KEY` and `GIGALIXIR_APP_NAME` are set as repository secrets.
+The same steps are available as `task gigalixir:deploy`. Pushes to `main` also deploy through the `deploy` job in CI when `GIGALIXIR_EMAIL` (URI encoded) and `GIGALIXIR_API_KEY` are set as repository secrets.
 
 Notes:
 
 - SQLite cannot be used on Gigalixir because the filesystem is ephemeral; `ZTRIPWIRE_DB_BACKEND=postgres` must be set before the build that produces the release.
 - The free tier database allows two connections, so keep `POOL_SIZE=2`. The SDE reads from the extracted JSONL files instead of the database, so no extra rows are needed.
 - `PHX_SECRET_KEY_BASE` is optional on Gigalixir because `SECRET_KEY_BASE` is used when it is unset.
-- If the logs show `FATAL 28000 (invalid_authorization_specification) no pg_hba.conf entry`, the release cannot authenticate to Postgres: compare `gigalixir config:get DATABASE_URL` with the current `gigalixir pg:info` output (a stale URL after a database clone or credential rotation causes exactly this) and check the database allows connections from the app. The web node keeps answering `/health` while the database is unreachable, because the endpoint boots before the background workers and the startup mask prune retries every 10 seconds; run `task gigalixir:bootstrap` once the database accepts connections.
+- If the logs show `FATAL 28000 (invalid_authorization_specification) no pg_hba.conf entry`, the release cannot authenticate to Postgres: compare `gigalixir config:get DATABASE_URL` with the current `gigalixir pg:info` output (a stale URL after a database clone or credential rotation causes exactly this) and check the database allows connections from the app. Boot migrations mean the app does not become healthy until the database accepts connections and the schema is current.
 - A `DATABASE_URL selects X but this release was compiled with Y` error at boot means the slug was built without `ZTRIPWIRE_DB_BACKEND`; set it with `gigalixir config:set` and push again so the release compiles the matching adapter.
 - `PUPPETEER_SKIP_DOWNLOAD=true` keeps the asset build from downloading Chromium for the diagram-only development dependencies.
 

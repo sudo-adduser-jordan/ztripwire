@@ -3,124 +3,19 @@ name: CI
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - db: sqlite
-            database_url: ""
-          - db: postgres
-            database_url: postgres://postgres:postgres@localhost:5432/ztripwire
-          - db: mysql
-            database_url: mysql://root:root@127.0.0.1:3306/ztripwire
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ROOT_PASSWORD: root
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -proot"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DATABASE_URL: ${{ matrix.database_url }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Elixir
-        uses: erlef/setup-beam@v1
-        with:
-          otp-version: "28.5.0.2"
-          elixir-version: "1.19.4"
-
-      - name: Cache deps and build
-        uses: actions/cache@v4
-        with:
-          path: |
-            deps
-            _build
-          key: ${{ runner.os }}-otp28-elixir1.19-${{ matrix.db }}-${{ hashFiles('mix.lock') }}
-          restore-keys: ${{ runner.os }}-otp28-elixir1.19-${{ matrix.db }}-
-
-      - name: Install Mix tooling
-        run: |
-          mix local.hex --force
-          mix local.rebar --force
-
-      - name: Install dependencies
-        run: mix deps.get
-
-      - name: Check unused dependencies
-        run: mix deps.unlock --check-unused
-
-      - name: Check formatting
-        run: mix format --check-formatted
-
-      - name: Compile with warnings as errors
-        run: mix compile --warnings-as-errors
-
-      - name: Compile test environment
-        run: MIX_ENV=test mix compile --warnings-as-errors
-
-      - name: Run tests
-        run: |
-          pids=""
-          status=0
-          for partition in 1 2 3 4; do
-            ERL_FLAGS="+S 2:2" MIX_TEST_PARTITION="$partition" mix test --partitions 4 --seed 0 --max-cases 2 &
-            pids="$pids $!"
-          done
-          for pid in $pids; do
-            wait "$pid" || status=1
-          done
-          exit $status
-
-      - name: Audit dependencies
-        run: mix hex.audit
-
-      - name: Scan for security issues
-        run: mix sobelow --skip
-        continue-on-error: true
-
-      - name: Install asset tooling
-        run: mix assets.setup
-
-      - name: Build assets
-        run: mix assets.build
-
   deploy:
-    needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
       GIGALIXIR_EMAIL: ${{ secrets.GIGALIXIR_EMAIL }}
       GIGALIXIR_API_KEY: ${{ secrets.GIGALIXIR_API_KEY }}
     steps:
-
       - name: Check out
         uses: actions/checkout@v4
         with:

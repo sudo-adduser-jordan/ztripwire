@@ -1421,12 +1421,6 @@ defmodule ZtripwireWeb.DashboardLive do
          {:ok, _} <- Accounts.delete_character(character) do
       Tracking.stop_poller(character)
 
-      pruned_ids =
-        [character.corporation_id, character.alliance_id]
-        |> Enum.reject(&is_nil/1)
-        |> Masks.prune_orphan_masks()
-        |> MapSet.new(& &1.id)
-
       remaining = Enum.reject(socket.assigns.characters, &(&1.id == character.id))
       socket = assign(socket, :characters, remaining)
 
@@ -1449,7 +1443,7 @@ defmodule ZtripwireWeb.DashboardLive do
       else
         {:noreply,
          socket
-         |> after_masks_removed(pruned_ids)
+         |> after_masks_removed()
          |> put_flash(:info, "Removed #{character.name}")}
       end
     else
@@ -1978,7 +1972,7 @@ defmodule ZtripwireWeb.DashboardLive do
           {:noreply,
            socket
            |> put_data(data)
-           |> after_masks_removed(MapSet.new([mask.id]))
+           |> after_masks_removed()
            |> put_flash(:info, "Deleted #{mask.name}")}
 
         {{:error, _reason}, data} ->
@@ -2489,7 +2483,7 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
-  defp after_masks_removed(socket, _removed_ids) do
+  defp after_masks_removed(socket) do
     socket = assign_masks(socket)
 
     if Enum.any?(socket.assigns.masks, &(&1.id == socket.assigns.mask.id)) do
