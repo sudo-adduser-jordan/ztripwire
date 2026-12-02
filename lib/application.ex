@@ -7,20 +7,20 @@ defmodule Ztripwire.Application do
       ZtripwireWeb.Telemetry,
       Ztripwire.Repo,
       Ztripwire.Vault,
+      {Phoenix.PubSub, name: Ztripwire.PubSub},
+      ZtripwireWeb.Endpoint,
       Ztripwire.ESI.TokenCache,
       Ztripwire.ESI.Client,
       Ztripwire.RateLimit,
       Ztripwire.Systems.Catalog,
       Ztripwire.Systems.Gates,
       Ztripwire.Sde.Store,
-      {Phoenix.PubSub, name: Ztripwire.PubSub},
       Ztripwire.Tracking.Presence,
       Ztripwire.Tracking.PollerSupervisor,
       {Registry, keys: :unique, name: Ztripwire.TrackingRegistry},
       {Task.Supervisor, name: Ztripwire.TaskSupervisor},
       Ztripwire.SyncServer,
-      {DNSCluster, query: Application.get_env(:ztripwire, :dns_cluster_query) || :ignore},
-      ZtripwireWeb.Endpoint
+      {DNSCluster, query: Application.get_env(:ztripwire, :dns_cluster_query) || :ignore}
     ]
 
     opts = [strategy: :one_for_one, name: Ztripwire.Supervisor]

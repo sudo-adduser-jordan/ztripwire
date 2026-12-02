@@ -187,11 +187,55 @@ if config_env() == :prod do
       value -> if String.trim(value) == "", do: nil, else: String.trim(value)
     end
 
+  database_scheme =
+    case database_url do
+      nil -> nil
+      url -> URI.parse(url).scheme |> to_string() |> String.downcase()
+    end
+
+  explicit_backend =
+    case System.get_env("ZTRIPWIRE_DB_BACKEND") do
+      nil ->
+        nil
+
+      value ->
+        if String.trim(value) == "", do: nil, else: value |> String.trim() |> String.downcase()
+    end
+
+  backend =
+    case explicit_backend do
+      "sqlite" ->
+        :sqlite
+
+      "postgres" ->
+        :postgres
+
+      "postgresql" ->
+        :postgres
+
+      "mysql" ->
+        :mysql
+
+      "mysql2" ->
+        :mysql
+
+      nil ->
+        case database_scheme do
+          "postgres" -> :postgres
+          "postgresql" -> :postgres
+          "mysql" -> :mysql
+          "mysql2" -> :mysql
+          _ -> :sqlite
+        end
+
+      _ ->
+        :sqlite
+    end
+
   ssl? =
     System.get_env("ZTRIPWIRE_DB_SSL") in ["1", "true", "TRUE", "yes"] or
-      String.contains?(database_url || "", "ssl=true")
-
-  backend = Application.get_env(:ztripwire, :db_backend, :sqlite)
+      String.contains?(database_url || "", "ssl=true") or
+      String.contains?(database_url || "", "sslmode=")
 
   repo_options =
     case backend do
@@ -211,14 +255,20 @@ if config_env() == :prod do
           queue_interval: 1000
         ]
 
-        ssl_options = if ssl?, do: [ssl: true], else: []
-
         case backend do
           :postgres ->
-            base ++ ssl_options ++ [parameters: [application_name: "ztripwire"]]
+            postgres_ssl =
+              if ssl? do
+                [ssl: true, ssl_opts: [verify: :verify_none]]
+              else
+                []
+              end
+
+            base ++ postgres_ssl ++ [parameters: [application_name: "ztripwire"]]
 
           :mysql ->
-            base ++ ssl_options ++ [charset: "utf8mb4"]
+            mysql_ssl = if ssl?, do: [ssl: true], else: []
+            base ++ mysql_ssl ++ [charset: "utf8mb4"]
         end
     end
 

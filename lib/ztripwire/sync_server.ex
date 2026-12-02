@@ -10,6 +10,8 @@ defmodule Ztripwire.SyncServer do
 
   @activity_interval 60 * 60 * 1000
 
+  @startup_prune_retry 10_000
+
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
@@ -19,14 +21,29 @@ defmodule Ztripwire.SyncServer do
     corp_sync_interval = Keyword.get(opts, :corp_sync_interval, @corp_sync_interval)
     activity_interval = Keyword.get(opts, :activity_interval, @activity_interval)
 
-    if Application.get_env(:ztripwire, __MODULE__, []) |> Keyword.get(:prune_on_start, true) do
-      log_pruned_masks(Masks.prune_orphan_masks(), "startup")
-    end
-
     schedule(:corp_sync, corp_sync_interval)
     schedule(:activity, activity_interval)
 
-    {:ok, %{corp_sync_interval: corp_sync_interval, activity_interval: activity_interval}}
+    {:ok, %{corp_sync_interval: corp_sync_interval, activity_interval: activity_interval},
+     {:continue, :startup_prune}}
+  end
+
+  @impl true
+  def handle_continue(:startup_prune, state) do
+    if Application.get_env(:ztripwire, __MODULE__, []) |> Keyword.get(:prune_on_start, true) do
+      startup_prune()
+    end
+
+    {:noreply, state}
+  end
+
+  @impl true
+  def handle_info(:retry_startup_prune, state) do
+    if Application.get_env(:ztripwire, __MODULE__, []) |> Keyword.get(:prune_on_start, true) do
+      startup_prune()
+    end
+
+    {:noreply, state}
   end
 
   @impl true
@@ -43,6 +60,19 @@ defmodule Ztripwire.SyncServer do
   end
 
   defp run_corp_sync do
+    do_run_corp_sync()
+  rescue
+    e ->
+      Ztripwire.Log.emit(:error, %{
+        event: "corp_sync",
+        outcome: "skipped",
+        error: Ztripwire.Log.error_from(e)
+      })
+
+      :ok
+  end
+
+  defp do_run_corp_sync do
     started = System.monotonic_time(:millisecond)
     characters = Accounts.list_characters()
 
@@ -64,7 +94,7 @@ defmodule Ztripwire.SyncServer do
         end)
       end)
 
-    pruned = Masks.prune_orphan_masks()
+    pruned = safe_prune("corp_sync")
 
     Ztripwire.Log.info(%{
       event: "corp_sync",
@@ -152,6 +182,36 @@ defmodule Ztripwire.SyncServer do
       name: character.name,
       error: Ztripwire.Log.error_from(reason)
     }
+  end
+
+  defp startup_prune do
+    Masks.prune_orphan_masks()
+    |> log_pruned_masks("startup")
+  rescue
+    e ->
+      Ztripwire.Log.emit(:error, %{
+        event: "masks_pruned",
+        outcome: "deferred",
+        context: "startup",
+        error: Ztripwire.Log.error_from(e)
+      })
+
+      Process.send_after(self(), :retry_startup_prune, @startup_prune_retry)
+      :ok
+  end
+
+  defp safe_prune(context) do
+    Masks.prune_orphan_masks()
+  rescue
+    e ->
+      Ztripwire.Log.emit(:error, %{
+        event: "masks_pruned",
+        outcome: "skipped",
+        context: context,
+        error: Ztripwire.Log.error_from(e)
+      })
+
+      []
   end
 
   defp log_pruned_masks([], _context), do: :ok

@@ -77,6 +77,8 @@ Notes:
 - SQLite cannot be used on Gigalixir because the filesystem is ephemeral; `ZTRIPWIRE_DB_BACKEND=postgres` must be set before the build that produces the release.
 - The free tier database allows two connections, so keep `POOL_SIZE=2`. The SDE reads from the extracted JSONL files instead of the database, so no extra rows are needed.
 - `PHX_SECRET_KEY_BASE` is optional on Gigalixir because `SECRET_KEY_BASE` is used when it is unset.
+- If the logs show `FATAL 28000 (invalid_authorization_specification) no pg_hba.conf entry`, the release cannot authenticate to Postgres: compare `gigalixir config:get DATABASE_URL` with the current `gigalixir pg:info` output (a stale URL after a database clone or credential rotation causes exactly this) and check the database allows connections from the app. The web node keeps answering `/health` while the database is unreachable, because the endpoint boots before the background workers and the startup mask prune retries every 10 seconds; run `task gigalixir:bootstrap` once the database accepts connections.
+- A `DATABASE_URL selects X but this release was compiled with Y` error at boot means the slug was built without `ZTRIPWIRE_DB_BACKEND`; set it with `gigalixir config:set` and push again so the release compiles the matching adapter.
 - `PUPPETEER_SKIP_DOWNLOAD=true` keeps the asset build from downloading Chromium for the diagram-only development dependencies.
 
 ## Variables
@@ -92,7 +94,7 @@ Notes:
 | `ZTRIPWIRE_SDE_DIR` | Overrides the extracted SDE directory the store loads at boot; defaults to `priv/sde/extracted` (`mix ztripwire.extract_sde` keeps it current) |
 | `DATABASE_URL` | Selects the database backend: `postgres://…` or `mysql://…`; unset keeps the default SQLite files under `priv/db/` |
 | `ZTRIPWIRE_DB_BACKEND` | Overrides the compiled adapter (`sqlite`, `postgres`, `mysql`) when the URL is only known at runtime, such as a prebuilt image |
-| `ZTRIPWIRE_DB_SSL` | `1` enables TLS for Postgres/MySQL connections (`?ssl=true` in the URL also works) |
+| `ZTRIPWIRE_DB_SSL` | `1` enables TLS for Postgres/MySQL connections (`?ssl=true` or `?sslmode=require` in the URL also works) |
 | `ZTRIPWIRE_TEST_DATABASE_URL` | Overrides the derived test database URL |
 | `POOL_SIZE` | Pool size for network backends in production (default 10) |
 

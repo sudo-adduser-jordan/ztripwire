@@ -6,6 +6,7 @@ defmodule Ztripwire.Repo do
   @impl true
   def init(_type, config) do
     require_compiled_adapter!()
+    require_url_matches_adapter!(config)
     require_url!(config)
     {:ok, config}
   end
@@ -25,6 +26,45 @@ defmodule Ztripwire.Repo do
 
       or run any database task through the Taskfile, which recompiles first.
       """
+    end
+  end
+
+  defp require_url_matches_adapter!(config) do
+    raw = config[:url] || System.get_env("DATABASE_URL")
+    trimmed = if is_binary(raw), do: String.trim(raw), else: ""
+
+    if trimmed != "" do
+      scheme = URI.parse(trimmed).scheme |> to_string() |> String.downcase()
+
+      url_backend =
+        case scheme do
+          "postgres" -> :postgres
+          "postgresql" -> :postgres
+          "mysql" -> :mysql
+          "mysql2" -> :mysql
+          _ -> nil
+        end
+
+      compiled_backend =
+        case Application.get_env(:ztripwire, :repo_adapter, __MODULE__.__adapter__()) do
+          Ecto.Adapters.Postgres -> :postgres
+          Ecto.Adapters.MyXQL -> :mysql
+          _ -> :sqlite
+        end
+
+      if url_backend != nil and url_backend != compiled_backend do
+        raise """
+        DATABASE_URL selects #{inspect(url_backend)}, but this release was compiled with #{inspect(compiled_backend)}.
+
+        Rebuild with the matching backend, for example:
+
+            ZTRIPWIRE_DB_BACKEND=postgres MIX_ENV=prod mix compile --force
+
+        or run the database task through the Taskfile, which recompiles first.
+        """
+      end
+    else
+      :ok
     end
   end
 
