@@ -43,10 +43,12 @@ defmodule ZtripwireWeb.NavigationComponent do
         />
         <img
           :if={@branding}
+          id="nav-branding-logo"
           class="hidden min-[400px]:block size-7 rounded"
           src={@branding.image_url}
           alt={@branding.name}
-          onerror="this.onerror=null;this.src='/images/alliance-default.png'"
+          phx-hook="ImageFallback"
+          data-img-fallback="/images/alliance-default.png"
         />
         <span :if={@demo?} class="hidden sm:block text-xs font-semibold">
           {if @branding, do: @branding.name, else: "zTripwire"}
@@ -127,11 +129,16 @@ defmodule ZtripwireWeb.NavigationComponent do
               <div class="relative flex items-center gap-1">
                 <div class="pointer-events-none relative z-10 flex min-w-0 flex-1 items-center gap-1">
                   <.character_ship_toggle
+                    id={"nav-ship-#{character.id}"}
                     character={character}
                     ship_type_id={presence_ship_type_id(@presences, character)}
                     size="lg"
                   />
-                  <.character_portrait_toggle character={character} size="lg" />
+                  <.character_portrait_toggle
+                    id={"nav-portrait-#{character.id}"}
+                    character={character}
+                    size="lg"
+                  />
                   <span class="min-w-0 flex-1 truncate py-1 text-left text-xs">
                     {character_name(character)}
                   </span>
@@ -190,6 +197,7 @@ defmodule ZtripwireWeb.NavigationComponent do
             <li :for={mask <- @masks}>
               <button phx-click="switch-mask" phx-value-id={mask.id}>
                 <.mask_avatar
+                  id={"nav-mask-avatar-#{mask.id}"}
                   mask={mask}
                   dot={current_dot(mask, @mask)}
                   size="lg"
@@ -284,10 +292,6 @@ defmodule ZtripwireWeb.NavigationComponent do
   defp current_dot(%{id: id}, %{id: other_id}) when id == other_id, do: "avatar-online"
 
   defp current_dot(%{name: name}, current) when is_binary(name) and is_binary(current) do
-    if name == current, do: "avatar-online", else: "avatar-offline"
-  end
-
-  defp current_dot(name, current) when is_binary(name) and is_binary(current) do
     if name == current, do: "avatar-online", else: "avatar-offline"
   end
 

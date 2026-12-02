@@ -17,6 +17,7 @@ import CardGrid from "./cardGrid"
 import CharacterSwitch from "./characterSwitch"
 import ThemeSelect from "./themeSelect"
 import BackgroundVideo from "./backgroundVideo"
+import ImageFallback from "./imageFallback"
 import SettingsShortcut from "./settingsShortcut"
 import DraggableModal from "./draggableModal"
 
@@ -109,6 +110,7 @@ const hooks = {
     CharacterSwitch: CharacterSwitch,
     ThemeSelect: ThemeSelect,
     BackgroundVideo: BackgroundVideo,
+    ImageFallback: ImageFallback,
     SettingsShortcut: SettingsShortcut,
     DraggableModal: DraggableModal,
 }

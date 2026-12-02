@@ -5,6 +5,7 @@ defmodule ZtripwireWeb.CharacterVisibilityComponents do
 
   alias Ztripwire.EveImages
 
+  attr :id, :string, required: true
   attr :character, :map, required: true
   attr :ship_type_id, :any, default: nil
   attr :size, :string, default: "sm", values: ["sm", "lg"]
@@ -28,11 +29,14 @@ defmodule ZtripwireWeb.CharacterVisibilityComponents do
     >
       <img
         :if={@ship_img}
+        id={@id}
         src={@ship_img}
         alt=""
         loading="lazy"
         class={[@image_class, @hidden? && "opacity-40"]}
-        onerror={ship_fallback(@ship_type_id)}
+        phx-hook="ImageFallback"
+        data-img-fallback={ship_fallback(@ship_type_id)}
+        data-img-fallback-mode="hide"
       />
       <.icon
         name="hero-cube"
@@ -42,6 +46,7 @@ defmodule ZtripwireWeb.CharacterVisibilityComponents do
     """
   end
 
+  attr :id, :string, required: true
   attr :character, :map, required: true
   attr :size, :string, default: "sm", values: ["sm", "lg"]
 
@@ -64,11 +69,13 @@ defmodule ZtripwireWeb.CharacterVisibilityComponents do
       <div class={["avatar", if(@tracked?, do: "avatar-online", else: "avatar-offline")]}>
         <div class={@avatar_class}>
           <img
+            id={@id}
             src={portrait(@character)}
             alt=""
             loading="lazy"
             class={@hidden? && "opacity-40"}
-            onerror="this.onerror=null;this.src='/images/alliance-default.png'"
+            phx-hook="ImageFallback"
+            data-img-fallback="/images/alliance-default.png"
           />
         </div>
       </div>
@@ -81,11 +88,10 @@ defmodule ZtripwireWeb.CharacterVisibilityComponents do
 
   defp ship_render(_), do: nil
 
-  defp ship_fallback(ship_type_id) do
-    "this.onerror=function(){this.style.display='none';" <>
-      "this.nextElementSibling && this.nextElementSibling.classList.remove('hidden')};" <>
-      "this.src='#{EveImages.type_icon(ship_type_id, 64)}'"
-  end
+  defp ship_fallback(ship_type_id) when is_integer(ship_type_id) and ship_type_id > 0,
+    do: EveImages.type_icon(ship_type_id, 64)
+
+  defp ship_fallback(_ship_type_id), do: nil
 
   defp portrait(%{eve_id: eve_id}) when is_integer(eve_id) and eve_id > 0,
     do: EveImages.character_portrait(eve_id, 64)
@@ -121,6 +127,7 @@ defmodule ZtripwireWeb.MaskAvatarComponents do
 
   alias Ztripwire.EveImages
 
+  attr :id, :string, required: true
   attr :mask, :map, required: true
   attr :dot, :string, default: "avatar-offline"
   attr :size, :string, default: "sm", values: ["sm", "lg"]
@@ -131,10 +138,12 @@ defmodule ZtripwireWeb.MaskAvatarComponents do
     <div class={["avatar shrink-0", @dot]}>
       <div class={avatar_class(@size)}>
         <img
+          id={@id}
           src={mask_image(@mask, @demo?)}
           alt=""
           loading="lazy"
-          onerror="this.onerror=null;this.src='/images/alliance-default.png'"
+          phx-hook="ImageFallback"
+          data-img-fallback="/images/alliance-default.png"
         />
       </div>
     </div>

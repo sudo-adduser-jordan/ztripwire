@@ -184,6 +184,20 @@ if config_env() == :prod do
       port: String.to_integer(System.get_env("PORT") || "4000")
     ]
 
+  configured_origins =
+    System.get_env("ZTRIPWIRE_ALLOWED_ORIGINS", "https://ztripwire.gigalixirapp.com")
+
+  allowed_origins =
+    configured_origins
+    |> String.split(",", trim: true)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+
+  allowed_origins =
+    if allowed_origins == [], do: ["https://ztripwire.gigalixirapp.com"], else: allowed_origins
+
+  config :ztripwire, ZtripwireWeb.Endpoint, check_origin: allowed_origins
+
   database_url =
     case System.get_env("DATABASE_URL") do
       nil -> nil

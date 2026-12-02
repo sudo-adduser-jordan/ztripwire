@@ -393,11 +393,13 @@ defmodule ZtripwireWeb.SystemComponent do
           title={"#{kill.ship_name} · #{format_isk(kill.value)} ISK · #{kill_age(kill.time)} ago"}
         >
           <img
+            id={"kill-icon-#{kill.id}"}
             src={EveImages.type_render(kill.ship_type_id, 64)}
             alt=""
             loading="lazy"
             class="size-11 rounded object-cover"
-            onerror={"this.onerror=null;this.src='#{EveImages.type_icon(kill.ship_type_id, 64)}'"}
+            phx-hook="ImageFallback"
+            data-img-fallback={EveImages.type_icon(kill.ship_type_id, 64)}
           />
           <span class="w-full truncate text-center text-[10px]">{kill.ship_name}</span>
           <span class="text-[10px] tabular-nums opacity-60">
@@ -601,12 +603,14 @@ defmodule ZtripwireWeb.SystemComponent do
         class="flex min-w-0 items-center gap-x-1.5 pt-0.5"
       >
         <img
+          id={"system-sov-logo-#{@system.id}"}
           src={sov_logo(sov_holder(@system_info))}
           alt=""
           aria-hidden="true"
           class="size-4 shrink-0 rounded-sm"
           loading="lazy"
-          onerror="this.onerror=null;this.src='/images/alliance-default.png'"
+          phx-hook="ImageFallback"
+          data-img-fallback="/images/alliance-default.png"
         />
         <span class="truncate opacity-60">
           {sov_holder(@system_info).name}

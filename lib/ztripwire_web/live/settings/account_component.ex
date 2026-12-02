@@ -114,10 +114,11 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
             ></button>
             <div class="pointer-events-none relative z-10 flex min-w-0 flex-1 items-center gap-2">
               <.character_ship_toggle
+                id={"account-ship-#{entry.id}"}
                 character={entry}
                 ship_type_id={presence_field(@presences, entry, :ship_type_id)}
               />
-              <.character_portrait_toggle character={entry} />
+              <.character_portrait_toggle id={"account-portrait-#{entry.id}"} character={entry} />
               <div class="min-w-0 flex-1">
                 <div class="truncate text-xs font-semibold">{entry.name}</div>
                 <div class="truncate text-[11px] opacity-70">{corporation(entry)}</div>
@@ -235,6 +236,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
             ></button>
             <div class="pointer-events-none relative z-10 flex min-w-0 flex-1 items-center gap-2">
               <.mask_avatar
+                id={"account-mask-avatar-#{entry.id}"}
                 mask={entry}
                 dot={(current_mask?(@mask, entry) && "avatar-online") || "avatar-offline"}
                 demo?={@demo?}

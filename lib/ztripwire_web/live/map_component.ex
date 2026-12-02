@@ -617,6 +617,7 @@ defmodule ZtripwireWeb.MapComponent do
                     <rect x="-14" y="-14" width="28" height="28" rx="8" />
                   </clipPath>
                   <image
+                    id={"map-badge-image-#{system.id}"}
                     href={occupant_badge(tip.members)}
                     x="-14"
                     y="-14"
@@ -624,9 +625,8 @@ defmodule ZtripwireWeb.MapComponent do
                     height="28"
                     preserveAspectRatio="xMidYMid slice"
                     clip-path={"url(#occupant-clip-#{system.id})"}
-                    onerror={
-                      "this.onerror=null;this.setAttribute('href','#{EveImages.unknown_character_portrait(64)}')"
-                    }
+                    phx-hook="ImageFallback"
+                    data-img-fallback={EveImages.unknown_character_portrait(64)}
                   />
                   <rect
                     x="-14"
@@ -768,10 +768,12 @@ defmodule ZtripwireWeb.MapComponent do
                   >
                     <img
                       :if={occupant.ship_type_id}
+                      id={"map-tip-ship-#{system.id}-#{occupant.eve_id}"}
                       src={EveImages.type_render(occupant.ship_type_id, 64)}
                       alt=""
                       class="size-7 shrink-0 rounded object-cover"
-                      onerror={ship_fallback(occupant.ship_type_id)}
+                      phx-hook="ImageFallback"
+                      data-img-fallback={ship_fallback(occupant.ship_type_id)}
                     />
                     <.icon
                       :if={is_nil(occupant.ship_type_id)}
@@ -779,12 +781,12 @@ defmodule ZtripwireWeb.MapComponent do
                       class="size-7 shrink-0 rounded bg-base-200 p-1 opacity-50"
                     />
                     <img
+                      id={"map-tip-portrait-#{system.id}-#{occupant.eve_id}"}
                       src={EveImages.character_portrait(occupant.eve_id, 64)}
                       alt=""
                       class="size-7 shrink-0 rounded border border-primary"
-                      onerror={
-                        "this.onerror=null;this.src='#{EveImages.unknown_character_portrait(64)}'"
-                      }
+                      phx-hook="ImageFallback"
+                      data-img-fallback={EveImages.unknown_character_portrait(64)}
                     />
                     <span class="min-w-0 truncate text-xs leading-tight">
                       <span class="font-semibold">{occupant.character_name}</span><span :if={
@@ -1162,9 +1164,8 @@ defmodule ZtripwireWeb.MapComponent do
     end
   end
 
-  defp ship_fallback(type_id) when is_integer(type_id) and type_id > 0 do
-    "this.onerror=null;this.src='#{EveImages.type_icon(type_id, 64)}'"
-  end
+  defp ship_fallback(type_id) when is_integer(type_id) and type_id > 0,
+    do: EveImages.type_icon(type_id, 64)
 
   defp ship_fallback(_type_id), do: nil
 

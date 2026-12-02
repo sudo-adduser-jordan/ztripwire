@@ -194,12 +194,14 @@ defmodule ZtripwireWeb.Settings.ThemesComponent do
                   >
                     <%= if Map.get(section, :logos, false) do %>
                       <img
+                        id={"theme-icon-" <> section.id <> "-" <> theme}
                         src={theme_icon(theme)}
                         alt=""
                         aria-hidden="true"
                         class="size-6 shrink-0 rounded"
                         loading="lazy"
-                        onerror="this.onerror=null;this.src='/images/alliance-default.png'"
+                        phx-hook="ImageFallback"
+                        data-img-fallback="/images/alliance-default.png"
                       />
                     <% end %>
                     <div class="min-w-0 flex-1 truncate text-left text-xs font-semibold">{theme}</div>

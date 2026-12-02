@@ -78,6 +78,7 @@ Notes:
 - If the logs show `FATAL 28000 (invalid_authorization_specification) no pg_hba.conf entry`, the release cannot authenticate to Postgres: compare `gigalixir config:get DATABASE_URL` with the current `gigalixir pg:info` output (a stale URL after a database clone or credential rotation causes exactly this) and check the database allows connections from the app. Boot migrations mean the app does not become healthy until the database accepts connections and the schema is current.
 - A `DATABASE_URL selects X but this release was compiled with Y` error at boot means the slug was built without `ZTRIPWIRE_DB_BACKEND`; set it with `gigalixir config:set` and push again so the release compiles the matching adapter.
 - `PUPPETEER_SKIP_DOWNLOAD=true` keeps the asset build from downloading Chromium for the diagram-only development dependencies.
+- LiveView WebSockets use an explicit production origin allowlist because the Gigalixir proxy rewrites the request port; set `ZTRIPWIRE_ALLOWED_ORIGINS` to your custom domain(s) if you add one.
 
 ## Variables
 
@@ -87,6 +88,7 @@ Notes:
 | `EVESSO_CLIENT_SECRET` | EVE application secret (alias `EVESSO_SECRET_KEY`) |
 | `EVESSO_CALLBACK_URL` | Overrides the request-derived callback URL; the registered dev URI is `http://localhost:4000/auth/evesso/callback`; set the public HTTPS URL behind a proxy |
 | `SECRET_KEY_BASE` | Used as the session secret when `PHX_SECRET_KEY_BASE` is unset; Gigalixir sets it for you |
+| `ZTRIPWIRE_ALLOWED_ORIGINS` | Comma-separated LiveView/WebSocket origins allowed in production; defaults to `https://ztripwire.gigalixirapp.com`. Development and tests keep request-derived origin checks. |
 | `COMMIT_HASH` | Deployment commit SHA recorded in every log event (`env.commit_hash`); Docker builds set it via `--build-arg COMMIT_HASH=$(git rev-parse HEAD)` (alias `GITHUB_SHA`) |
 | `ZTRIPWIRE_SDE_PATH` | Overrides the SDE archive location; defaults to `priv/sde/eve-online-static-data-latest-jsonl.zip`, resolved inside the release when one is running |
 | `ZTRIPWIRE_SDE_DIR` | Overrides the extracted SDE directory the store loads at boot; defaults to `priv/sde/extracted` (`mix ztripwire.extract_sde` keeps it current) |
