@@ -179,7 +179,10 @@ end
 if config_env() == :prod do
   config :ztripwire, ZtripwireWeb.Endpoint,
     server: true,
-    http: [ip: {0, 0, 0, 0, 0, 0, 0, 0}]
+    http: [
+      ip: {0, 0, 0, 0, 0, 0, 0, 0},
+      port: String.to_integer(System.get_env("PORT") || "4000")
+    ]
 
   database_url =
     case System.get_env("DATABASE_URL") do
@@ -259,7 +262,7 @@ if config_env() == :prod do
           :postgres ->
             postgres_ssl =
               if ssl? do
-                [ssl: true, ssl_opts: [verify: :verify_none]]
+                [ssl: [verify: :verify_none]]
               else
                 []
               end
