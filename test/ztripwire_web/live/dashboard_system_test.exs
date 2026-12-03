@@ -103,8 +103,9 @@ defmodule ZtripwireWeb.Dashboard.SystemTest do
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
     container = view |> element("#system-container") |> render()
-    assert container =~ "Blue loot buyer: 2j from"
+    assert container =~ "Buyer: 2j"
     assert container =~ "Hirtamon"
+    refute container =~ "Blue loot buyer"
 
     view
     |> element("#system-container button[title='Select blue loot buyer Hirtamon']")

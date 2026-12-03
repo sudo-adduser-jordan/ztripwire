@@ -1195,7 +1195,7 @@ html[data-font="serif"] {
 
   @container signatures (inline-size < 32rem) {
     .widget-table .cell-truncate {
-      max-width: 7rem;
+      max-width: 9rem;
     }
   }
 

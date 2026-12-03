@@ -630,8 +630,8 @@ defmodule ZtripwireWeb.SystemComponent do
     if Systems.esi_resolvable?(system), do: "Loading region…", else: "W-Space"
   end
 
-  defp blue_loot_label(%{jumps: 0}), do: "Blue loot buyer:"
-  defp blue_loot_label(%{jumps: jumps}), do: "Blue loot buyer: #{jumps}j from"
+  defp blue_loot_label(%{jumps: 0}), do: "Buyer:"
+  defp blue_loot_label(%{jumps: jumps}), do: "Buyer: #{jumps}j"
 
   defp chart_name(%{name: name}) when is_binary(name) and name != "", do: name
   defp chart_name(_), do: "Jita"

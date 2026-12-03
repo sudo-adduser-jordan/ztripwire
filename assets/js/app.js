@@ -9,6 +9,7 @@ import GridWidget from "./gridWidget"
 import ScrollIntoView from "./scrollIntoView"
 import NotesComposer from "./notesComposer"
 import ColumnReorder from "./columnReorder"
+import ResponsiveColumns from "./responsiveColumns"
 import SignatureSelect from "./signatureSelect"
 import CopyText from "./copyText"
 import GlobalPaste from "./globalPaste"
@@ -102,6 +103,7 @@ const hooks = {
     ScrollIntoView: ScrollIntoView,
     NotesComposer: NotesComposer,
     ColumnReorder: ColumnReorder,
+    ResponsiveColumns: ResponsiveColumns,
     SignatureSelect: SignatureSelect,
     CopyText: CopyText,
     GlobalPaste: GlobalPaste,

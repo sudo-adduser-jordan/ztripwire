@@ -14,6 +14,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
     %{key: "mass", label: "Mass"}
   ]
   @column_keys Enum.map(@columns, & &1.key)
+  @mobile_lead ~w(status name type life age)
 
   def update(assigns, socket) do
     signatures =
@@ -40,6 +41,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
      |> assign_new(:automapper_available?, fn -> true end)
      |> assign_new(:sort, fn -> nil end)
      |> assign_new(:column_order, fn -> @column_keys end)
+     |> assign_new(:mobile_columns?, fn -> false end)
      |> assign_new(:selected_signature_ids, fn -> MapSet.new() end)
      |> reset_sort_on_system_change(previous_system_id, Map.get(assigns, :selected_system_id))
      |> reset_selection_on_system_change(
@@ -141,6 +143,10 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
   def handle_event("reorder-columns", %{"order" => order}, socket) when is_list(order) do
     {:noreply, assign(socket, :column_order, normalize_order(order))}
+  end
+
+  def handle_event("mobile-columns", %{"mobile" => mobile}, socket) do
+    {:noreply, assign(socket, :mobile_columns?, mobile)}
   end
 
   def handle_event("select-signature", %{"id" => id} = params, socket) do
@@ -274,58 +280,66 @@ defmodule ZtripwireWeb.SignaturesComponent do
               >
                 <.icon name="hero-clipboard" class="size-4" />
               </button>
-              <span class="ml-auto hidden text-xs tabular-nums opacity-60 sm:inline">
-                {length(@signatures)} signatures
-              </span>
-              <button
-                id="toggle-automapper"
-                class={[
-                  "btn btn-ghost btn-xs",
-                  @automapper_available? && @automapper? && "btn-primary"
-                ]}
-                disabled={!@automapper_available?}
-                title={
-                  cond do
-                    !@automapper_available? ->
-                      "Select a character to track before enabling auto-mapper"
-
-                    @automapper? ->
-                      "Auto-mapper on for tracked characters"
-
-                    true ->
-                      "Auto-mapper off: only track presence"
-                  end
-                }
-                phx-click="toggle-automapper"
-                phx-target={@myself}
-              >
-                <span class={[
-                  "flex size-4 items-center justify-center rounded-sm border text-[10px] font-bold leading-none",
-                  if(@automapper_available? && @automapper?,
-                    do: "border-primary bg-primary text-primary-content",
-                    else: "border-current"
-                  )
-                ]}>
-                  A
+              <span class="ml-auto flex items-center gap-1">
+                <span class="hidden text-xs tabular-nums opacity-60 sm:inline">
+                  {length(@signatures)} signatures
                 </span>
-              </button>
-              <span
-                :if={Map.get(assigns, :selected_system_name)}
-                class="badge badge-primary badge-sm"
-              >
-                {Map.get(assigns, :selected_system_name)}
-              </span>
-              <span :if={!Map.get(assigns, :selected_system_name)} class="text-xs opacity-60">
-                {system_label(@selected_system_id)}
+                <button
+                  id="toggle-automapper"
+                  class={[
+                    "btn btn-ghost btn-xs",
+                    @automapper_available? && @automapper? && "btn-primary"
+                  ]}
+                  disabled={!@automapper_available?}
+                  title={
+                    cond do
+                      !@automapper_available? ->
+                        "Select a character to track before enabling auto-mapper"
+
+                      @automapper? ->
+                        "Auto-mapper on for tracked characters"
+
+                      true ->
+                        "Auto-mapper off: only track presence"
+                    end
+                  }
+                  phx-click="toggle-automapper"
+                  phx-target={@myself}
+                >
+                  <span class={[
+                    "flex size-4 items-center justify-center rounded-sm border text-[10px] font-bold leading-none",
+                    if(@automapper_available? && @automapper?,
+                      do: "border-primary bg-primary text-primary-content",
+                      else: "border-current"
+                    )
+                  ]}>
+                    A
+                  </span>
+                </button>
+                <span
+                  :if={Map.get(assigns, :selected_system_name)}
+                  class="badge badge-primary badge-sm"
+                >
+                  {Map.get(assigns, :selected_system_name)}
+                </span>
+                <span
+                  :if={!Map.get(assigns, :selected_system_name)}
+                  class="text-xs opacity-60"
+                >
+                  {system_label(@selected_system_id)}
+                </span>
               </span>
             </li>
           </ul>
         </div>
         <div
+          id="signatures-scroll"
           class="signatures-scroll min-h-0 w-full max-w-full flex-1 overflow-auto"
           role="region"
           aria-label="Signatures"
           tabindex="0"
+          phx-hook="ResponsiveColumns"
+          phx-target={@myself}
         >
           <table
             id="signatures-table"
@@ -342,7 +356,9 @@ defmodule ZtripwireWeb.SignaturesComponent do
             >
               <tr>
                 <th
-                  :for={col <- ordered_columns(@column_order)}
+                  :for={
+                    col <- ordered_columns(displayed_column_order(@column_order, @mobile_columns?))
+                  }
                   :key={col.key}
                   data-column={col.key}
                   draggable="true"
@@ -394,7 +410,9 @@ defmodule ZtripwireWeb.SignaturesComponent do
                 ]}
               >
                 <td
-                  :for={col <- ordered_columns(@column_order)}
+                  :for={
+                    col <- ordered_columns(displayed_column_order(@column_order, @mobile_columns?))
+                  }
                   :key={col.key}
                   data-column={col.key}
                   class={["text-center", column_class(col.key)]}
@@ -522,6 +540,11 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
   defp signature_id_label(%{site_type: "gate"}), do: "Gate"
   defp signature_id_label(sig), do: sig.sig_id
+
+  defp displayed_column_order(order, false), do: order
+
+  defp displayed_column_order(order, true),
+    do: @mobile_lead ++ Enum.reject(order, &(&1 in @mobile_lead))
 
   defp ordered_columns(order) do
     by_key = Map.new(@columns, &{&1.key, &1})

@@ -20,6 +20,8 @@
 
 - SSO login and "Add character" buttons are no longer rendered when EVE SSO credentials are unset.
 - Removed the markdown-formatting demo note from the seeded welcome notes.
+- Signature tables in narrow containers lead with Status, Name, Type, Life and Age columns; the Name column is wider.
+- Shortened the blue loot buyer label to "Buyer: Nj" followed by the buyer system.
 - Removed automatic mask pruning: corporation and alliance masks are no longer
   deleted when characters change corporation or are removed. The startup prune,
   its retry loop and the `masks_pruned` log events are gone, so startup no longer

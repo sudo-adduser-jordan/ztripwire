@@ -1016,6 +1016,38 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
              ~w(name status id type age life mass)
   end
 
+  test "narrow containers lead with status, name, type, life and age columns", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, system} = setup_with_system(%{character: character}, "J000000")
+    {:ok, _} = Mapping.create_signature(system, %{sig_id: "AAA-001"}, character)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J000000")
+
+    assert column_keys(view |> element("#signature-columns") |> render()) ==
+             ~w(status id type age name life mass)
+
+    view
+    |> element(".signatures-scroll")
+    |> render_hook("mobile-columns", %{"mobile" => true})
+
+    assert column_keys(view |> element("#signature-columns") |> render()) ==
+             ~w(status name type life age id mass)
+
+    assert column_keys(view |> element("#signatures table") |> render()) ==
+             ~w(status name type life age id mass status name type life age id mass)
+
+    view
+    |> element(".signatures-scroll")
+    |> render_hook("mobile-columns", %{"mobile" => false})
+
+    assert column_keys(view |> element("#signature-columns") |> render()) ==
+             ~w(status id type age name life mass)
+  end
+
   test "delete then undo restores the signature", %{conn: conn, character: character} do
     {_mask, _map, system} = setup_with_system(%{character: character}, "J000000")
 
