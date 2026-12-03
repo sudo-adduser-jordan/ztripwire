@@ -51,7 +51,7 @@
         and <kbd class="kbd kbd-sm">EVESSO_CLIENT_SECRET</kbd>
         to enable EVE login.
       </span>
-      <span :if={@sso_configured?}>Demo mode — log in with EVE SSO for a personal map.</span>
+      <span :if={@sso_configured?}>Demo mode</span>
       <a :if={@sso_configured?} class="btn btn-sm ml-auto p-0" href={~p"/auth/evesso"}>
         <img
           class="h-8 sso-white"

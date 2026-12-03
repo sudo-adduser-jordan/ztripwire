@@ -317,12 +317,11 @@ defmodule Ztripwire.MappingTest do
 
     {:ok, jita} = Mapping.add_system_to_map(map, %{solar_system_id: 30_000_142, name: "Jita"})
 
-    assert [%{body: shortcuts}, %{body: markdown}] = Mapping.list_comments(jita.id)
+    assert [%{body: shortcuts}] = Mapping.list_comments(jita.id)
     assert shortcuts =~ "# Shortcuts"
-    assert markdown =~ "**Bold**"
 
     Mapping.ensure_welcome_notes(jita)
-    assert length(Mapping.list_comments(jita.id)) == 2
+    assert length(Mapping.list_comments(jita.id)) == 1
   end
 
   test "seed_welcome_notes/0 backfills existing Jita systems", %{mask: mask} do
@@ -334,9 +333,8 @@ defmodule Ztripwire.MappingTest do
 
     Mapping.seed_welcome_notes()
 
-    assert [%{body: shortcuts}, %{body: markdown}] = Mapping.list_comments(jita.id)
+    assert [%{body: shortcuts}] = Mapping.list_comments(jita.id)
     assert shortcuts =~ "# Shortcuts"
-    assert markdown =~ "**Bold**"
   end
 
   test "refresh_welcome_shortcuts/0 rewrites stored shortcuts notes once", %{mask: mask} do
@@ -347,13 +345,13 @@ defmodule Ztripwire.MappingTest do
 
     Mapping.refresh_welcome_shortcuts()
 
-    assert [%{body: body}, _markdown] = Mapping.list_comments(jita.id)
+    assert [%{body: body}] = Mapping.list_comments(jita.id)
     assert body =~ "<kbd>Escape</kbd> — toggle settings"
     assert body =~ "<kbd>Ctrl</kbd> + <kbd>V</kbd> — paste scans"
     refute body =~ "stale"
 
     Mapping.ensure_welcome_notes(jita)
-    assert length(Mapping.list_comments(jita.id)) == 2
+    assert length(Mapping.list_comments(jita.id)) == 1
   end
 
   test "character stat counters track signature and comment lifecycles", %{mask: mask} do

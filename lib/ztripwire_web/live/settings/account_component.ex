@@ -69,15 +69,6 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
             >
               Add
             </a>
-            <button
-              :if={!@sso_configured?}
-              type="button"
-              class="btn btn-ghost btn-xs"
-              title="EVE SSO is not configured"
-              phx-click="add-character"
-            >
-              Add
-            </button>
             <span class="badge badge-ghost badge-xs tabular-nums">{length(@characters)}</span>
           </div>
         </div>

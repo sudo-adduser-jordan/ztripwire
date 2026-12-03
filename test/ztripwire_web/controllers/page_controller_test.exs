@@ -1,7 +1,7 @@
 defmodule ZtripwireWeb.PageControllerTest do
   use ZtripwireWeb.ConnCase, async: false
 
-  test "GET / shows the landing page in demo mode with a disabled SSO button", %{conn: conn} do
+  test "GET / shows the landing page in demo mode without an SSO button", %{conn: conn} do
     with_env(
       %{
         "EVESSO_CLIENT_ID" => nil,
@@ -13,7 +13,8 @@ defmodule ZtripwireWeb.PageControllerTest do
         html = html_response(conn, 200)
 
         assert html =~ "The modern wormhole mapping tool"
-        assert html =~ ~s|aria-disabled="true"|
+        refute html =~ ~s|aria-disabled="true"|
+        refute html =~ "eve-sso-login"
         refute html =~ ~s|href="/auth/evesso"|
         assert html =~ ~s|href="/Jita"|
         assert html =~ "Demo"
@@ -47,6 +48,7 @@ defmodule ZtripwireWeb.PageControllerTest do
 
         assert html =~ "The modern wormhole mapping tool"
         assert html =~ ~s|href="/auth/evesso"|
+        assert html =~ "eve-sso-login"
         refute html =~ ~s|aria-disabled="true"|
         assert html =~ ~s|href="/Jita"|
         assert html =~ "Demo"

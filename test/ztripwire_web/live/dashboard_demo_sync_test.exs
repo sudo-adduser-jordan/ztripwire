@@ -7,6 +7,7 @@ defmodule ZtripwireWeb.Dashboard.DemoSyncTest do
     assert html =~ "Demo mode"
     assert html =~ "EVESSO_CLIENT_ID"
     refute html =~ "/auth/evesso"
+    refute html =~ ~s|phx-click="add-character"|
   end
 
   test "demo mode shows the official SSO button when credentials exist", %{conn: conn} do

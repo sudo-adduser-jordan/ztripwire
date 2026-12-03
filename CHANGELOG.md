@@ -18,6 +18,8 @@
 
 ### Changed
 
+- SSO login and "Add character" buttons are no longer rendered when EVE SSO credentials are unset.
+- Removed the markdown-formatting demo note from the seeded welcome notes.
 - Removed automatic mask pruning: corporation and alliance masks are no longer
   deleted when characters change corporation or are removed. The startup prune,
   its retry loop and the `masks_pruned` log events are gone, so startup no longer

@@ -51,17 +51,6 @@ defmodule Ztripwire.Mapping do
   - <kbd>Ctrl</kbd> + <kbd>V</kbd> — paste scans
   """
 
-  @welcome_markdown """
-  **Bold**
-  *italic* and _italic_
-  __underline__
-  ~~strike~~
-  `code`
-  # Header 1
-  ## Header 2
-  ### Header 3
-  """
-
   def thera_solar_system_id, do: @thera_solar_system_id
   def thera_name, do: @thera_name
   def gate_hole_type, do: @gate_hole_type
@@ -1344,7 +1333,7 @@ defmodule Ztripwire.Mapping do
     )
   end
 
-  def welcome_notes, do: [@welcome_shortcuts, @welcome_markdown]
+  def welcome_notes, do: [@welcome_shortcuts]
 
   def ensure_welcome_notes(%MapSystem{} = system) do
     mask_id = system.mask_id

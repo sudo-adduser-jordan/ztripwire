@@ -206,21 +206,16 @@ defmodule ZtripwireWeb.Dashboard.DemoSettingsTest do
            )
   end
 
-  test "demo add character buttons explain SSO is unavailable", %{conn: conn} do
+  test "demo mode hides add character controls when SSO is unavailable", %{conn: conn} do
     {:ok, view, html} = live(conn, ~p"/dashboard")
 
-    assert html =~ "Add character"
+    refute html =~ "Add character"
+    refute html =~ ~s|phx-click="add-character"|
     refute html =~ "/auth/evesso"
-
-    html =
-      view
-      |> element("button[phx-click='add-character']")
-      |> render_click()
-
-    assert html =~ "EVE SSO is not configured"
 
     open_settings(view)
     settings_html = view |> element("#settings-widget") |> render()
-    assert settings_html =~ "add-character"
+    refute settings_html =~ "add-character"
+    refute settings_html =~ "/auth/evesso"
   end
 end
