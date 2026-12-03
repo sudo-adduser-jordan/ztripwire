@@ -38,13 +38,13 @@ defmodule ZtripwireWeb.NavigationComponent do
       <a href="/" class="flex w-fit items-center gap-2">
         <img
           :if={is_nil(@branding)}
-          class="hidden min-[400px]:block size-7"
+          class="block size-7"
           src="/images/logo.svg"
         />
         <img
           :if={@branding}
           id="nav-branding-logo"
-          class="hidden min-[400px]:block size-7 rounded"
+          class="block size-7 rounded"
           src={@branding.image_url}
           alt={@branding.name}
           phx-hook="ImageFallback"

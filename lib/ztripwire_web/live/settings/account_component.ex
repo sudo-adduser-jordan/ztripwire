@@ -76,7 +76,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
           id="character-cards"
           phx-hook="CardGrid"
           data-card-grid
-          class="grid w-full max-w-full grid-cols-2 gap-2 md:grid-cols-3 2xl:grid-cols-4"
+          class="grid w-full max-w-full grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4"
         >
           <div
             :for={entry <- @characters}
@@ -199,7 +199,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
           id="mask-cards"
           phx-hook="CardGrid"
           data-card-grid
-          class="grid w-full max-w-full grid-cols-2 gap-2 md:grid-cols-3 2xl:grid-cols-4"
+          class="grid w-full max-w-full grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4"
         >
           <div
             :for={entry <- @masks}
