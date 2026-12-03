@@ -1392,6 +1392,31 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert Map.has_key?(Mapping.view_positions(map), system.id)
   end
 
+  test "map tabs dropdown lists maps and the add action", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, _second} = Mapping.create_map(%{name: "Chain 2", mask_id: mask.id})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    assert has_element?(view, "#map-tabs-menu summary[aria-label='Map tabs']")
+    assert has_element?(view, "#map-tabs-menu button[title='Home'] span.badge", "Home")
+    assert has_element?(view, "#map-tabs-menu button[title='Chain 2'] span.badge", "Chain 2")
+
+    assert has_element?(
+             view,
+             "#map-tabs-menu button[phx-click='new-map'] span.badge",
+             "Add a tab"
+           )
+
+    refute has_element?(view, "#map-tabs-menu hr")
+    assert has_element?(view, "span.badge[title='Home'][class~='sm:hidden']")
+    refute has_element?(view, "#chain-zoom-level")
+    assert has_element?(view, "#chain-zoom-reset.hidden")
+  end
+
   test "the edit map modal deletes the selected map and opens the next one", %{
     conn: conn,
     character: character

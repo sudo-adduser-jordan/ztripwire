@@ -308,7 +308,6 @@ const MapDrag = {
     const guides = document.getElementById("map-row-guides")
     if (guides) guides.setAttribute("viewBox", box)
     this.syncTipsView()
-    this.updateZoomLabel()
     this.syncGuides()
     this.syncTooltips()
   },
@@ -460,11 +459,6 @@ const MapDrag = {
     const nx = svgX - (svgX - this.ox) * ratio
     const ny = svgY - (svgY - this.oy) * ratio
     this.setView(nx, ny, next)
-  },
-
-  updateZoomLabel() {
-    const label = document.getElementById("chain-zoom-level")
-    if (label) label.textContent = `${Math.round((this.zoom / DEFAULT_ZOOM) * 100)}%`
   },
 
   clampView(x, y, zoom) {

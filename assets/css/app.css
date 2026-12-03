@@ -1300,6 +1300,10 @@ html[data-font="serif"] {
     height: min(70dvh, 36rem) !important;
     min-height: 20rem !important;
   }
+
+  #map > .grid-stack-item-content {
+    overflow: visible !important;
+  }
 }
 
 .sso-black {

@@ -270,7 +270,7 @@ defmodule ZtripwireWeb.MapComponent do
       <div class="grid-stack-item-content bg-base-100 flex min-h-0 flex-col overflow-hidden">
         <ul class="list rounded-box shadow-md shrink-0">
           <li class="widget-header">
-            <span id="chainTabs" class="join widget-header-tabs">
+            <span id="chainTabs" class="join widget-header-tabs hidden sm:inline-flex">
               <button
                 :for={tab <- Map.get(assigns, :maps, [])}
                 class={[
@@ -288,7 +288,7 @@ defmodule ZtripwireWeb.MapComponent do
             </span>
             <button
               id="newTab"
-              class="btn btn-ghost btn-xs"
+              class="btn btn-ghost btn-xs hidden sm:inline-flex"
               title="New tab"
               phx-click="new-map"
               phx-target={@myself}
@@ -296,7 +296,44 @@ defmodule ZtripwireWeb.MapComponent do
             >
               <.icon name="hero-plus" class="size-4" />
             </button>
-            <span class="opacity-30">|</span>
+            <details id="map-tabs-menu" class="dropdown sm:hidden">
+              <summary
+                id="map-tabs-menu-trigger"
+                class="btn btn-ghost btn-xs"
+                title="Map tabs"
+                aria-label="Map tabs"
+              >
+                <.icon name="hero-plus" class="size-4" />
+              </summary>
+              <ul class="menu dropdown-content z-20 w-48 rounded-box bg-base-300 p-1 text-xs shadow">
+                <li :for={tab <- Map.get(assigns, :maps, [])}>
+                  <button
+                    type="button"
+                    class={if(@map && @map.id == tab.id, do: "active", else: "")}
+                    aria-current={@map && @map.id == tab.id && "true"}
+                    title={tab.name}
+                    phx-click="switch-map"
+                    phx-value-id={tab.id}
+                    phx-target={@myself}
+                    disabled={@map_locked}
+                  >
+                    <span class="badge badge-ghost badge-sm max-w-full truncate">{tab.name}</span>
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    phx-click="new-map"
+                    phx-target={@myself}
+                    disabled={@map_locked}
+                  >
+                    <.icon name="hero-plus" class="size-4" />
+                    <span class="badge badge-ghost badge-sm">Add a tab</span>
+                  </button>
+                </li>
+              </ul>
+            </details>
+            <span class="hidden opacity-30 sm:inline">|</span>
             <button
               id="map-edit"
               class="btn btn-ghost btn-xs"
@@ -386,9 +423,6 @@ defmodule ZtripwireWeb.MapComponent do
             >
               <.icon name="hero-magnifying-glass-minus" class="size-4" />
             </button>
-            <span id="chain-zoom-level" class="w-12 text-center text-xs tabular-nums opacity-60">
-              100%
-            </span>
             <button
               id="chain-zoom-in"
               type="button"
@@ -401,7 +435,7 @@ defmodule ZtripwireWeb.MapComponent do
             </button>
             <button
               id="chain-zoom-reset"
-              class="btn btn-ghost btn-xs"
+              class="btn btn-ghost btn-xs hidden sm:inline-flex"
               title="Reset Zoom"
               phx-click="map-layout"
               phx-value-layout="default"
@@ -412,9 +446,15 @@ defmodule ZtripwireWeb.MapComponent do
             </button>
             <span
               :if={@selected_name}
-              class="badge badge-primary badge-sm"
+              class="badge badge-primary badge-sm hidden sm:inline-flex"
             >
               {@selected_name}
+            </span>
+            <span
+              class="badge badge-primary badge-sm ml-auto max-w-[9rem] truncate sm:hidden"
+              title={Map.get(assigns, :map_name) || "Demo"}
+            >
+              {Map.get(assigns, :map_name) || "Demo"}
             </span>
           </li>
         </ul>

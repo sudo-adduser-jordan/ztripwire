@@ -186,7 +186,7 @@ defmodule ZtripwireWeb.Dashboard.DemoMapTest do
     view |> element("#newTab") |> render_click()
 
     view
-    |> element("button[phx-click='switch-map'][phx-value-id='#{map.id}']")
+    |> element("#chainTabs button[phx-click='switch-map'][phx-value-id='#{map.id}']")
     |> render_click()
 
     assert has_element?(view, "#node-#{home_id}[data-collapsed='true']")
