@@ -70,9 +70,9 @@ defmodule ZtripwireWeb.NavigationComponent do
       >
         {@selected_system_name || @current_system_name || "Jita"}
       </div>
-      <div class="hidden min-[400px]:flex items-center text-xs">&gt;</div>
+      <div class="flex items-center text-xs">&gt;</div>
       <div
-        class="relative hidden min-[400px]:block"
+        class="relative block"
         id="system-search-wrap"
         phx-hook="SearchSuggest"
       >
@@ -85,7 +85,7 @@ defmodule ZtripwireWeb.NavigationComponent do
             id="system-search"
             name="search"
             value={@system_search}
-            class="field-surface mx-1 h-6 w-36 rounded px-2 text-xs placeholder:text-xs sm:w-44"
+            class="field-surface mx-1 h-6 w-28 rounded px-2 text-xs placeholder:text-xs sm:w-44"
             placeholder="Search systems"
             autocomplete="off"
             phx-debounce="200"
@@ -93,7 +93,7 @@ defmodule ZtripwireWeb.NavigationComponent do
         </form>
         <div
           :if={@system_suggestions != []}
-          class="absolute left-1 top-full z-40 mt-1 max-h-64 w-44 overflow-y-auto rounded bg-base-200 p-1 text-xs shadow"
+          class="absolute left-1 top-full z-40 mt-1 max-h-64 w-44 max-w-[calc(100vw-1rem)] overflow-y-auto rounded bg-base-200 p-1 text-xs shadow"
         >
           <button
             :for={sug <- @system_suggestions}
