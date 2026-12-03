@@ -363,7 +363,7 @@ defmodule ZtripwireWeb.MapComponent do
                 </p>
               </div>
             </details>
-            <span class="ml-auto text-xs tabular-nums opacity-60">
+            <span class="ml-auto hidden text-xs tabular-nums opacity-60 sm:inline">
               {system_count(@systems, @chain_systems)}
             </span>
             <button

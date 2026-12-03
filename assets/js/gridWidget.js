@@ -16,6 +16,7 @@ const GridWidget = {
     },
 
     _register() {
+        if (window.matchMedia && window.matchMedia('(max-width: 700px)').matches) return
         const container = this.el.closest ? this.el.closest('.grid-stack') : null
         let grid = (container && container.gridstack) || window.ZtripwireGrid
         if (!grid && container && window.ZtripwireGridStack) {

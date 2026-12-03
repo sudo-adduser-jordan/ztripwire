@@ -1,6 +1,8 @@
 const DRAG_THRESHOLD = 4
 const VIEW_W = 1000
 const VIEW_H = 700
+const COMPACT_VIEW_W = 640
+const COMPACT_BREAKPOINT = 640
 const PAD = 40
 const NODE_W = 156
 const NODE_H = 88
@@ -46,12 +48,18 @@ const MapDrag = {
     this.ox = at.x
     this.oy = at.y
     if (at.w) this.zoom = clampZoom(VIEW_W / at.w)
+    this._aspect = VIEW_H / VIEW_W
+    this._compact = false
+    this.measureAspect()
     this._bounds = this.bounds()
     this.setView(this.ox, this.oy, this.zoom)
 
     this._guideResize = new ResizeObserver(() => {
-      this.syncGuides()
-      this.syncTooltips()
+      if (this.measureAspect()) this.setView(this.ox, this.oy, this.zoom)
+      else {
+        this.syncGuides()
+        this.syncTooltips()
+      }
     })
     this._guideResize.observe(this.svg)
 
@@ -176,8 +184,7 @@ const MapDrag = {
       if (this.isLocked()) return
       ev.preventDefault()
       const rect = this.svg.getBoundingClientRect()
-      const w = VIEW_W / this.zoom
-      const h = VIEW_H / this.zoom
+      const { w, h } = this.viewSize(this.zoom)
       const fx = rect.width ? (ev.clientX - rect.left) / rect.width : 0.5
       const fy = rect.height ? (ev.clientY - rect.top) / rect.height : 0.5
       this.zoomAt(this.ox + fx * w, this.oy + fy * h, ev.shiftKey ? 1 / ZOOM_STEP : ZOOM_STEP)
@@ -202,8 +209,9 @@ const MapDrag = {
       if (!node || !bounds) return
       const [x] = parseTransform(node.getAttribute("transform"))
       const { w } = this.nodeSize()
+      const { w: viewW } = this.viewSize(this.zoom)
       this._bounds = bounds
-      this.setView(x + w / 2 - VIEW_W / this.zoom / 2, bounds.minY - PAD, this.zoom)
+      this.setView(x + w / 2 - viewW / 2, bounds.minY - PAD, this.zoom)
     })
 
     this.svg.addEventListener("pointerdown", this.onPointerDown)
@@ -226,6 +234,7 @@ const MapDrag = {
       this.ox = at.x
       this.oy = at.y
       if (at.w) this.zoom = clampZoom(VIEW_W / at.w)
+      this.measureAspect()
     }
     this._bounds = this.bounds()
     this.setView(this.ox, this.oy, this.zoom)
@@ -249,6 +258,29 @@ const MapDrag = {
     window.removeEventListener("pointerup", this.onPointerUp)
   },
 
+  measureAspect() {
+    const rect = this.svg.getBoundingClientRect()
+    if (!rect.width || !rect.height) return false
+    const aspect = rect.height / rect.width
+    const compact = rect.width < COMPACT_BREAKPOINT
+    if (Math.abs(aspect - this._aspect) < 0.001 && compact === this._compact) return false
+    const before = this.viewWidth() / this.zoom
+    this._aspect = aspect
+    this._compact = compact
+    this.ox += (before - this.viewWidth() / this.zoom) / 2
+    return true
+  },
+
+  viewWidth() {
+    return this._compact ? COMPACT_VIEW_W : VIEW_W
+  },
+
+  viewSize(zoom) {
+    const z = clampZoom(zoom || this.zoom)
+    const w = this.viewWidth() / z
+    return { w, h: this._aspect ? w * this._aspect : VIEW_H / z }
+  },
+
   viewBox() {
     const fallback = `0 0 ${VIEW_W / DEFAULT_ZOOM} ${VIEW_H / DEFAULT_ZOOM}`
     const parts = (this.svg.getAttribute("viewBox") || fallback).split(/\s+/).map(Number)
@@ -267,10 +299,14 @@ const MapDrag = {
   setView(x, y, zoom) {
     const z = clampZoom(zoom || this.zoom)
     const next = this.clampView(x, y, z)
+    const { w, h } = this.viewSize(z)
     this.zoom = z
     this.ox = next.x
     this.oy = next.y
-    this.svg.setAttribute("viewBox", `${next.x} ${next.y} ${VIEW_W / z} ${VIEW_H / z}`)
+    const box = `${next.x} ${next.y} ${w} ${h}`
+    this.svg.setAttribute("viewBox", box)
+    const guides = document.getElementById("map-row-guides")
+    if (guides) guides.setAttribute("viewBox", box)
     this.syncTipsView()
     this.updateZoomLabel()
     this.syncGuides()
@@ -389,9 +425,9 @@ const MapDrag = {
     const ctm = this.svg.getScreenCTM()
     if (!ctm || !ctm.d) return
     const view = this.viewBox()
+    const { w, h } = this.viewSize(this.zoom)
     const guides = document.getElementById("map-row-guides")
-    const height = this.svg.getBoundingClientRect().height
-    if (guides && height) guides.setAttribute("viewBox", `0 ${view.y} ${view.w} ${height / ctm.d}`)
+    if (guides) guides.setAttribute("viewBox", `${view.x} ${view.y} ${w} ${h}`)
     const container = this.svg.parentElement
     if (!container) return
     container.querySelectorAll("[data-guide-y]").forEach((label) => {
@@ -401,8 +437,7 @@ const MapDrag = {
   },
 
   zoomBy(factor) {
-    const w = VIEW_W / this.zoom
-    const h = VIEW_H / this.zoom
+    const { w, h } = this.viewSize(this.zoom)
     this.zoomAt(this.ox + w / 2, this.oy + h / 2, factor)
   },
 
@@ -436,9 +471,10 @@ const MapDrag = {
     const bounds = this._bounds
     if (!bounds) return { x, y }
     const z = zoom || this.zoom
+    const { w, h } = this.viewSize(z)
     return {
-      x: clampAxis(x, bounds.minX, bounds.maxX, VIEW_W / z, "center"),
-      y: clampAxis(y, bounds.minY, bounds.maxY, VIEW_H / z, "start"),
+      x: clampAxis(x, bounds.minX, bounds.maxX, w, "center"),
+      y: clampAxis(y, bounds.minY, bounds.maxY, h, "start"),
     }
   },
 

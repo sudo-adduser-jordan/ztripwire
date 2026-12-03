@@ -274,7 +274,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
               >
                 <.icon name="hero-clipboard" class="size-4" />
               </button>
-              <span class="ml-auto text-xs tabular-nums opacity-60">
+              <span class="ml-auto hidden text-xs tabular-nums opacity-60 sm:inline">
                 {length(@signatures)} signatures
               </span>
               <button

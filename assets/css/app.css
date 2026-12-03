@@ -892,6 +892,7 @@ dialog::backdrop {
 #grid-stack.grid-stack-loading {
   visibility: hidden;
   min-height: 100vh;
+  min-height: 100dvh;
   animation: gs-reveal 0s 3s forwards;
 }
 @keyframes gs-reveal {
@@ -1010,12 +1011,33 @@ html[data-font="serif"] {
     font-family: var(--font-sans);
     -webkit-text-size-adjust: 100%;
     overscroll-behavior-y: none;
+    scroll-padding-top: calc(var(--topbar-height, 2.75rem) + 0.5rem);
+  }
+
+  :root {
+    --target-size: 24px;
+  }
+
+  @media (pointer: coarse) {
+    :root {
+      --target-size: 44px;
+    }
+  }
+
+  :where(button, select, textarea, input:not([type="checkbox"], [type="radio"]), [role="button"], nav a, label:has(input[type="checkbox"], input[type="radio"])) {
+    min-block-size: var(--target-size);
+    min-inline-size: var(--target-size);
+  }
+
+  :where([role="button"], nav a, label:has(input[type="checkbox"], input[type="radio"])) {
+    display: inline-flex;
+    align-items: center;
   }
 
   body {
     font-family: var(--font-sans);
-    overflow-x: clip;
     min-height: 100vh;
+    min-height: 100dvh;
   }
 
   main {
@@ -1161,13 +1183,7 @@ html[data-font="serif"] {
   }
 
   .signatures-scroll {
-    container-type: inline-size;
-  }
-
-  @container (width < 32rem) {
-    .widget-table .cell-truncate {
-      max-width: 7rem;
-    }
+    container: signatures / inline-size;
   }
 
   .widget-table .cell-truncate {
@@ -1175,6 +1191,12 @@ html[data-font="serif"] {
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 12rem;
+  }
+
+  @container signatures (inline-size < 32rem) {
+    .widget-table .cell-truncate {
+      max-width: 7rem;
+    }
   }
 
   .column-dragging {
@@ -1233,6 +1255,50 @@ html[data-font="serif"] {
     padding-left: 0.5rem;
     padding-right: 0.5rem;
     font-size: 0.75rem;
+  }
+}
+
+@media (max-width: 700px) {
+  #grid-stack,
+  #grid-stack > .grid-stack-item {
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+  }
+
+  #grid-stack > .grid-stack-item {
+    left: auto !important;
+    top: auto !important;
+  }
+
+  #grid-stack > .grid-stack-item > .grid-stack-item-content {
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 0 0.5rem !important;
+  }
+
+  #grid-stack > #system-container > .grid-stack-item-content {
+    height: 40rem !important;
+  }
+
+  #system-chart {
+    flex: 1 0 12rem;
+    min-height: 12rem;
+  }
+
+  #grid-stack > #notes > .grid-stack-item-content {
+    height: 20rem !important;
+  }
+
+  #grid-stack > #signatures > .grid-stack-item-content {
+    height: 26rem !important;
+  }
+
+  #grid-stack > #map > .grid-stack-item-content {
+    height: 36rem !important;
+    height: min(70dvh, 36rem) !important;
+    min-height: 20rem !important;
   }
 }
 

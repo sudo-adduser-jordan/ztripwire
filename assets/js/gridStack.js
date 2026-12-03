@@ -5,6 +5,10 @@ function gridLocked(el) {
     return !el || el.dataset.gridLocked !== 'false'
 }
 
+function mobileGrid() {
+    return !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches)
+}
+
 function syncLock(el) {
     const grid = window.ZtripwireGrid
     if (!grid || typeof grid.setStatic !== 'function') return
@@ -31,6 +35,7 @@ function syncHeight(el) {
 }
 
 function fitMap(el, grid) {
+    if (mobileGrid()) return
     const mapEl = el && el.querySelector('#map')
     if (!mapEl || !grid || !grid.engine || !mapEl.gridstackNode) return
 
@@ -66,6 +71,10 @@ function unwatchViewport(el) {
 
 function initGrid(el) {
     if (!el) return null
+    if (mobileGrid()) {
+        reveal(el)
+        return null
+    }
     if (el.gridstack) {
         el.classList.add('gs-ready')
         syncLock(el)
@@ -192,6 +201,10 @@ function reconcile(el, grid) {
 }
 
 function refreshGrid(el) {
+    if (mobileGrid()) {
+        reveal(el)
+        return
+    }
     const grid = el && el.gridstack
     if (!grid || !grid.engine) return
 

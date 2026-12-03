@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="text-scale" content="scale" />
     <meta name="color-scheme" content="light dark" />
     <meta name="csrf-token" content={get_csrf_token()} />
 
@@ -170,15 +171,6 @@
       @media (max-width: 900px) {
         .eve-hero video {
           display: none;
-          top: 0;
-          right: 0;
-          bottom: auto;
-          width: 100%;
-          height: auto;
-          max-height: 62vh;
-          object-fit: contain;
-          -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent 100%);
-          mask-image: linear-gradient(to bottom, #000 55%, transparent 100%);
         }
 
         .eve-hero-shade {
@@ -199,7 +191,7 @@
     </style>
   </head>
 
-  <body class="font-sans antialiased overflow-x-clip">
+  <body class="font-sans antialiased">
     <div class="eve-hero" aria-hidden="true">
       <picture>
         <source media="(max-width: 900px)" srcset={~p"/images/FracturedSkies-mobile2.jpg"} />

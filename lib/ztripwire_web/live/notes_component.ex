@@ -227,7 +227,7 @@ defmodule ZtripwireWeb.NotesComponent do
                 class={"size-4 transition-transform " <> if(@composer_open, do: "rotate-45", else: "")}
               />
             </button>
-            <span class="px-1 text-xs opacity-60">{length(@comments)} notes</span>
+            <span class="hidden px-1 text-xs opacity-60 sm:inline">{length(@comments)} notes</span>
             <button
               id="note-sort"
               type="button"

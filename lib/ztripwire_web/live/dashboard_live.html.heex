@@ -79,7 +79,7 @@
   </div>
 
   <div
-    class="flex w-full max-w-full flex-col gap-2 overflow-x-clip p-2 sm:p-3"
+    class="flex w-full max-w-full flex-col gap-2 p-2 sm:p-3"
     id="dashboard-paste"
     phx-hook="GlobalPaste"
   >
@@ -89,7 +89,7 @@
       class="toast toast-top toast-end z-50 mt-16"
       aria-live="polite"
     >
-      <div class="alert alert-warning w-80 sm:w-96 max-w-80 sm:max-w-96 text-wrap">
+      <div class="alert alert-warning w-full max-w-full text-wrap sm:max-w-96">
         <span>
           {length(@stale_ids)} missing from paste ({Enum.join(@stale_ids, ", ")}). Delete them?
         </span>
