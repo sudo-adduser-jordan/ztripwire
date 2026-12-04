@@ -14,7 +14,7 @@ defmodule ZtripwireWeb.DashboardLive do
   alias Ztripwire.Tracking
   alias Ztripwire.Wormholes
 
-  import ZtripwireWeb.FormHelpers, only: [changeset_errors: 1, changeset_message: 1]
+  import ZtripwireWeb.FormHelpers, only: [changeset_errors: 1, changeset_message: 1, parse_id: 1]
 
   @demo_character_eve_id Ztripwire.Demo.character_eve_id()
   @topbar_refresh_ms 60_000
@@ -781,31 +781,37 @@ defmodule ZtripwireWeb.DashboardLive do
     {:noreply, socket |> request_topbar_data() |> refresh_occupants()}
   end
 
-  def handle_info({:topbar_loaded, data}, socket) do
-    previous_locations = socket.assigns[:known_space_locations] || %{}
-    locations = Map.get(data, :known_space_locations, %{})
+  def handle_info({:topbar_loaded, eve_id, data}, socket) do
+    current_eve_id = socket.assigns.character && socket.assigns.character.eve_id
 
-    socket =
-      socket
-      |> assign(:tq_online, data.tq_online)
-      |> assign(:tq_players, data.tq_players)
-      |> assign(
-        :current_system_name,
-        data.current_system_name || socket.assigns.current_system_name
-      )
-      |> assign(:character_online, data.character_online)
-      |> assign(:presences, data.presences)
-      |> assign(:known_space_locations, locations)
-      |> assign(:topbar_now, data.now)
+    if eve_id == current_eve_id do
+      previous_locations = socket.assigns[:known_space_locations] || %{}
+      locations = Map.get(data, :known_space_locations, %{})
 
-    socket =
-      if socket.assigns[:show_all] and locations != previous_locations and socket.assigns[:map] do
-        apply_tree_layout(socket, socket.assigns.map_layout || "top")
-      else
+      socket =
         socket
-      end
+        |> assign(:tq_online, data.tq_online)
+        |> assign(:tq_players, data.tq_players)
+        |> assign(
+          :current_system_name,
+          data.current_system_name || socket.assigns.current_system_name
+        )
+        |> assign(:character_online, data.character_online)
+        |> assign(:presences, data.presences)
+        |> assign(:known_space_locations, locations)
+        |> assign(:topbar_now, data.now)
 
-    {:noreply, refresh_occupants(socket)}
+      socket =
+        if socket.assigns[:show_all] and locations != previous_locations and socket.assigns[:map] do
+          apply_tree_layout(socket, socket.assigns.map_layout || "top")
+        else
+          socket
+        end
+
+      {:noreply, refresh_occupants(socket)}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_info({:system_info_loaded, solar_system_id, info}, socket) do
@@ -1059,17 +1065,6 @@ defmodule ZtripwireWeb.DashboardLive do
         {:noreply, put_flash(socket, :error, "Map not found")}
     end
   end
-
-  defp parse_id(id) when is_integer(id), do: id
-
-  defp parse_id(id) when is_binary(id) do
-    case Integer.parse(id) do
-      {value, ""} -> value
-      _ -> nil
-    end
-  end
-
-  defp parse_id(_id), do: nil
 
   defp reset_view_pan(socket, map) do
     zoom = map_zoom(socket)
@@ -2615,6 +2610,8 @@ defmodule ZtripwireWeb.DashboardLive do
   defp apply_tree_layout(%{assigns: %{map: map}} = socket, layout) when not is_nil(map) do
     apply_tree_layout_with_home(socket, layout, map)
   end
+
+  defp apply_tree_layout(socket, _layout), do: socket
 
   defp apply_tree_layout_with_home(%{assigns: assigns} = socket, layout, map) do
     spacing = spacing_factor(assigns[:node_spacing])
@@ -5178,9 +5175,10 @@ defmodule ZtripwireWeb.DashboardLive do
       character = socket.assigns.character
       characters = socket.assigns.characters
       show_all = socket.assigns[:show_all]
+      eve_id = character && character.eve_id
 
       Task.start(fn ->
-        send(pid, {:topbar_loaded, fetch_topbar_data(character, characters, show_all)})
+        send(pid, {:topbar_loaded, eve_id, fetch_topbar_data(character, characters, show_all)})
       end)
     end
 

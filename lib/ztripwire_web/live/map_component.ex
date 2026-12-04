@@ -7,7 +7,7 @@ defmodule ZtripwireWeb.MapComponent do
   alias Ztripwire.Signatures, as: SigParser
   alias Ztripwire.Wormholes
 
-  import ZtripwireWeb.FormHelpers, only: [present: 1]
+  import ZtripwireWeb.FormHelpers, only: [present: 1, parse_id: 1]
 
   @occupant_tip_w 280
   @occupant_tip_max_w 560
@@ -158,13 +158,6 @@ defmodule ZtripwireWeb.MapComponent do
       "#{length(chain)} systems"
     else
       "#{length(visible)} / #{length(chain)} systems"
-    end
-  end
-
-  defp parse_id(id) do
-    case Integer.parse(to_string(id)) do
-      {value, ""} -> value
-      _ -> nil
     end
   end
 

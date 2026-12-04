@@ -572,6 +572,7 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
 
     send(view.pid, {
       :topbar_loaded,
+      character.eve_id,
       %{
         tq_online: true,
         tq_players: 1000,

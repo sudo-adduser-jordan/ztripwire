@@ -6,6 +6,8 @@ defmodule ZtripwireWeb.SystemComponent do
   alias Ztripwire.Systems
   alias Ztripwire.Systems.{BlueLoot, Catalog}
 
+  import ZtripwireWeb.FormHelpers, only: [parse_id: 1]
+
   def update(assigns, socket) do
     systems =
       case Map.get(assigns, :systems) do
@@ -111,13 +113,6 @@ defmodule ZtripwireWeb.SystemComponent do
   def handle_event("promote-chart-system", _params, socket) do
     send(self(), :promote_chart_system)
     {:noreply, socket}
-  end
-
-  defp parse_id(id) do
-    case Integer.parse(to_string(id)) do
-      {value, ""} -> value
-      _ -> nil
-    end
   end
 
   attr :position, :map, default: %{"x" => 0, "y" => 0, "w" => 6, "h" => 6}

@@ -73,20 +73,11 @@ defmodule ZtripwireWeb.SignaturesComponent do
       if Mapping.gate_connection?(conn) do
         []
       else
-        code = hole_code(conn.hole_type)
+        code = SigParser.wormhole_code(conn.hole_type)
         [{{from.id, code}, dest_name(to)}, {{to.id, code}, dest_name(from)}]
       end
     end)
     |> Map.new()
-  end
-
-  defp hole_code(nil), do: nil
-
-  defp hole_code(code) do
-    case Regex.run(~r/^([A-Z][0-9]{3})$/, String.upcase(to_string(code))) do
-      [_, code] -> code
-      _ -> nil
-    end
   end
 
   defp wh_mass(connections) do
@@ -94,7 +85,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
       if Mapping.gate_connection?(conn) do
         acc
       else
-        code = hole_code(conn.hole_type)
+        code = SigParser.wormhole_code(conn.hole_type)
         mass = conn.mass_status || "stable"
 
         acc

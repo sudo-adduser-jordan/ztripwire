@@ -43,6 +43,15 @@ defmodule ZtripwireWeb.FormHelpers do
 
   def present(value), do: value
 
+  def parse_id(id) when is_integer(id), do: id
+
+  def parse_id(id) do
+    case Integer.parse(to_string(id)) do
+      {value, ""} -> value
+      _ -> nil
+    end
+  end
+
   def changeset_errors(changeset) do
     Enum.map(changeset.errors, fn {field, {message, _}} -> "#{field} #{message}" end)
   end
