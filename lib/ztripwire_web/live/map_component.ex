@@ -39,14 +39,14 @@ defmodule ZtripwireWeb.MapComponent do
     counts =
       Mapping.collapse_hidden_counts(systems, layout_connections, collapsed, root_id: root_id)
 
-    visible = Enum.reject(systems, &Elixir.MapSet.member?(hidden, &1.id))
+    visible = Enum.reject(systems, &MapSet.member?(hidden, &1.id))
 
     leaves =
       assigns
       |> Map.get(:favorite_leaves, [])
       |> Enum.reject(fn leaf ->
-        Elixir.MapSet.member?(hidden, leaf.parent.id) or
-          Elixir.MapSet.member?(collapsed, leaf.parent.id)
+        MapSet.member?(hidden, leaf.parent.id) or
+          MapSet.member?(collapsed, leaf.parent.id)
       end)
 
     stats = Map.get_lazy(assigns, :stats, fn -> Data.list_system_stats(data, mask_id) end)
@@ -70,7 +70,7 @@ defmodule ZtripwireWeb.MapComponent do
      |> assign(:favorite_edges, favorite_edges(leaves))
      |> assign(:collapsed_ids, collapsed)
      |> assign(:hidden_counts, counts)
-     |> assign(:hidden_count, Elixir.MapSet.size(hidden))
+     |> assign(:hidden_count, MapSet.size(hidden))
      |> assign(:connections, connections)
      |> assign(:stats, stats)
      |> assign(:occupants, occupants)
@@ -134,12 +134,12 @@ defmodule ZtripwireWeb.MapComponent do
   defp map_zoom(_), do: Mapping.default_zoom()
 
   defp collapse_set(assigns, systems) do
-    collapsed = Map.get(assigns, :collapsed_system_ids) || Elixir.MapSet.new()
-    Elixir.MapSet.intersection(Elixir.MapSet.new(collapsed), Elixir.MapSet.new(systems, & &1.id))
+    collapsed = Map.get(assigns, :collapsed_system_ids) || MapSet.new()
+    MapSet.intersection(MapSet.new(collapsed), MapSet.new(systems, & &1.id))
   end
 
   defp collapsed_badge(system_id, assigns) do
-    case Elixir.Map.get(Map.get(assigns, :hidden_counts) || %{}, system_id, 0) do
+    case Map.get(Map.get(assigns, :hidden_counts) || %{}, system_id, 0) do
       0 ->
         nil
 
@@ -245,7 +245,7 @@ defmodule ZtripwireWeb.MapComponent do
       |> assign(:visible_connections, visible)
       |> assign(
         :drawn_connections,
-        Enum.reject(visible, fn {conn, _from, _to} -> Elixir.MapSet.member?(cycle, conn.id) end)
+        Enum.reject(visible, fn {conn, _from, _to} -> MapSet.member?(cycle, conn.id) end)
       )
       |> assign(:loop_hint_ids, loop_hint_ids(visible, cycle))
 
@@ -591,7 +591,7 @@ defmodule ZtripwireWeb.MapComponent do
                 data-system-id={system.id}
                 data-unknown={to_string(system.unknown)}
                 data-ephemeral={to_string(system.id < 0)}
-                data-collapsed={to_string(Elixir.MapSet.member?(@collapsed_ids, system.id))}
+                data-collapsed={to_string(MapSet.member?(@collapsed_ids, system.id))}
                 phx-click={if system.id < 0, do: "select-solar-system", else: "select-system"}
                 phx-value-id={system.id}
                 phx-value-solar={system.solar_system_id}
@@ -996,10 +996,10 @@ defmodule ZtripwireWeb.MapComponent do
 
   defp visible_connections(assigns) do
     connections = Map.get(assigns, :connections, [])
-    ids = Elixir.MapSet.new(Map.get(assigns, :systems, []), & &1.id)
+    ids = MapSet.new(Map.get(assigns, :systems, []), & &1.id)
 
     Enum.filter(connections, fn {_conn, from, to} ->
-      Elixir.MapSet.member?(ids, from.id) and Elixir.MapSet.member?(ids, to.id)
+      MapSet.member?(ids, from.id) and MapSet.member?(ids, to.id)
     end)
   end
 
@@ -1011,18 +1011,18 @@ defmodule ZtripwireWeb.MapComponent do
   end
 
   defp chain_connection_pairs(systems, connections) do
-    ids = Elixir.MapSet.new(systems, & &1.id)
+    ids = MapSet.new(systems, & &1.id)
 
     Enum.filter(connections, fn {_conn, from, to} ->
-      Elixir.MapSet.member?(ids, from.id) and Elixir.MapSet.member?(ids, to.id)
+      MapSet.member?(ids, from.id) and MapSet.member?(ids, to.id)
     end)
   end
 
   defp loop_hint_ids(connections, cycle) do
     connections
-    |> Enum.filter(fn {conn, _from, _to} -> Elixir.MapSet.member?(cycle, conn.id) end)
+    |> Enum.filter(fn {conn, _from, _to} -> MapSet.member?(cycle, conn.id) end)
     |> Enum.flat_map(fn {_conn, from, to} -> [from.id, to.id] end)
-    |> Elixir.MapSet.new()
+    |> MapSet.new()
   end
 
   defp node_badges(system, radius) do

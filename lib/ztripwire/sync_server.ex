@@ -204,7 +204,7 @@ defmodule Ztripwire.SyncServer do
             acc
 
           solar_system_id ->
-            Elixir.Map.put(
+            Map.put(
               acc,
               solar_system_id,
               row["ship_jumps"] || row["ship_kills"] || row["kills"] || 0
@@ -216,7 +216,7 @@ defmodule Ztripwire.SyncServer do
       systems =
         Repo.all(
           from(s in MapSystem,
-            where: s.solar_system_id in ^Elixir.Map.keys(values),
+            where: s.solar_system_id in ^Map.keys(values),
             select: {s.id, s.solar_system_id}
           )
         )
@@ -224,7 +224,7 @@ defmodule Ztripwire.SyncServer do
       entries =
         Enum.map(systems, fn {id, solar_system_id} ->
           %{
-            field => Elixir.Map.fetch!(values, solar_system_id),
+            field => Map.fetch!(values, solar_system_id),
             map_system_id: id,
             recorded_at: now,
             inserted_at: now,

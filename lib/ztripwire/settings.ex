@@ -101,8 +101,8 @@ defmodule Ztripwire.Settings do
   end
 
   defp normalize_set(attrs, key) do
-    case Elixir.Map.get(attrs, key) do
-      %MapSet{} = set -> Elixir.Map.put(attrs, key, MapSet.to_list(set))
+    case Map.get(attrs, key) do
+      %MapSet{} = set -> Map.put(attrs, key, MapSet.to_list(set))
       _ -> attrs
     end
   end

@@ -1893,7 +1893,7 @@ defmodule Ztripwire.Demo do
   defp fill_system_data(attrs), do: attrs |> drop_empty() |> put_system_data()
 
   defp drop_empty(attrs) do
-    Elixir.Map.reject(attrs, fn {_key, value} -> is_nil(value) or value == "" or value == [] end)
+    Map.reject(attrs, fn {_key, value} -> is_nil(value) or value == "" or value == [] end)
   end
 
   defp solar_system_id(attrs), do: attrs[:solar_system_id] || attrs["solar_system_id"]

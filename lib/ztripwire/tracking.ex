@@ -329,7 +329,7 @@ defmodule Ztripwire.Tracking do
           nil ->
             Mapping.add_system_to_map(
               map,
-              Elixir.Map.merge(attrs, %{x: position.x, y: position.y})
+              Map.merge(attrs, %{x: position.x, y: position.y})
             )
         end
     end

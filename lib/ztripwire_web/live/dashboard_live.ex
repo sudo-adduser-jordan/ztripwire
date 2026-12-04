@@ -3560,7 +3560,7 @@ defmodule ZtripwireWeb.DashboardLive do
   @spec collapsed_ids(Phoenix.LiveView.Socket.t()) :: [term()]
   defp collapsed_ids(socket) do
     map_id = socket.assigns[:map] && socket.assigns.map.id
-    stored = Elixir.Map.get(socket.assigns[:collapsed_by_map] || %{}, map_id, [])
+    stored = Map.get(socket.assigns[:collapsed_by_map] || %{}, map_id, [])
 
     if is_list(stored), do: stored, else: []
   end
@@ -3575,7 +3575,7 @@ defmodule ZtripwireWeb.DashboardLive do
         assign(
           socket,
           :collapsed_by_map,
-          Elixir.Map.put(socket.assigns[:collapsed_by_map] || %{}, map.id, ids)
+          Map.put(socket.assigns[:collapsed_by_map] || %{}, map.id, ids)
         )
     end
   end
@@ -3584,7 +3584,7 @@ defmodule ZtripwireWeb.DashboardLive do
     assign(
       socket,
       :collapsed_by_map,
-      Elixir.Map.delete(socket.assigns[:collapsed_by_map] || %{}, map_id)
+      Map.delete(socket.assigns[:collapsed_by_map] || %{}, map_id)
     )
   end
 
@@ -3597,7 +3597,7 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp expand_hidden_selection(socket, system_id) do
-    if Elixir.MapSet.member?(hidden_system_ids(socket), system_id) do
+    if MapSet.member?(hidden_system_ids(socket), system_id) do
       put_collapsed_ids(socket, [])
     else
       socket
@@ -4976,7 +4976,7 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp patch_to_preferred(socket, systems) do
     hidden = hidden_system_ids(socket)
-    visible = Enum.reject(systems, &Elixir.MapSet.member?(hidden, &1.id))
+    visible = Enum.reject(systems, &MapSet.member?(hidden, &1.id))
 
     case preferred_system(visible) do
       %{id: id, name: name} ->

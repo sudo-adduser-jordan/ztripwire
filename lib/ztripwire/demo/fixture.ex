@@ -1225,7 +1225,7 @@ defmodule Ztripwire.Demo.Fixture do
     |> Enum.with_index()
     |> Enum.flat_map_reduce(state, fn {system, idx}, state ->
       specs
-      |> Elixir.Map.get(idx, [])
+      |> Map.get(idx, [])
       |> Enum.map_reduce(state, fn attrs, state ->
         {id, state} = State.take_id(state)
         life = attrs[:life_length] || 259_200

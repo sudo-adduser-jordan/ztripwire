@@ -5,13 +5,14 @@ defmodule Ztripwire.Mapping do
   alias Ztripwire.Accounts.Character
 
   alias Ztripwire.Mapping.{
-    Map,
     MapConnection,
     MapSystem,
     MapViewSystem,
     Signature,
     SystemActivity
   }
+
+  alias Ztripwire.Mapping.Map, as: ChainMap
 
   alias Ztripwire.Repo
   alias Ztripwire.Signatures, as: SigParser
@@ -24,18 +25,18 @@ defmodule Ztripwire.Mapping do
   def get_map(id), do: Repo.get(Map, id)
 
   def list_maps_for_mask(mask_id) do
-    Repo.all(from(m in Map, where: m.mask_id == ^mask_id, order_by: [asc: m.id]))
+    Repo.all(from(m in ChainMap, where: m.mask_id == ^mask_id, order_by: [asc: m.id]))
   end
 
   def create_map(attrs) do
-    %Map{}
-    |> Map.changeset(attrs)
+    %ChainMap{}
+    |> ChainMap.changeset(attrs)
     |> Repo.insert()
   end
 
-  def update_map(%Map{} = map, attrs) do
+  def update_map(%ChainMap{} = map, attrs) do
     map
-    |> Map.changeset(attrs)
+    |> ChainMap.changeset(attrs)
     |> Repo.update()
   end
 
@@ -59,7 +60,7 @@ defmodule Ztripwire.Mapping do
   def gate_connection?(%{hole_type: @gate_hole_type}), do: true
   def gate_connection?(_connection), do: false
 
-  def ensure_chain_system(%Map{} = view, attrs) do
+  def ensure_chain_system(%ChainMap{} = view, attrs) do
     solar_id = attrs[:solar_system_id] || attrs["solar_system_id"]
 
     case Repo.get_by(MapSystem, mask_id: view.mask_id, solar_system_id: solar_id) do
@@ -71,7 +72,7 @@ defmodule Ztripwire.Mapping do
       nil ->
         position = %{x: 460.0, y: 300.0}
 
-        case add_system_to_map(view, Elixir.Map.merge(%{x: position.x, y: position.y}, attrs)) do
+        case add_system_to_map(view, Map.merge(%{x: position.x, y: position.y}, attrs)) do
           {:ok, system} -> {:ok, system, true}
           error -> error
         end
@@ -91,13 +92,13 @@ defmodule Ztripwire.Mapping do
     )
   end
 
-  def list_chain_systems(%Map{} = view, true) do
+  def list_chain_systems(%ChainMap{} = view, true) do
     view
     |> view_systems(false)
     |> with_view_positions(view)
   end
 
-  def list_chain_systems(%Map{} = view, _show_all) do
+  def list_chain_systems(%ChainMap{} = view, _show_all) do
     systems = view |> view_systems(true) |> with_view_positions(view)
 
     case home_system_id(view) do
@@ -106,11 +107,11 @@ defmodule Ztripwire.Mapping do
 
       home_id ->
         reachable = reachable_system_ids(view.mask_id, home_id)
-        Enum.filter(systems, &(Elixir.MapSet.member?(reachable, &1.id) or &1.detached))
+        Enum.filter(systems, &(MapSet.member?(reachable, &1.id) or &1.detached))
     end
   end
 
-  defp view_systems(%Map{} = view, visible_only?) do
+  defp view_systems(%ChainMap{} = view, visible_only?) do
     query =
       from(s in MapSystem,
         where: s.mask_id == ^view.mask_id,
@@ -127,7 +128,7 @@ defmodule Ztripwire.Mapping do
     Repo.all(query)
   end
 
-  defp with_view_positions(systems, %Map{} = view) do
+  defp with_view_positions(systems, %ChainMap{} = view) do
     positions =
       Repo.all(
         from(p in MapViewSystem,
@@ -135,27 +136,27 @@ defmodule Ztripwire.Mapping do
           select: {p.map_system_id, p.x, p.y}
         )
       )
-      |> Elixir.Map.new(fn {id, x, y} -> {id, {x, y}} end)
+      |> Map.new(fn {id, x, y} -> {id, {x, y}} end)
 
     Enum.map(systems, fn system ->
-      case Elixir.Map.get(positions, system.id) do
+      case Map.get(positions, system.id) do
         {x, y} -> %{system | x: x, y: y}
         nil -> system
       end
     end)
   end
 
-  def view_positions(%Map{} = view) do
+  def view_positions(%ChainMap{} = view) do
     Repo.all(
       from(p in MapViewSystem,
         where: p.map_id == ^view.id,
         select: {p.map_system_id, p.x, p.y}
       )
     )
-    |> Elixir.Map.new(fn {id, x, y} -> {id, {x, y}} end)
+    |> Map.new(fn {id, x, y} -> {id, {x, y}} end)
   end
 
-  def put_view_positions(%Map{} = view, positions) do
+  def put_view_positions(%ChainMap{} = view, positions) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
     Enum.each(positions, fn {system_id, %{x: x, y: y}} ->
@@ -179,7 +180,7 @@ defmodule Ztripwire.Mapping do
     {:ok, nil}
   end
 
-  defp ensure_view_position(%Map{} = view, %MapSystem{} = system) do
+  defp ensure_view_position(%ChainMap{} = view, %MapSystem{} = system) do
     if Repo.get_by(MapViewSystem, map_id: view.id, map_system_id: system.id) do
       :ok
     else
@@ -310,7 +311,7 @@ defmodule Ztripwire.Mapping do
     :ok
   end
 
-  def add_system_to_map(%Map{} = view, attrs, opts \\ []) do
+  def add_system_to_map(%ChainMap{} = view, attrs, opts \\ []) do
     attrs = if Keyword.get(opts, :fill?, true), do: put_system_data(attrs), else: attrs
     solar_id = solar_system_id(attrs)
     unknown? = attrs[:unknown] == true or attrs["unknown"] in [true, "true"]
@@ -341,12 +342,12 @@ defmodule Ztripwire.Mapping do
   defp existing_system(_view, _solar_id, true), do: nil
   defp existing_system(_view, solar_id, _unknown?) when solar_id <= 0, do: nil
 
-  defp existing_system(%Map{} = view, solar_id, _unknown?) do
+  defp existing_system(%ChainMap{} = view, solar_id, _unknown?) do
     Repo.get_by(MapSystem, mask_id: view.mask_id, solar_system_id: solar_id)
   end
 
   def first_map_for_mask(mask_id) do
-    Repo.one(from(m in Map, where: m.mask_id == ^mask_id, order_by: [asc: m.id], limit: 1))
+    Repo.one(from(m in ChainMap, where: m.mask_id == ^mask_id, order_by: [asc: m.id], limit: 1))
   end
 
   defp jita?(%MapSystem{unknown: true}), do: false
@@ -356,10 +357,10 @@ defmodule Ztripwire.Mapping do
       String.downcase(system.name || "") == "jita"
   end
 
-  def add_unknown_system(%Map{} = view, attrs \\ %{}) do
+  def add_unknown_system(%ChainMap{} = view, attrs \\ %{}) do
     add_system_to_map(
       view,
-      Elixir.Map.merge(%{unknown: true, solar_system_id: 0, name: "unknown"}, attrs)
+      Map.merge(%{unknown: true, solar_system_id: 0, name: "unknown"}, attrs)
     )
   end
 
@@ -373,7 +374,7 @@ defmodule Ztripwire.Mapping do
     |> Enum.map(&SigParser.wormhole_code(&1.type_name))
     |> Enum.reject(&is_nil/1)
     |> Enum.uniq()
-    |> Enum.reject(&Elixir.MapSet.member?(linked, &1))
+    |> Enum.reject(&MapSet.member?(linked, &1))
     |> Enum.reduce(0, fn code, count ->
       case view && add_unknown_system(view) do
         {:ok, placeholder} ->
@@ -393,7 +394,7 @@ defmodule Ztripwire.Mapping do
     |> list_connections()
     |> Enum.filter(&(&1.from_system_id == system.id or &1.to_system_id == system.id))
     |> Enum.map(&(&1.hole_type || ""))
-    |> Elixir.MapSet.new()
+    |> MapSet.new()
   end
 
   def delete_unlinked_unknowns(mask_id) do
@@ -409,7 +410,7 @@ defmodule Ztripwire.Mapping do
   end
 
   def convert_unknown_system(%MapSystem{unknown: true} = system, attrs) do
-    attrs = attrs |> fill_system_data() |> Elixir.Map.put(:unknown, false)
+    attrs = attrs |> fill_system_data() |> Map.put(:unknown, false)
     solar_id = solar_system_id(attrs)
 
     existing =
@@ -563,7 +564,7 @@ defmodule Ztripwire.Mapping do
   defp fill_system_data(attrs), do: attrs |> drop_empty() |> put_system_data()
 
   defp drop_empty(attrs) do
-    Elixir.Map.reject(attrs, fn {_key, value} -> is_nil(value) or value == "" or value == [] end)
+    Map.reject(attrs, fn {_key, value} -> is_nil(value) or value == "" or value == [] end)
   end
 
   defp put_system_data(attrs) do
@@ -573,10 +574,10 @@ defmodule Ztripwire.Mapping do
     |> solar_system_id()
     |> Systems.sde_attrs(name)
     |> Enum.reduce(attrs, fn {key, value}, acc ->
-      if Elixir.Map.has_key?(acc, key) or Elixir.Map.has_key?(acc, to_string(key)) do
+      if Map.has_key?(acc, key) or Map.has_key?(acc, to_string(key)) do
         acc
       else
-        Elixir.Map.put(acc, key, value)
+        Map.put(acc, key, value)
       end
     end)
   end
@@ -610,7 +611,7 @@ defmodule Ztripwire.Mapping do
     Repo.delete(system)
   end
 
-  def delete_map_full(%Map{} = map) do
+  def delete_map_full(%ChainMap{} = map) do
     result =
       Repo.transaction(fn ->
         if length(list_maps_for_mask(map.mask_id)) <= 1 do
@@ -677,7 +678,7 @@ defmodule Ztripwire.Mapping do
       Repo.transaction(fn ->
         dropped = drop_connections_for_signatures(system, deleted_signatures)
         orphaned = drop_orphan_tripwire_connections(system)
-        excluded = Elixir.MapSet.union(dropped_pair_keys(dropped), dropped_pair_keys(orphaned))
+        excluded = MapSet.union(dropped_pair_keys(dropped), dropped_pair_keys(orphaned))
         linked = auto_link_wormholes(system, excluded)
 
         _ = ensure_unknown_nodes(system)
@@ -710,7 +711,7 @@ defmodule Ztripwire.Mapping do
       |> Enum.filter(&(&1.site_type == "wormhole"))
       |> Enum.map(&unknown_hole_key/1)
       |> Enum.reject(&is_nil/1)
-      |> Elixir.MapSet.new()
+      |> MapSet.new()
 
     remaining =
       system.id
@@ -718,18 +719,18 @@ defmodule Ztripwire.Mapping do
       |> Enum.filter(&(&1.site_type == "wormhole"))
       |> Enum.map(&unknown_hole_key/1)
       |> Enum.reject(&is_nil/1)
-      |> Elixir.MapSet.new()
+      |> MapSet.new()
 
-    codes = Elixir.MapSet.union(codes, Elixir.MapSet.difference(unknown, remaining))
+    codes = MapSet.union(codes, MapSet.difference(unknown, remaining))
 
-    if Elixir.MapSet.size(codes) == 0 do
+    if MapSet.size(codes) == 0 do
       []
     else
       system.mask_id
       |> list_connections_with_endpoints()
       |> Enum.filter(fn {conn, from, to} ->
         (from.id == system.id or to.id == system.id) and
-          Elixir.MapSet.member?(codes, normalize_hole_type(conn.hole_type))
+          MapSet.member?(codes, normalize_hole_type(conn.hole_type))
       end)
       |> tap(fn dropping -> Enum.each(dropping, fn {conn, _, _} -> Repo.delete(conn) end) end)
     end
@@ -776,7 +777,7 @@ defmodule Ztripwire.Mapping do
     end
   end
 
-  def auto_link_wormholes(%MapSystem{} = system, excluded_pairs \\ Elixir.MapSet.new()) do
+  def auto_link_wormholes(%MapSystem{} = system, excluded_pairs \\ MapSet.new()) do
     others =
       system.mask_id
       |> list_wormhole_signatures()
@@ -785,7 +786,7 @@ defmodule Ztripwire.Mapping do
     connections = list_connections(system.mask_id)
 
     by_pair =
-      Elixir.Map.new(connections, &{Links.system_pair(&1.from_system_id, &1.to_system_id), &1})
+      Map.new(connections, &{Links.system_pair(&1.from_system_id, &1.to_system_id), &1})
 
     system.id
     |> list_signatures()
@@ -794,13 +795,13 @@ defmodule Ztripwire.Mapping do
     |> Enum.flat_map(&link_targets(&1, others))
     |> Enum.uniq_by(& &1.map_system_id)
     |> Enum.reject(fn target ->
-      Elixir.MapSet.member?(
+      MapSet.member?(
         excluded_pairs,
         pair_key(system.id, target.map_system_id, SigParser.wormhole_code(target.type_name))
       )
     end)
     |> Enum.filter(fn target ->
-      case Elixir.Map.get(by_pair, Links.system_pair(system.id, target.map_system_id)) do
+      case Map.get(by_pair, Links.system_pair(system.id, target.map_system_id)) do
         nil -> true
         conn -> conn.hole_type in [nil, ""]
       end
@@ -812,7 +813,7 @@ defmodule Ztripwire.Mapping do
     code = SigParser.wormhole_code(target.type_name)
 
     cond do
-      Elixir.Map.has_key?(by_pair, Links.system_pair(system.id, target.map_system_id)) ->
+      Map.has_key?(by_pair, Links.system_pair(system.id, target.map_system_id)) ->
         connect_wormhole(system, target, code)
 
       placeholder = placeholder_connection(system, code, connections) ->
@@ -860,7 +861,7 @@ defmodule Ztripwire.Mapping do
   end
 
   defp dropped_pair_keys(dropped) do
-    Elixir.MapSet.new(dropped, fn {conn, _, _} ->
+    MapSet.new(dropped, fn {conn, _, _} ->
       pair_key(conn.from_system_id, conn.to_system_id, conn.hole_type)
     end)
   end
@@ -872,7 +873,7 @@ defmodule Ztripwire.Mapping do
   def hide_orphan_systems(mask_id, candidate_ids) do
     home_solars =
       Repo.all(
-        from(m in Map,
+        from(m in ChainMap,
           where: m.mask_id == ^mask_id and not is_nil(m.home_solar_system_id),
           select: m.home_solar_system_id
         )
@@ -909,8 +910,8 @@ defmodule Ztripwire.Mapping do
     from_ids
     |> union_all(^to_ids)
     |> Repo.all()
-    |> Elixir.MapSet.new()
-    |> Elixir.MapSet.to_list()
+    |> MapSet.new()
+    |> MapSet.to_list()
   end
 
   def hide_detached_systems(mask_id) do
@@ -925,8 +926,8 @@ defmodule Ztripwire.Mapping do
       0
     else
       reachable =
-        Enum.reduce(homes, Elixir.MapSet.new(), fn home_id, acc ->
-          Elixir.MapSet.union(acc, reachable_system_ids(mask_id, home_id))
+        Enum.reduce(homes, MapSet.new(), fn home_id, acc ->
+          MapSet.union(acc, reachable_system_ids(mask_id, home_id))
         end)
 
       {count, _} =
@@ -934,7 +935,7 @@ defmodule Ztripwire.Mapping do
           from(s in MapSystem,
             where:
               s.mask_id == ^mask_id and is_nil(s.hidden_at) and s.detached == false and
-                s.id not in ^Elixir.MapSet.to_list(reachable)
+                s.id not in ^MapSet.to_list(reachable)
           ),
           set: [hidden_at: DateTime.utc_now() |> DateTime.truncate(:second)]
         )
@@ -943,9 +944,9 @@ defmodule Ztripwire.Mapping do
     end
   end
 
-  defp home_system_id(%Map{home_solar_system_id: nil}), do: nil
+  defp home_system_id(%ChainMap{home_solar_system_id: nil}), do: nil
 
-  defp home_system_id(%Map{home_solar_system_id: solar, mask_id: mask_id}) do
+  defp home_system_id(%ChainMap{home_solar_system_id: solar, mask_id: mask_id}) do
     case Repo.one(
            from(s in MapSystem, where: s.mask_id == ^mask_id and s.solar_system_id == ^solar)
          ) do
@@ -964,11 +965,11 @@ defmodule Ztripwire.Mapping do
       )
       |> Enum.reduce(%{}, fn {from_id, to_id}, acc ->
         acc
-        |> Elixir.Map.update(from_id, [to_id], &[to_id | &1])
-        |> Elixir.Map.update(to_id, [from_id], &[from_id | &1])
+        |> Map.update(from_id, [to_id], &[to_id | &1])
+        |> Map.update(to_id, [from_id], &[from_id | &1])
       end)
 
-    Layout.bfs_reachable(:queue.from_list([home_id]), adj, Elixir.MapSet.new([home_id]))
+    Layout.bfs_reachable(:queue.from_list([home_id]), adj, MapSet.new([home_id]))
   end
 
   def cycle_connection_ids(connections, root_id \\ nil),
@@ -1056,7 +1057,7 @@ defmodule Ztripwire.Mapping do
             upsert_signature(system, entry, character_id, now, acc)
           end)
 
-        Accounts.bump_stats(character_id, Elixir.Map.to_list(counts))
+        Accounts.bump_stats(character_id, Map.to_list(counts))
         {added, updated}
       end)
 
@@ -1077,7 +1078,7 @@ defmodule Ztripwire.Mapping do
         attrs =
           entry
           |> SigParser.scan_insert_attrs(now)
-          |> Elixir.Map.merge(%{
+          |> Map.merge(%{
             map_system_id: system.id,
             created_by_id: character_id,
             updated_by_id: character_id
@@ -1103,7 +1104,7 @@ defmodule Ztripwire.Mapping do
             {added, updated, counts}
 
           attrs ->
-            attrs = Elixir.Map.put(attrs, :updated_by_id, character_id)
+            attrs = Map.put(attrs, :updated_by_id, character_id)
 
             case signature |> Signature.changeset(attrs) |> Repo.update() do
               {:ok, updated_signature} ->
@@ -1185,7 +1186,7 @@ defmodule Ztripwire.Mapping do
           NaiveDateTime.add(scanned_at, life_length, :second)
       end
 
-    attrs |> Elixir.Map.put(:life_length, life_length) |> Elixir.Map.put(:expires_at, expires_at)
+    attrs |> Map.put(:life_length, life_length) |> Map.put(:expires_at, expires_at)
   end
 
   def delete_signature(%Signature{} = signature, character \\ nil) do
@@ -1286,13 +1287,13 @@ defmodule Ztripwire.Mapping do
   defp signature_deleted_stats(_), do: [signatures_deleted: 1]
 
   defp bump_counts(counts, key, _wormhole_key, false) do
-    Elixir.Map.update(counts, key, 1, &(&1 + 1))
+    Map.update(counts, key, 1, &(&1 + 1))
   end
 
   defp bump_counts(counts, key, wormhole_key, true) do
     counts
-    |> Elixir.Map.update(key, 1, &(&1 + 1))
-    |> Elixir.Map.update(wormhole_key, 1, &(&1 + 1))
+    |> Map.update(key, 1, &(&1 + 1))
+    |> Map.update(wormhole_key, 1, &(&1 + 1))
   end
 
   def get_signature!(id), do: Repo.get!(Signature, id)
@@ -1372,7 +1373,7 @@ defmodule Ztripwire.Mapping do
     |> Enum.filter(&(Ztripwire.Signatures.wormhole_code(&1.type_name) == code))
   end
 
-  def sync_signature_to_connections(%Map{} = map, %MapSystem{} = system, old_code, new_code)
+  def sync_signature_to_connections(%ChainMap{} = map, %MapSystem{} = system, old_code, new_code)
       when is_binary(new_code) do
     map.mask_id
     |> list_connections_with_endpoints()
@@ -1481,12 +1482,12 @@ defmodule Ztripwire.Mapping do
       attrs
       |> then(fn attrs ->
         if is_struct(character, Character),
-          do: Elixir.Map.put(attrs, :updated_by_id, character.id),
+          do: Map.put(attrs, :updated_by_id, character.id),
           else: attrs
       end)
       |> then(fn attrs ->
-        if Elixir.Map.has_key?(attrs, :body) or Elixir.Map.has_key?(attrs, "body"),
-          do: Elixir.Map.put(attrs, :edited, true),
+        if Map.has_key?(attrs, :body) or Map.has_key?(attrs, "body"),
+          do: Map.put(attrs, :edited, true),
           else: attrs
       end)
 
@@ -1536,9 +1537,7 @@ defmodule Ztripwire.Mapping do
     case Repo.get_by(Ztripwire.Mapping.SystemStat, map_system_id: system.id) do
       nil ->
         %Ztripwire.Mapping.SystemStat{}
-        |> Ztripwire.Mapping.SystemStat.changeset(
-          Elixir.Map.put(attrs, :map_system_id, system.id)
-        )
+        |> Ztripwire.Mapping.SystemStat.changeset(Map.put(attrs, :map_system_id, system.id))
         |> Repo.insert()
 
       %Ztripwire.Mapping.SystemStat{} = stat ->
@@ -1614,7 +1613,7 @@ defmodule Ztripwire.Mapping do
     Repo.all(
       from(st in Ztripwire.Mapping.SystemStat, where: st.map_system_id in subquery(system_ids))
     )
-    |> Elixir.Map.new(&{&1.map_system_id, &1})
+    |> Map.new(&{&1.map_system_id, &1})
   end
 
   def record_visit(%MapSystem{} = system) do
@@ -1707,7 +1706,7 @@ defmodule Ztripwire.Mapping do
 
   defp sum_stat(characters, field) do
     Enum.reduce(characters, 0, fn character, total ->
-      total + (Elixir.Map.get(character, field) || 0)
+      total + (Map.get(character, field) || 0)
     end)
   end
 
@@ -1723,5 +1722,5 @@ defmodule Ztripwire.Mapping do
     fallback
   end
 
-  defp merge_attrs(attrs, extra), do: Elixir.Map.merge(attrs, extra)
+  defp merge_attrs(attrs, extra), do: Map.merge(attrs, extra)
 end

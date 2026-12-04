@@ -597,7 +597,7 @@ defmodule Ztripwire.Signatures do
   defp put_scanned_at(attrs, value) do
     case parse_scanned_at(value) do
       nil -> attrs
-      scanned_at -> Elixir.Map.put(attrs, :inserted_at, scanned_at)
+      scanned_at -> Map.put(attrs, :inserted_at, scanned_at)
     end
   end
 

@@ -94,7 +94,7 @@ Notes:
 | `ZTRIPWIRE_SDE_DIR` | Overrides the extracted SDE directory the store loads at boot; defaults to `priv/sde/extracted` (`mix ztripwire.extract_sde` keeps it current) |
 | `DATABASE_URL` | Selects the database backend: `postgres://…` or `mysql://…`; unset keeps the default SQLite files under `priv/db/` |
 | `ZTRIPWIRE_DB_BACKEND` | Overrides the compiled adapter (`sqlite`, `postgres`, `mysql`) when the URL is only known at runtime, such as a prebuilt image |
-| `ZTRIPWIRE_DB_SSL` | `1` enables TLS for Postgres/MySQL connections (`?ssl=true` or `?sslmode=require` in the URL also works) |
+| `ZTRIPWIRE_DB_SSL` | `1` enables TLS for Postgres/MySQL connections (`?ssl=true` or `?sslmode=require` in the URL also works). Postgres uses `verify_none`: traffic is encrypted but the server certificate is not verified |
 | `ZTRIPWIRE_TEST_DATABASE_URL` | Overrides the derived test database URL |
 | `POOL_SIZE` | Pool size for network backends in production (default 10) |
 
