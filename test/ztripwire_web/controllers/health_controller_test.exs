@@ -1,5 +1,5 @@
 defmodule ZtripwireWeb.HealthControllerTest do
-  use ZtripwireWeb.ConnCase, async: true
+  use ZtripwireWeb.ConnCase, async: false
 
   describe "GET /health" do
     test "answers 200 with a no-store JSON body", %{conn: conn} do

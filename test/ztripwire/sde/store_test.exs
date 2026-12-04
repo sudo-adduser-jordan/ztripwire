@@ -38,6 +38,7 @@ defmodule Ztripwire.Sde.StoreTest do
 
   test "refresh loads regions, constellations, systems and ship types from a directory" do
     dir = Path.join(System.tmp_dir!(), "sde-store-#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm_rf!(dir) end)
     File.mkdir_p!(dir)
 
     write_fixture(dir, "_sde.jsonl", [sde_fixture()])
@@ -57,8 +58,6 @@ defmodule Ztripwire.Sde.StoreTest do
     assert %{name: "The Forge"} = Store.region(10_000_002)
     assert %{name: "Bantam"} = Store.type(582)
     assert Store.type(1201) == nil
-
-    File.rm_rf!(dir)
   end
 
   test "refresh reports a missing directory" do

@@ -125,6 +125,7 @@ defmodule ZtripwireWeb.Dashboard.DemoSyncTest do
 
   test "the star explains a missing SDE gate table", %{conn: conn} do
     Gates.clear()
+    on_exit(fn -> Gates.clear() end)
 
     {:ok, view, _html} = live(conn, ~p"/dashboard")
     view |> element("#show-favorite") |> render_click()

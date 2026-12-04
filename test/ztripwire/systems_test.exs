@@ -1,5 +1,5 @@
 defmodule Ztripwire.SystemsTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   alias Ztripwire.Systems
 

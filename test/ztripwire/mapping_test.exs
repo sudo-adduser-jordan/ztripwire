@@ -483,14 +483,16 @@ defmodule Ztripwire.MappingTest do
       Mapping.upsert_connection(map.mask_id, from.id, to.id, %{hole_type: "B274"})
 
     {:ok, conn} = Mapping.update_connection(conn, %{time_status: "critical"})
+    before_critical = DateTime.utc_now()
     :ok = Mapping.sync_connection_life(conn)
 
-    assert DateTime.diff(Mapping.get_signature!(sig.id).expires_at, DateTime.utc_now(), :second) in 14_390..14_400
+    assert DateTime.diff(Mapping.get_signature!(sig.id).expires_at, before_critical, :second) in 14_399..14_410
 
     {:ok, conn} = Mapping.update_connection(conn, %{time_status: "<1h"})
+    before_eol = DateTime.utc_now()
     :ok = Mapping.sync_connection_life(conn)
 
-    assert DateTime.diff(Mapping.get_signature!(sig.id).expires_at, DateTime.utc_now(), :second) in 3_590..3_600
+    assert DateTime.diff(Mapping.get_signature!(sig.id).expires_at, before_eol, :second) in 3_599..3_610
 
     {:ok, conn} = Mapping.update_connection(conn, %{time_status: "stable"})
     :ok = Mapping.sync_connection_life(conn)

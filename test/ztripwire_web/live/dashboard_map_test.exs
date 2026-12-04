@@ -981,6 +981,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert view |> element("#chain-map") |> render() =~ "1 from Perimeter"
 
     Gates.clear()
+    on_exit(fn -> Gates.clear() end)
 
     open_settings(view)
 

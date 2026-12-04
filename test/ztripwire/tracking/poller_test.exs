@@ -73,9 +73,10 @@ defmodule Ztripwire.Tracking.PollerTest do
 
     {:ok, _pid} = start_poller(character, map)
 
+    assert Presence.viewers(character.eve_id) == 0
     assert_receive {:esi, :online}, 1_000
     assert_receive {:esi, :ship}, 1_000
-    refute_receive {:esi, :location}, 50
+    refute_received {:esi, :location}
   end
 
   defp stub(pid, opts) do

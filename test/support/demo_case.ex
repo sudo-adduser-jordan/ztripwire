@@ -20,6 +20,8 @@ defmodule ZtripwireWeb.DemoCase do
   end
 
   setup do
+    Ztripwire.ESI.Client.clear()
+    Ztripwire.RateLimit.reset()
     {:ok, conn: Phoenix.ConnTest.build_conn()}
   end
 
