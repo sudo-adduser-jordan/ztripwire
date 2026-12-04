@@ -3014,12 +3014,7 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
-  defp map_zoom(socket) do
-    case socket.assigns[:map_scale] do
-      scale when is_number(scale) -> Mapping.default_zoom() * scale / 100
-      _ -> Mapping.default_zoom()
-    end
-  end
+  defp map_zoom(socket), do: Mapping.zoom_for_scale(socket.assigns[:map_scale])
 
   defp parse_int(value, default, min, max) do
     case Integer.parse(to_string(value || "")) do

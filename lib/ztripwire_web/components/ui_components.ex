@@ -43,6 +43,13 @@ defmodule ZtripwireWeb.FormHelpers do
 
   def present(value), do: value
 
+  def custom_ship_name(name) do
+    case present(name) do
+      "/" -> nil
+      other -> other
+    end
+  end
+
   def parse_id(id) when is_integer(id), do: id
 
   def parse_id(id) do

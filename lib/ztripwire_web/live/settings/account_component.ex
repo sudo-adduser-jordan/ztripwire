@@ -2,7 +2,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
   use Phoenix.Component
 
   import ZtripwireWeb.CharacterVisibilityComponents
-  import ZtripwireWeb.FormHelpers, only: [present: 1]
+  import ZtripwireWeb.FormHelpers, only: [present: 1, custom_ship_name: 1]
   import ZtripwireWeb.PresenceHelpers, only: [presence_field: 3]
   import ZtripwireWeb.MaskAvatarComponents
 
@@ -370,13 +370,6 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
   defp ship_label(presences, character) do
     present(presence_field(presences, character, :ship_type_name)) ||
       custom_ship_name(presence_field(presences, character, :ship_name))
-  end
-
-  defp custom_ship_name(name) do
-    case present(name) do
-      "/" -> nil
-      other -> other
-    end
   end
 
   defp corporation(%{corporation_name: name}) when is_binary(name) and name != "",

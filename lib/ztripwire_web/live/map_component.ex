@@ -7,7 +7,7 @@ defmodule ZtripwireWeb.MapComponent do
   alias Ztripwire.Signatures, as: SigParser
   alias Ztripwire.Wormholes
 
-  import ZtripwireWeb.FormHelpers, only: [present: 1, parse_id: 1]
+  import ZtripwireWeb.FormHelpers, only: [present: 1, parse_id: 1, custom_ship_name: 1]
 
   @occupant_tip_w 280
   @occupant_tip_max_w 560
@@ -56,7 +56,7 @@ defmodule ZtripwireWeb.MapComponent do
     footer_by_system = Map.new(signature_by_system, fn {id, sig} -> {id, sig && sig.sig_id} end)
     groups = row_groups(visible)
     occupant_members = occupant_members(occupants)
-    zoom = map_zoom(Map.get(assigns, :map_scale))
+    zoom = Mapping.zoom_for_scale(Map.get(assigns, :map_scale))
     {pan_x, pan_y} = Mapping.home_center(visible ++ Enum.map(leaves, & &1.system), map, zoom)
     {view_w, view_h} = Mapping.view_size(zoom)
     {node_w, node_h} = Mapping.node_size()
@@ -129,9 +129,6 @@ defmodule ZtripwireWeb.MapComponent do
 
   defp node_star_x(radius), do: elem(node_star_pos(radius), 0)
   defp node_star_y(radius), do: elem(node_star_pos(radius), 1)
-
-  defp map_zoom(scale) when is_number(scale), do: Mapping.default_zoom() * scale / 100
-  defp map_zoom(_), do: Mapping.default_zoom()
 
   defp collapse_set(assigns, systems) do
     collapsed = Map.get(assigns, :collapsed_system_ids) || MapSet.new()
@@ -1204,13 +1201,6 @@ defmodule ZtripwireWeb.MapComponent do
 
   defp ship_label(occupant) do
     present(occupant[:ship_type_name]) || custom_ship_name(occupant[:ship_name])
-  end
-
-  defp custom_ship_name(name) do
-    case present(name) do
-      "/" -> nil
-      name -> name
-    end
   end
 
   defp node_activity(stats, system_id) do

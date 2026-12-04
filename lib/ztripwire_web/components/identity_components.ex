@@ -98,8 +98,8 @@ defmodule ZtripwireWeb.CharacterVisibilityComponents do
 
   defp portrait(_), do: "/images/alliance-default.png"
 
-  defp avatar_class("lg"), do: "w-12 rounded-xl"
-  defp avatar_class(_), do: "w-8 rounded-lg"
+  def avatar_class("lg"), do: "w-12 rounded-xl"
+  def avatar_class(_), do: "w-8 rounded-lg"
 
   defp ship_button_class("lg"),
     do:
@@ -124,6 +124,8 @@ end
 
 defmodule ZtripwireWeb.MaskAvatarComponents do
   use Phoenix.Component
+
+  import ZtripwireWeb.CharacterVisibilityComponents, only: [avatar_class: 1]
 
   alias Ztripwire.EveImages
 
@@ -159,9 +161,6 @@ defmodule ZtripwireWeb.MaskAvatarComponents do
     do: EveImages.alliance_logo(id, 64)
 
   def mask_image(_mask, _demo?), do: "/images/alliance-default.png"
-
-  defp avatar_class("lg"), do: "w-12 rounded-xl"
-  defp avatar_class(_), do: "w-8 rounded-lg"
 end
 
 defmodule ZtripwireWeb.PresenceHelpers do
