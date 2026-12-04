@@ -70,9 +70,11 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
   defp wh_links(connections) do
     Enum.flat_map(connections, fn {conn, from, to} ->
-      case hole_code(conn.hole_type) do
-        nil -> []
-        code -> [{{from.id, code}, dest_name(to)}, {{to.id, code}, dest_name(from)}]
+      if Mapping.gate_connection?(conn) do
+        []
+      else
+        code = hole_code(conn.hole_type)
+        [{{from.id, code}, dest_name(to)}, {{to.id, code}, dest_name(from)}]
       end
     end)
     |> Map.new()
@@ -89,16 +91,15 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
   defp wh_mass(connections) do
     Enum.reduce(connections, %{}, fn {conn, from, to}, acc ->
-      case hole_code(conn.hole_type) do
-        nil ->
-          acc
+      if Mapping.gate_connection?(conn) do
+        acc
+      else
+        code = hole_code(conn.hole_type)
+        mass = conn.mass_status || "stable"
 
-        code ->
-          mass = conn.mass_status || "stable"
-
-          acc
-          |> Map.put({from.id, code}, mass)
-          |> Map.put({to.id, code}, mass)
+        acc
+        |> Map.put({from.id, code}, mass)
+        |> Map.put({to.id, code}, mass)
       end
     end)
   end
@@ -491,15 +492,15 @@ defmodule ZtripwireWeb.SignaturesComponent do
   defp signature_cell(%{column: "name"} = assigns) do
     ~H"""
     <span
-      :if={wormhole_display(@sig)}
+      :if={@sig.site_type == "wormhole"}
       class="inline-flex items-center justify-center gap-1.5"
       title={@sig.type_name}
     >
       <span class="inline-block size-2 shrink-0 rounded-full bg-info"></span>
-      {wormhole_label(@sig, @wh_links)}
+      {wormhole_label(@sig, @wh_links) || "-"}
     </span>
     <a
-      :if={is_nil(wormhole_display(@sig)) and sig_link(@sig)}
+      :if={@sig.site_type != "wormhole" and sig_link(@sig)}
       href={sig_link(@sig)}
       target="_blank"
       rel="noopener noreferrer"
@@ -507,7 +508,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
     >
       {@sig.type_name}
     </a>
-    <span :if={is_nil(wormhole_display(@sig)) and is_nil(sig_link(@sig))}>
+    <span :if={@sig.site_type != "wormhole" and is_nil(sig_link(@sig))}>
       {@sig.type_name || "-"}
     </span>
     """
@@ -653,12 +654,14 @@ defmodule ZtripwireWeb.SignaturesComponent do
   defp sig_link(%{type_name: name}), do: SigParser.external_link(name)
   defp sig_link(_), do: nil
 
-  defp wormhole_label(sig, wh_links) do
+  defp wormhole_label(%{site_type: "wormhole"} = sig, wh_links) do
     case Map.get(wh_links, {sig.map_system_id, SigParser.wormhole_code(sig.type_name)}) do
       nil -> wormhole_display(sig)
       name -> name
     end
   end
+
+  defp wormhole_label(sig, _wh_links), do: sig.type_name
 
   defp wormhole_display(%{site_type: "wormhole", type_name: name})
        when is_binary(name) do

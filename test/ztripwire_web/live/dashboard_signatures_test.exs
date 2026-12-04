@@ -365,6 +365,71 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     refute html =~ ~s(>Anomaly</span>)
   end
 
+  test "global paste imports Tripwire table rows", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, _map, system} = setup_with_system(%{character: character}, "J231710")
+
+    seed_catalog([
+      %{solar_system_id: 2, name: "J212302", security: -1.0},
+      %{solar_system_id: 3, name: "J121921", security: -1.0},
+      %{solar_system_id: 4, name: "Tabbetzur", security: 0.0}
+    ])
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J231710")
+
+    view
+    |> render_click("global-paste", %{
+      "text" =>
+        "BMY-489,data,Unsecured Frontier Digital Nexus,Betus Prime,2026-12-03 07:07:26,172800,2026-12-05 07:07:26,D McRelic,2026-12-03 14:27:07\n" <>
+          "IRI-870,ore,Average Frontier Deposit,D McRelic,2026-12-03 14:42:03,172800,2026-12-05 14:42:03,D McRelic,2026-12-03 14:42:03\n" <>
+          "DIC-775,wormhole,H900,J231710,J212302,stable,stable,Scheweps,2026-12-03 18:26:30,86400,2026-12-04 18:26:30,Aurelia Naari,2026-12-03 19:39:07\n" <>
+          "GLX-056,wormhole,C247,J231710,J121921,critical,stable,Aurelia Naari,2026-12-03 18:27:40,57600,2026-12-04 10:27:40,Tripwire,2026-12-04 06:27:46\n" <>
+          "IYS-904,wormhole,null,J231710,Tabbetzur,stable,stable,jenny Laduko,2026-12-03 23:30:48,259200,2026-12-06 23:30:48,Alain Maulerant,2026-12-04 02:29:14\n" <>
+          "NXF-286,combat,Frontier Barracks,Alain Maulerant,2026-12-04 02:21:36,86400,2026-12-05 02:21:36,Alain Maulerant,2026-12-04 02:21:36"
+    })
+
+    html = render(view)
+    assert html =~ "Unsecured Frontier Digital Nexus"
+    assert html =~ "Average Frontier Deposit"
+    assert html =~ "Frontier Barracks"
+    assert html =~ "Tabbetzur"
+    assert html =~ ~s(>Data</span>)
+    assert html =~ ~s(>Ore</span>)
+    assert html =~ ~s(>Combat</span>)
+
+    signatures = Map.new(Mapping.list_signatures(system.id), &{&1.sig_id, &1})
+
+    assert signatures["BMY-489"].site_type == "data"
+    assert signatures["BMY-489"].type_name == "Unsecured Frontier Digital Nexus"
+    assert signatures["BMY-489"].life_length == 172_800
+    assert signatures["BMY-489"].inserted_at == ~U[2026-12-03 07:07:26Z]
+    assert signatures["IRI-870"].site_type == "ore"
+    assert signatures["DIC-775"].site_type == "wormhole"
+    assert signatures["DIC-775"].type_name == "H900"
+    assert signatures["DIC-775"].life_length == 86_400
+    assert signatures["IYS-904"].type_name == nil
+
+    dic = Mapping.get_system_by_solar(mask.id, 2)
+    glx = Mapping.get_system_by_solar(mask.id, 3)
+    iys = Mapping.get_system_by_solar(mask.id, 4)
+    assert dic && glx && iys
+
+    dic_connection = Mapping.connection_between(mask.id, system.id, dic.id)
+    assert dic_connection.hole_type == "H900"
+    assert dic_connection.time_status == "stable"
+    assert dic_connection.mass_status == "stable"
+
+    glx_connection = Mapping.connection_between(mask.id, system.id, glx.id)
+    assert glx_connection.hole_type == "C247"
+    assert glx_connection.time_status == "critical"
+    assert glx_connection.mass_status == "stable"
+
+    assert Mapping.connection_between(mask.id, system.id, iys.id)
+  end
+
   test "global paste rejects text over the size limit", %{
     conn: conn,
     character: character

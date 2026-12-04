@@ -15,6 +15,8 @@
 - `SECRET_KEY_BASE` is used as the session secret when `PHX_SECRET_KEY_BASE` is
   unset, and `ZTRIPWIRE_SDE_PATH` overrides the SDE archive location.
 - README badges for every supported database.
+- Signature paste accepts Tripwire table rows (comma-separated), importing site
+  types, scan and life timestamps, wormhole leads, and life/mass statuses.
 
 ### Changed
 

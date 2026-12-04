@@ -33,6 +33,53 @@ defmodule Ztripwire.SignaturesTest do
       assert parsed.category == :combat
     end
 
+    test "parses a Tripwire signature row" do
+      {:ok, parsed} =
+        Signatures.parse_line(
+          "BMY-489,data,Unsecured Frontier Digital Nexus,Betus Prime,2026-12-03 07:07:26,172800,2026-12-05 07:07:26,D McRelic,2026-12-03 14:27:07"
+        )
+
+      assert parsed.sig_id == "BMY-489"
+      assert parsed.category == :data
+      assert parsed.name == "Unsecured Frontier Digital Nexus"
+      assert parsed.life_length == 172_800
+      assert parsed.inserted_at == ~N[2026-12-03 07:07:26]
+      assert parsed.expires_at == ~N[2026-12-05 07:07:26]
+      assert parsed.source == :tripwire
+    end
+
+    test "parses a Tripwire wormhole row" do
+      {:ok, parsed} =
+        Signatures.parse_line(
+          "DIC-775,wormhole,H900,J231710,J212302,stable,stable,Scheweps,2026-12-03 18:26:30,86400,2026-12-04 18:26:30,Aurelia Naari,2026-12-03 19:39:07"
+        )
+
+      assert parsed.sig_id == "DIC-775"
+      assert parsed.category == :wormhole
+      assert parsed.name == "H900"
+      assert parsed.wormhole_type == "H900"
+      assert parsed.system_name == "J231710"
+      assert parsed.leads_to == "J212302"
+      assert parsed.time_status == "stable"
+      assert parsed.mass_status == "stable"
+      assert parsed.life_length == 86_400
+      assert parsed.inserted_at == ~N[2026-12-03 18:26:30]
+      assert parsed.expires_at == ~N[2026-12-04 18:26:30]
+      assert parsed.source == :tripwire
+    end
+
+    test "parses a Tripwire wormhole row with no known type" do
+      {:ok, parsed} =
+        Signatures.parse_line(
+          "IYS-904,wormhole,null,J231710,Tabbetzur,stable,stable,jenny Laduko,2026-12-03 23:30:48,259200,2026-12-06 23:30:48,Alain Maulerant,2026-12-04 02:29:14"
+        )
+
+      assert parsed.category == :wormhole
+      assert parsed.name == nil
+      assert parsed.wormhole_type == nil
+      assert parsed.leads_to == "Tabbetzur"
+    end
+
     test "extracts wormhole type codes and sets category" do
       {:ok, parsed} = Signatures.parse_line("GHI-789\tCosmic Signature\tUnstable Wormhole (Z647)")
       assert parsed.wormhole_type == "Z647"

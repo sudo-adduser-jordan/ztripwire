@@ -86,6 +86,15 @@ defmodule Ztripwire.Signatures do
   def parse_line(line) when is_binary(line) do
     trimmed = String.trim(line)
 
+    cond do
+      tripwire_row?(trimmed) -> parse_tripwire_row(trimmed)
+      true -> parse_scan_line(trimmed)
+    end
+  end
+
+  def parse_line(_), do: :error
+
+  defp parse_scan_line(trimmed) do
     case Regex.run(@id_regex, trimmed) do
       [_full, raw_id] ->
         sig_id = String.upcase(raw_id)
@@ -112,7 +121,134 @@ defmodule Ztripwire.Signatures do
     end
   end
 
-  def parse_line(_), do: :error
+  defp tripwire_row?(line) do
+    String.contains?(line, ",") and Regex.match?(~r/^[A-Za-z]{3}-[0-9]{3},/, line)
+  end
+
+  defp parse_tripwire_row(line) do
+    [raw_id, raw_type | rest] =
+      line
+      |> String.split(",")
+      |> Enum.map(&String.trim/1)
+
+    category = tripwire_category(raw_type)
+    sig_id = String.upcase(raw_id)
+
+    cond do
+      category == :wormhole and length(rest) >= 11 ->
+        [code, source, leads, life, mass, _created_by, inserted_at, life_length, expires_at | _] =
+          rest
+
+        {:ok,
+         %Parsed{
+           sig_id: sig_id,
+           kind: :signature,
+           name: tripwire_wormhole_name(code),
+           wormhole_type: tripwire_wormhole_code(code),
+           category: :wormhole,
+           leads_to: blank_to_nil(leads),
+           system_name: blank_to_nil(source),
+           life_length: positive_integer(life_length),
+           inserted_at: parse_tripwire_time(inserted_at),
+           expires_at: parse_tripwire_time(expires_at),
+           time_status: tripwire_time_status(life),
+           mass_status: tripwire_mass_status(mass),
+           source: :tripwire
+         }}
+
+      length(rest) >= 7 ->
+        [name, _created_by, inserted_at, life_length, expires_at | _] = rest
+
+        {:ok,
+         %Parsed{
+           sig_id: sig_id,
+           kind: :signature,
+           name: blank_to_nil(name),
+           category: category,
+           life_length: positive_integer(life_length),
+           inserted_at: parse_tripwire_time(inserted_at),
+           expires_at: parse_tripwire_time(expires_at),
+           source: :tripwire
+         }}
+
+      true ->
+        :error
+    end
+  end
+
+  defp tripwire_category(type) do
+    case String.downcase(type || "") do
+      "combat" -> :combat
+      "data" -> :data
+      "relic" -> :relic
+      "ore" -> :ore
+      "gas" -> :gas
+      "wormhole" -> :wormhole
+      "gate" -> :gate
+      _ -> :unknown
+    end
+  end
+
+  defp tripwire_wormhole_name(code) do
+    case blank_to_nil(code) do
+      value when value in [nil, "null", "nil"] -> nil
+      value -> value
+    end
+  end
+
+  defp tripwire_wormhole_code(code) do
+    case tripwire_wormhole_name(code) do
+      nil ->
+        nil
+
+      value ->
+        case wormhole_code(value) do
+          nil ->
+            if Regex.match?(~r/^[A-Z?][0-9?]{3}$/, String.upcase(value)), do: String.upcase(value)
+
+          found ->
+            found
+        end
+    end
+  end
+
+  defp tripwire_time_status(value) do
+    case String.downcase(value || "") do
+      "stable" -> "stable"
+      "critical" -> "critical"
+      "<1h" -> "<1h"
+      _ -> "stable"
+    end
+  end
+
+  defp tripwire_mass_status(value) do
+    case String.downcase(value || "") do
+      "stable" -> "stable"
+      "destab" -> "destab"
+      "critical" -> "critical"
+      _ -> "stable"
+    end
+  end
+
+  defp parse_tripwire_time(value) do
+    case blank_to_nil(value) do
+      value when value in [nil, "null", "nil"] ->
+        nil
+
+      value ->
+        case NaiveDateTime.from_iso8601(String.replace(value, " ", "T")) do
+          {:ok, parsed} -> NaiveDateTime.truncate(parsed, :second)
+          _ -> nil
+        end
+    end
+  end
+
+  defp positive_integer(value) do
+    case Integer.parse(to_string(value || "")) do
+      {number, ""} when number > 0 -> number
+      _ -> nil
+    end
+  end
 
   def life_left(created_at, life_length \\ default_life_length(), now \\ DateTime.utc_now()) do
     created_at
@@ -133,13 +269,17 @@ defmodule Ztripwire.Signatures do
   def life_status(_seconds_left), do: :stable
 
   def scan_insert_attrs(entry, now \\ now_naive()) do
+    inserted_at = Map.get(entry, :inserted_at) || now
+    life_length = Map.get(entry, :life_length) || default_life_length()
+
     %{
       sig_id: entry.sig_id,
       kind: kind_string(entry.kind),
       type_name: entry.name || entry.wormhole_type,
       site_type: site_type_string(entry.category),
-      life_length: default_life_length(),
-      expires_at: scan_expires_at(entry.category, now)
+      life_length: life_length,
+      inserted_at: inserted_at,
+      expires_at: Map.get(entry, :expires_at) || scan_expires_at(entry.category, inserted_at)
     }
   end
 
@@ -151,6 +291,16 @@ defmodule Ztripwire.Signatures do
     existing_name = Map.get(existing, :type_name)
 
     cond do
+      Map.get(entry, :source) == :tripwire ->
+        %{
+          kind: kind,
+          site_type: site_type,
+          type_name: name,
+          life_length: Map.get(entry, :life_length) || Map.get(existing, :life_length),
+          inserted_at: Map.get(entry, :inserted_at) || Map.get(existing, :inserted_at),
+          expires_at: Map.get(entry, :expires_at) || Map.get(existing, :expires_at)
+        }
+
       existing_type == "wormhole" ->
         :skip
 

@@ -907,7 +907,10 @@ defmodule ZtripwireWeb.DashboardLive do
             {{added, updated}, data} =
               Data.upsert_signatures(data(socket), system, entries, socket.assigns.character)
 
-            socket = put_data(socket, data)
+            socket =
+              socket
+              |> put_data(data)
+              |> link_tripwire_wormholes(system, entries)
 
             {{dropped, linked, hidden}, data} =
               Data.sync_map_after_signature_change(data(socket), system, [])
@@ -933,6 +936,7 @@ defmodule ZtripwireWeb.DashboardLive do
 
             {:noreply,
              socket
+             |> reload_map()
              |> reload_map_from_sync(dropped, linked, hidden)
              |> reload_signatures()
              |> maybe_match_flash(added, updated)
@@ -945,6 +949,50 @@ defmodule ZtripwireWeb.DashboardLive do
              |> assign(:stale_system_id, nil)
              |> put_flash(:error, message)}
         end
+    end
+  end
+
+  defp link_tripwire_wormholes(socket, system, entries) do
+    entries
+    |> Enum.filter(&(&1.source == :tripwire and &1.category == :wormhole))
+    |> Enum.reduce(socket, &link_tripwire_wormhole(&2, system, &1))
+  end
+
+  defp link_tripwire_wormhole(socket, system, entry) do
+    with name when is_binary(name) and name != "" <- entry.leads_to,
+         %{solar_system_id: solar, name: target_name} <- Systems.Catalog.find(name),
+         true <- is_integer(solar) and solar != system.solar_system_id do
+      case Data.ensure_chain_system(
+             data(socket),
+             socket.assigns.map,
+             %{solar_system_id: solar, name: target_name}
+           ) do
+        {{:ok, target, _created?}, data} ->
+          socket = put_data(socket, data)
+
+          connection_attrs = %{
+            hole_type: entry.wormhole_type,
+            mass_status: entry.mass_status || "stable",
+            time_status: entry.time_status || "stable",
+            source: "tripwire"
+          }
+
+          case Data.upsert_connection(
+                 data(socket),
+                 socket.assigns.map.mask_id,
+                 system.id,
+                 target.id,
+                 connection_attrs
+               ) do
+            {{:ok, _connection, _created?}, data} -> put_data(socket, data)
+            {_error, data} -> put_data(socket, data)
+          end
+
+        {_error, data} ->
+          put_data(socket, data)
+      end
+    else
+      _ -> socket
     end
   end
 
