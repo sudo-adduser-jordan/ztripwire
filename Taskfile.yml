@@ -402,12 +402,18 @@ tasks:
         vars: {TARGET_ENV: dev}
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mkdir -p logs/test logs/errors priv/sde{{.RESET}}"
       - mkdir -p logs/test logs/errors priv/sde
+      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix deps.get{{.RESET}}"
+      - mix deps.get
+      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix assets.setup{{.RESET}}"
+      - mix assets.setup
+      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}npm ci in assets when node_modules is missing{{.RESET}}"
+      - test -d assets/node_modules || npm ci --prefix assets
       - task: sde
         vars: {TAG: dev}
       - task: db:compile
         vars: {DB_ENV: dev}
-      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix ecto.migrate{{.RESET}}"
-      - mix ecto.migrate
+      - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix ecto.setup{{.RESET}}"
+      - mix ecto.setup
       - echo -e "{{.BLUE}}[dev]{{.RESET}} {{.CYAN}}mix ztripwire.extract_sde{{.RESET}}"
       - |
         mix ztripwire.extract_sde || echo -e "{{.YELLOW}}[dev]{{.RESET}} SDE extract failed; reading the archive at boot"
