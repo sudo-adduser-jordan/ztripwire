@@ -329,6 +329,8 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert html =~ "AWM-472"
     assert html =~ "DDG-303"
     assert html =~ "Guristas Refuge"
+    assert html =~ ~s(>Combat</span>)
+    refute html =~ ~s(>Anomaly</span>)
 
     assert [awm, ddg] = Enum.sort_by(Mapping.list_signatures(system.id), & &1.sig_id)
 
@@ -341,6 +343,26 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert ddg.kind == "anomaly"
     assert ddg.site_type == "combat"
     assert ddg.type_name == "Guristas Refuge"
+  end
+
+  test "global paste labels ore anomalies by site type", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J150321")
+
+    view
+    |> render_click("global-paste", %{
+      "text" => "JUQ-249\tCosmic Anomaly\tOre Site\tMedium Arkonor and Bistot Deposit"
+    })
+
+    html = render(view)
+    assert html =~ "Medium Arkonor and Bistot Deposit"
+    assert html =~ ~s(>Ore</span>)
+    refute html =~ ~s(>Anomaly</span>)
   end
 
   test "global paste rejects text over the size limit", %{

@@ -45,6 +45,8 @@
 - Adding or pasting signatures while a known-space character node or favorite leaf
   is selected now resolves the real solar system instead of attempting to write to
   the ephemeral node and crashing with a foreign-key constraint error.
+- Ore and combat anomalies show their site type instead of the generic "Anomaly"
+  label.
 
 ## 0.0.1 — 2026-11-30
 

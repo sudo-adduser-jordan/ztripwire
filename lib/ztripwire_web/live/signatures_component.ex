@@ -673,14 +673,11 @@ defmodule ZtripwireWeb.SignaturesComponent do
   defp kind_label(%{kind: "anomaly"}), do: "Anomaly"
   defp kind_label(_), do: "Signature"
 
-  defp site_label(%{kind: "anomaly"}), do: "Anomaly"
-
   defp site_label(%{site_type: type}) when type in ~w(combat data relic ore gas wormhole gate),
     do: String.capitalize(type)
 
   defp site_label(sig), do: kind_label(sig)
 
-  defp site_badge(%{kind: "anomaly"}), do: "badge-neutral"
   defp site_badge(%{site_type: "wormhole"}), do: "badge-info"
   defp site_badge(%{site_type: "combat"}), do: "badge-error"
   defp site_badge(%{site_type: "data"}), do: "badge-warning"
@@ -688,6 +685,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
   defp site_badge(%{site_type: "ore"}), do: "badge-accent"
   defp site_badge(%{site_type: "gas"}), do: "badge-success"
   defp site_badge(%{site_type: "gate"}), do: "badge-primary"
+  defp site_badge(%{kind: "anomaly"}), do: "badge-neutral"
   defp site_badge(_), do: "badge-ghost"
 
   defp scan_icon(%{site_type: type}) when type in ~w(combat data relic ore gas wormhole gate),
