@@ -133,7 +133,7 @@ task remove      # rm -rf _build deps assets/node_modules priv/static/assets cov
 task secrets     # generate dev/prod keys under priv/secrets/<env>
 task setup       # install, secrets, log dirs, SDE download, wormhole data, ecto.setup, extract_sde, assets.build
 task migrate     # dev + test migrations, secrets, backfill, extract_sde
-task dev         # stop, secrets, deps.get, assets.setup, npm ci when missing, SDE refresh, ecto.setup, extract_sde, mix phx.server on port 4000
+task dev         # stop, secrets, deps.get, assets.setup, npm ci when missing, SDE refresh, ecto.setup, extract_sde, asset build, mix phx.server on port 4000
 task start       # stop, SDE refresh, prod migrate/backfill/extract, assets, digest, detached prod server
 task stop        # stop every server bound to this directory
 task test        # mix test
