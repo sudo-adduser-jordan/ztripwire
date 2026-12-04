@@ -412,7 +412,10 @@ defmodule ZtripwireWeb.DashboardLive do
 
     cond do
       system_name ->
-        case Enum.find(systems, &(String.downcase(&1.name) == String.downcase(system_name))) do
+        case Enum.find(
+               systems,
+               &(&1.id > 0 and String.downcase(&1.name) == String.downcase(system_name))
+             ) do
           %{id: id} ->
             socket = expand_hidden_selection(socket, id)
 
@@ -3303,7 +3306,10 @@ defmodule ZtripwireWeb.DashboardLive do
   defp chart_chain_system(socket) do
     case socket.assigns[:chart_system] do
       %{solar_system_id: solar} when is_integer(solar) ->
-        Enum.find(socket.assigns[:systems] || [], &(&1.solar_system_id == solar))
+        Enum.find(
+          socket.assigns[:systems] || [],
+          &(&1.id > 0 and &1.solar_system_id == solar)
+        )
 
       _ ->
         nil
@@ -3335,7 +3341,7 @@ defmodule ZtripwireWeb.DashboardLive do
       %{solar_system_id: solar, name: name} = chart
       when is_integer(solar) and solar > 0 and is_binary(name) and name != "" ->
         cond do
-          Enum.any?(systems, &(&1.solar_system_id == solar)) ->
+          Enum.any?(systems, &(&1.id > 0 and &1.solar_system_id == solar)) ->
             :not_promotable
 
           kspace_solar?(solar) ->
@@ -3354,7 +3360,10 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp gate_route(systems, solar) do
-    targets = Map.new(systems, &{&1.solar_system_id, &1})
+    targets =
+      systems
+      |> Enum.filter(&(&1.id > 0))
+      |> Map.new(&{&1.solar_system_id, &1})
 
     if map_size(targets) == 0 or not Systems.Gates.loaded?() do
       nil
@@ -4663,7 +4672,7 @@ defmodule ZtripwireWeb.DashboardLive do
       system =
           Enum.find(
             socket.assigns.systems,
-            &(String.downcase(&1.name || "") == String.downcase(name))
+            &(&1.id > 0 and String.downcase(&1.name || "") == String.downcase(name))
           ) ->
         {:system, system}
 

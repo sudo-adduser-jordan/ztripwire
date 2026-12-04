@@ -40,6 +40,12 @@
 - Common theme section in Settings → Themes with Nord, Dracula, Gruvbox, Tokyo Night,
   Catppuccin, One Dark, Solarized Dark and Everforest color schemes.
 
+### Fixed
+
+- Adding or pasting signatures while a known-space character node or favorite leaf
+  is selected now resolves the real solar system instead of attempting to write to
+  the ephemeral node and crashing with a foreign-key constraint error.
+
 ## 0.0.1 — 2026-11-30
 
 First release.

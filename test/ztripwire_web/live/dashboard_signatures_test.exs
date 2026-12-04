@@ -33,6 +33,53 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert [%Mapping.Signature{sig_id: "QWE-123"}] = Mapping.list_signatures(system.id)
   end
 
+  test "adding a signature on a known-space character node promotes the real system", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, map, _home} = setup_with_system(%{character: character}, "J150321")
+    seed_catalog([%{solar_system_id: 30_000_142, name: "Jita", security: 0.9}])
+
+    {:ok, other} = Accounts.upsert_character(%{eve_id: 42_500, name: "Alt Pilot"})
+
+    session =
+      Plug.Test.init_test_session(conn, %{
+        "current_user" => %{"id" => character.eve_id, "name" => character.name},
+        "character_ids" => [character.eve_id, other.eve_id]
+      })
+
+    Ztripwire.Tracking.Presence.put(other.eve_id, %{
+      solar_system_id: 30_000_142,
+      system_name: "Jita",
+      character_on_chain: true
+    })
+
+    Ztripwire.Tracking.Presence.add_viewer(other.eve_id, self(), %{
+      mask_id: mask.id,
+      map_id: map.id
+    })
+
+    {:ok, _} = Settings.update(character, %{show_all: true})
+
+    {:ok, view, _html} = live(session, ~p"/Jita")
+    assert has_element?(view, "#node--30000142[data-ephemeral='true']")
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{"sig_id" => "JIT-001", "kind" => "signature", "site_type" => "unknown"}
+    })
+
+    jita = Mapping.get_system_by_solar(mask.id, 30_000_142)
+    assert jita
+    assert [%Mapping.Signature{sig_id: "JIT-001"}] = Mapping.list_signatures(jita.id)
+    refute render(view) =~ "sig-modal"
+  end
+
   test "saving a gate signature generates a permanent gate without an ID entry", %{
     conn: conn,
     character: character
