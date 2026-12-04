@@ -201,8 +201,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     send(
       view.pid,
-      {:topbar_loaded,
-       character.eve_id,
+      {:topbar_loaded, character.eve_id,
        %{
          tq_online: true,
          tq_players: 1000,
