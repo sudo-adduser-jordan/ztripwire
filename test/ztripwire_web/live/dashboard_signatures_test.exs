@@ -369,7 +369,7 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     conn: conn,
     character: character
   } do
-    {mask, _map, system} = setup_with_system(%{character: character}, "J231710")
+    {mask, map, system} = setup_with_system(%{character: character}, "J231710")
 
     seed_catalog([
       %{solar_system_id: 2, name: "J212302", security: -1.0},
@@ -416,6 +416,12 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     glx = Mapping.get_system_by_solar(mask.id, 3)
     iys = Mapping.get_system_by_solar(mask.id, 4)
     assert dic && glx && iys
+
+    positions = Mapping.view_positions(map)
+    assert positions[dic.id]
+    assert positions[glx.id]
+    assert positions[iys.id]
+    refute positions[dic.id] == positions[glx.id]
 
     dic_connection = Mapping.connection_between(mask.id, system.id, dic.id)
     assert dic_connection.hole_type == "H900"
@@ -844,6 +850,45 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
 
     refute has_element?(view, "#delete-selected-signatures")
 
+    view |> element("#signatures-table") |> render_hook("delete-selected", %{})
+
+    assert render(view) =~ "Deleted 2 signatures"
+    assert Mapping.list_signatures(system.id) == []
+  end
+
+  test "bulk deleting every signature handles multiple same-code connections", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, other_a} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+
+    {:ok, other_b} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 3, name: "J150323"})
+
+    {:ok, _, _} = Mapping.upsert_connection(mask.id, system.id, other_a.id, %{hole_type: "F216"})
+    {:ok, _, _} = Mapping.upsert_connection(mask.id, system.id, other_b.id, %{hole_type: "F216"})
+
+    {:ok, _first} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "AAA-311", site_type: "wormhole", type_name: "Unstable Wormhole (F216)"},
+        character
+      )
+
+    {:ok, _second} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "BBB-312", site_type: "wormhole", type_name: nil},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J150321")
+
+    view |> element("#signatures-table") |> render_hook("select-all", %{})
     view |> element("#signatures-table") |> render_hook("delete-selected", %{})
 
     assert render(view) =~ "Deleted 2 signatures"

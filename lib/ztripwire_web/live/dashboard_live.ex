@@ -953,9 +953,19 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp link_tripwire_wormholes(socket, system, entries) do
-    entries
-    |> Enum.filter(&(&1.source == :tripwire and &1.category == :wormhole))
-    |> Enum.reduce(socket, &link_tripwire_wormhole(&2, system, &1))
+    {socket, linked?} =
+      entries
+      |> Enum.filter(&(&1.source == :tripwire and &1.category == :wormhole))
+      |> Enum.reduce({socket, false}, fn entry, {socket, linked?} ->
+        {socket, entry_linked?} = link_tripwire_wormhole(socket, system, entry)
+        {socket, linked? or entry_linked?}
+      end)
+
+    if linked? do
+      apply_tree_layout(socket, socket.assigns.map_layout || "top")
+    else
+      socket
+    end
   end
 
   defp link_tripwire_wormhole(socket, system, entry) do
@@ -984,15 +994,15 @@ defmodule ZtripwireWeb.DashboardLive do
                  target.id,
                  connection_attrs
                ) do
-            {{:ok, _connection, _created?}, data} -> put_data(socket, data)
-            {_error, data} -> put_data(socket, data)
+            {{:ok, _connection, _created?}, data} -> {put_data(socket, data), true}
+            {_error, data} -> {put_data(socket, data), false}
           end
 
         {_error, data} ->
-          put_data(socket, data)
+          {put_data(socket, data), false}
       end
     else
-      _ -> socket
+      _ -> {socket, false}
     end
   end
 

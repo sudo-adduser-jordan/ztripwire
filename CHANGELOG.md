@@ -49,6 +49,14 @@
   the ephemeral node and crashing with a foreign-key constraint error.
 - Ore and combat anomalies show their site type instead of the generic "Anomaly"
   label.
+- Deleting signatures no longer crashes when a system has several connections
+  with the same wormhole code. Deleting unknown-code holes also drops their
+  connections.
+- Pasting wormhole signatures no longer auto-creates extra links when the source
+  system already has a real connection for that code, and orphaned Tripwire links
+  are pruned during the post-paste sync.
+- Tripwire pastes lay out newly added systems immediately instead of waiting for
+  the next page load.
 
 ## 0.0.1 — 2026-11-30
 

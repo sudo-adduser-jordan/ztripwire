@@ -968,6 +968,134 @@ defmodule Ztripwire.MappingTest do
     assert Mapping.list_signatures(b.id) == []
   end
 
+  test "delete_signature/2 handles several connections with the same code", %{mask: mask} do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_109, name: "Several"})
+    {:ok, map} = Mapping.create_map(%{name: "Several", mask_id: mask.id})
+
+    {:ok, a} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_561, name: "J500061"})
+    {:ok, b} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_562, name: "J500062"})
+    {:ok, c} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_563, name: "J500063"})
+
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, a.id, b.id, %{hole_type: "F216"})
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, a.id, c.id, %{hole_type: "F216"})
+
+    attrs = %{site_type: "wormhole", type_name: "Unstable Wormhole (F216)"}
+
+    {:ok, sig_a} =
+      Mapping.create_signature(a, Map.put(attrs, :sig_id, "AAA-561"), character)
+
+    {:ok, _sig_b} =
+      Mapping.create_signature(b, Map.put(attrs, :sig_id, "BBB-562"), character)
+
+    {:ok, _sig_c} =
+      Mapping.create_signature(c, Map.put(attrs, :sig_id, "CCC-563"), character)
+
+    assert {:ok, _} = Mapping.delete_signature(sig_a, character)
+    assert Mapping.list_signatures(a.id) == []
+  end
+
+  test "deleting an unknown wormhole signature drops its untyped connection", %{mask: mask} do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_110, name: "Untyped"})
+    {:ok, map} = Mapping.create_map(%{name: "Untyped", mask_id: mask.id})
+
+    {:ok, a} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_581, name: "J500081"})
+    {:ok, b} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_582, name: "J500082"})
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, a.id, b.id, %{source: "tripwire"})
+
+    {:ok, sig} =
+      Mapping.create_signature(
+        a,
+        %{sig_id: "AAA-581", site_type: "wormhole", type_name: nil},
+        character
+      )
+
+    {:ok, _} = Mapping.delete_signature(sig, character)
+    Mapping.sync_map_after_signature_change(a, [sig])
+
+    assert is_nil(Mapping.connection_between(map.mask_id, a.id, b.id))
+  end
+
+  test "deleting an unknown placeholder wormhole signature drops its placeholder connection", %{
+    mask: mask
+  } do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_111, name: "Placeholder"})
+    {:ok, map} = Mapping.create_map(%{name: "Placeholder", mask_id: mask.id})
+
+    {:ok, a} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_591, name: "J500091"})
+    {:ok, b} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_592, name: "J500092"})
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, a.id, b.id, %{hole_type: "????"})
+
+    {:ok, sig} =
+      Mapping.create_signature(
+        a,
+        %{sig_id: "AAA-591", site_type: "wormhole", type_name: "????"},
+        character
+      )
+
+    {:ok, _} = Mapping.delete_signature(sig, character)
+    Mapping.sync_map_after_signature_change(a, [sig])
+
+    assert is_nil(Mapping.connection_between(map.mask_id, a.id, b.id))
+  end
+
+  test "sync_map_after_signature_change/2 prunes unbacked Tripwire connections", %{mask: mask} do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_112, name: "Prune"})
+    {:ok, map} = Mapping.create_map(%{name: "Prune", mask_id: mask.id})
+
+    {:ok, a} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_601, name: "J500101"})
+    {:ok, b} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_602, name: "J500102"})
+    {:ok, c} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_603, name: "J500103"})
+
+    {:ok, _, _} =
+      Mapping.upsert_connection(map.mask_id, a.id, b.id, %{
+        hole_type: "F216",
+        source: "tripwire"
+      })
+
+    {:ok, _, _} =
+      Mapping.upsert_connection(map.mask_id, a.id, c.id, %{
+        hole_type: "N968",
+        source: "tripwire"
+      })
+
+    {:ok, _sig} =
+      Mapping.create_signature(
+        a,
+        %{sig_id: "AAA-601", site_type: "wormhole", type_name: "Unstable Wormhole (F216)"},
+        character
+      )
+
+    Mapping.sync_map_after_signature_change(a, [])
+
+    assert Mapping.connection_between(map.mask_id, a.id, b.id)
+    assert is_nil(Mapping.connection_between(map.mask_id, a.id, c.id))
+  end
+
+  test "auto_link_wormholes/2 keeps an existing real connection for the same code", %{mask: mask} do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_110, name: "No Loop"})
+    {:ok, map} = Mapping.create_map(%{name: "No Loop", mask_id: mask.id})
+
+    {:ok, a} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_571, name: "J500071"})
+    {:ok, b} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_572, name: "J500072"})
+    {:ok, c} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_573, name: "J500073"})
+
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, a.id, b.id, %{hole_type: "F216"})
+
+    attrs = %{site_type: "wormhole", type_name: "Unstable Wormhole (F216)"}
+
+    {:ok, _sig_a} =
+      Mapping.create_signature(a, Map.put(attrs, :sig_id, "AAA-571"), character)
+
+    {:ok, _sig_c} =
+      Mapping.create_signature(c, Map.put(attrs, :sig_id, "CCC-573"), character)
+
+    Mapping.auto_link_wormholes(a)
+
+    assert Mapping.connection_between(map.mask_id, a.id, b.id)
+    assert is_nil(Mapping.connection_between(map.mask_id, a.id, c.id))
+    assert length(Mapping.list_connections(map.mask_id)) == 1
+  end
+
   test "ensure_unknown_nodes/1 creates an empty node for an unmapped wormhole", %{mask: mask} do
     {:ok, character} = Accounts.upsert_character(%{eve_id: 99_108, name: "Unknowns"})
     {:ok, map} = Mapping.create_map(%{name: "Unknowns", mask_id: mask.id})

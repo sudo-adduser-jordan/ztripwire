@@ -683,7 +683,9 @@ defmodule Ztripwire.Mapping do
     result =
       Repo.transaction(fn ->
         dropped = drop_connections_for_signatures(system, deleted_signatures)
-        linked = auto_link_wormholes(system, dropped_pair_keys(dropped))
+        orphaned = drop_orphan_tripwire_connections(system)
+        excluded = Elixir.MapSet.union(dropped_pair_keys(dropped), dropped_pair_keys(orphaned))
+        linked = auto_link_wormholes(system, excluded)
 
         _ = ensure_unknown_nodes(system)
         delete_unlinked_unknowns(system.mask_id)
@@ -691,12 +693,14 @@ defmodule Ztripwire.Mapping do
         candidates =
           (dropped
            |> Enum.flat_map(fn {conn, _, _} -> [conn.from_system_id, conn.to_system_id] end)) ++
+            (orphaned
+             |> Enum.flat_map(fn {conn, _, _} -> [conn.from_system_id, conn.to_system_id] end)) ++
             (linked |> Enum.flat_map(fn conn -> [conn.from_system_id, conn.to_system_id] end))
 
         orphans = hide_orphan_systems(system.mask_id, Enum.uniq(candidates))
         hidden = orphans + hide_detached_systems(system.mask_id)
 
-        {length(dropped), length(linked), hidden}
+        {length(dropped) + length(orphaned), length(linked), hidden}
       end)
 
     case result do
@@ -708,6 +712,23 @@ defmodule Ztripwire.Mapping do
   def drop_connections_for_signatures(%MapSystem{} = system, deleted_signatures) do
     codes = deleted_codes(deleted_signatures)
 
+    unknown =
+      deleted_signatures
+      |> Enum.filter(&(&1.site_type == "wormhole"))
+      |> Enum.map(&unknown_hole_key/1)
+      |> Enum.reject(&is_nil/1)
+      |> Elixir.MapSet.new()
+
+    remaining =
+      system.id
+      |> list_signatures()
+      |> Enum.filter(&(&1.site_type == "wormhole"))
+      |> Enum.map(&unknown_hole_key/1)
+      |> Enum.reject(&is_nil/1)
+      |> Elixir.MapSet.new()
+
+    codes = Elixir.MapSet.union(codes, Elixir.MapSet.difference(unknown, remaining))
+
     if Elixir.MapSet.size(codes) == 0 do
       []
     else
@@ -715,9 +736,50 @@ defmodule Ztripwire.Mapping do
       |> list_connections_with_endpoints()
       |> Enum.filter(fn {conn, from, to} ->
         (from.id == system.id or to.id == system.id) and
-          Elixir.MapSet.member?(codes, String.upcase(to_string(conn.hole_type || "")))
+          Elixir.MapSet.member?(codes, normalize_hole_type(conn.hole_type))
       end)
       |> tap(fn dropping -> Enum.each(dropping, fn {conn, _, _} -> Repo.delete(conn) end) end)
+    end
+  end
+
+  defp unknown_hole_key(signature) do
+    case SigParser.wormhole_code(signature.type_name) do
+      nil -> normalize_hole_type(signature.type_name)
+      _code -> nil
+    end
+  end
+
+  defp normalize_hole_type(nil), do: ""
+
+  defp normalize_hole_type(value) do
+    value |> to_string() |> String.trim() |> String.upcase()
+  end
+
+  defp drop_orphan_tripwire_connections(%MapSystem{} = system) do
+    system.mask_id
+    |> list_connections_with_endpoints()
+    |> Enum.filter(fn {conn, from, to} ->
+      conn.source == "tripwire" and
+        (from.id == system.id or to.id == system.id) and
+        not hole_backed?(conn, from, to)
+    end)
+    |> tap(fn dropping -> Enum.each(dropping, fn {conn, _, _} -> Repo.delete(conn) end) end)
+  end
+
+  defp hole_backed?(connection, from, to) do
+    key = normalize_hole_type(connection.hole_type)
+
+    Enum.any?([from, to], fn system ->
+      system.id
+      |> list_signatures()
+      |> Enum.any?(&(&1.site_type == "wormhole" and signature_hole_key(&1) == key))
+    end)
+  end
+
+  defp signature_hole_key(signature) do
+    case SigParser.wormhole_code(signature.type_name) do
+      nil -> normalize_hole_type(signature.type_name)
+      code -> normalize_hole_type(code)
     end
   end
 
@@ -735,6 +797,7 @@ defmodule Ztripwire.Mapping do
     system.id
     |> list_signatures()
     |> Enum.filter(&(&1.site_type == "wormhole"))
+    |> Enum.filter(&auto_link_candidate?(system, &1))
     |> Enum.flat_map(&link_targets(&1, others))
     |> Enum.uniq_by(& &1.map_system_id)
     |> Enum.reject(fn target ->
@@ -919,6 +982,19 @@ defmodule Ztripwire.Mapping do
     do: Layout.cycle_connection_ids(connections, root_id)
 
   defdelegate drawn_connections(connections), to: Ztripwire.Mapping.Layout
+
+  defp auto_link_candidate?(system, signature) do
+    case SigParser.wormhole_code(signature.type_name) do
+      nil ->
+        false
+
+      code ->
+        case connection_for_code(system, code) do
+          nil -> true
+          connection -> placeholder_endpoint?(connection, system.id)
+        end
+    end
+  end
 
   defp deleted_codes(signatures) do
     Ztripwire.Mapping.Links.deleted_codes(signatures)
@@ -1199,12 +1275,11 @@ defmodule Ztripwire.Mapping do
   defp paired_signatures(_signature), do: []
 
   defp connection_for_code(system, code) do
-    Repo.one(
-      from(c in MapConnection,
-        where:
-          c.mask_id == ^system.mask_id and c.hole_type == ^code and
-            (c.from_system_id == ^system.id or c.to_system_id == ^system.id)
-      )
+    system.mask_id
+    |> list_connections()
+    |> Enum.find(
+      &(&1.hole_type == code and
+          (&1.from_system_id == system.id or &1.to_system_id == system.id))
     )
   end
 
