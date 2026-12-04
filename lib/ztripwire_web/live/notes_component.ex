@@ -142,27 +142,38 @@ defmodule ZtripwireWeb.NotesComponent do
         {:noreply, put_flash(socket, :error, "Select a note to edit")}
 
       id ->
-        comment = Mapping.get_comment!(id)
-
-        with true <- body != "",
-             {:ok, _} <- Mapping.update_comment(comment, %{body: body}, socket.assigns.character) do
-          send(self(), {:comments_updated, comment.map_system_id})
-
-          {:noreply,
-           socket
-           |> assign(:editing_comment_id, nil)
-           |> assign(:edit_body, "")
-           |> assign(:comments, Mapping.list_comments(comment.map_system_id))}
-        else
-          false ->
-            {:noreply,
-             socket |> assign(:edit_body, body) |> put_flash(:error, "Comment cannot be empty")}
-
-          {:error, changeset} ->
+        case Mapping.get_comment(id) do
+          nil ->
             {:noreply,
              socket
-             |> assign(:edit_body, body)
-             |> put_flash(:error, changeset_message(changeset))}
+             |> assign(:editing_comment_id, nil)
+             |> assign(:edit_body, "")
+             |> put_flash(:error, "That note no longer exists")}
+
+          comment ->
+            with true <- body != "",
+                 {:ok, _} <-
+                   Mapping.update_comment(comment, %{body: body}, socket.assigns.character) do
+              send(self(), {:comments_updated, comment.map_system_id})
+
+              {:noreply,
+               socket
+               |> assign(:editing_comment_id, nil)
+               |> assign(:edit_body, "")
+               |> assign(:comments, Mapping.list_comments(comment.map_system_id))}
+            else
+              false ->
+                {:noreply,
+                 socket
+                 |> assign(:edit_body, body)
+                 |> put_flash(:error, "Comment cannot be empty")}
+
+              {:error, changeset} ->
+                {:noreply,
+                 socket
+                 |> assign(:edit_body, body)
+                 |> put_flash(:error, changeset_message(changeset))}
+            end
         end
     end
   end
@@ -187,12 +198,17 @@ defmodule ZtripwireWeb.NotesComponent do
         {:noreply, socket}
 
       comment ->
-        {:ok, _} = Mapping.delete_comment(comment, socket.assigns.character)
-        send(self(), {:comments_updated, comment.map_system_id})
+        case Mapping.delete_comment(comment, socket.assigns.character) do
+          {:ok, _} ->
+            send(self(), {:comments_updated, comment.map_system_id})
 
-        socket = close_editor(socket, comment)
+            socket = close_editor(socket, comment)
 
-        {:noreply, assign(socket, :comments, Mapping.list_comments(comment.map_system_id))}
+            {:noreply, assign(socket, :comments, Mapping.list_comments(comment.map_system_id))}
+
+          {:error, changeset} ->
+            {:noreply, put_flash(socket, :error, changeset_message(changeset))}
+        end
     end
   end
 

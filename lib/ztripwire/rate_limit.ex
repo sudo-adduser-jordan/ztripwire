@@ -9,7 +9,8 @@ defmodule Ztripwire.RateLimit do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
 
-  def hit(bucket, key, limit, window_ms) do
+  def hit(bucket, key, limit, window_ms)
+      when is_integer(limit) and limit > 0 and is_integer(window_ms) and window_ms > 0 do
     now = System.monotonic_time(:millisecond)
     window_start = now - Integer.mod(now, window_ms)
     entry = {bucket, key, window_start}
@@ -24,6 +25,17 @@ defmodule Ztripwire.RateLimit do
     ArgumentError ->
       report_unavailable(bucket)
       {:ok, limit}
+  end
+
+  def hit(bucket, _key, limit, _window_ms) do
+    Ztripwire.Log.error(%{
+      event: "rate_limit_invalid_args",
+      bucket: bucket,
+      limit: limit,
+      outcome: "error"
+    })
+
+    {:error, 0}
   end
 
   defp report_unavailable(bucket) do

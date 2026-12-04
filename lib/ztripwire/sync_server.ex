@@ -88,7 +88,7 @@ defmodule Ztripwire.SyncServer do
     esi_opts = Keyword.merge([refresh: true], opts)
 
     case ESI.get_character(character.eve_id, esi_opts) do
-      {:ok, %{"corporation_id" => corporation_id} = body} ->
+      {:ok, %{"corporation_id" => corporation_id} = body} when is_integer(corporation_id) ->
         corporation_name =
           case ESI.get_corporation(corporation_id, esi_opts) do
             {:ok, %{"name" => name}} -> name
@@ -102,6 +102,9 @@ defmodule Ztripwire.SyncServer do
           alliance_id: body["alliance_id"]
         })
         |> Repo.update()
+
+      {:ok, body} ->
+        {:error, {:missing_corporation_id, body}}
 
       {:error, reason} ->
         {:error, reason}

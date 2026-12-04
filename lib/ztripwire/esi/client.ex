@@ -18,23 +18,31 @@ defmodule Ztripwire.ESI.Client do
     request(:get, path, opts)
   end
 
-  def request(method, path, opts \\ []) do
+  def request(method, path, opts \\ [])
+
+  def request(:get, path, opts) do
     subject = Keyword.get(opts, :subject, :public)
     source = Keyword.get(opts, :source, :interactive)
-    key = {method, path, subject}
+    key = {:get, path, subject}
     now = now_ms()
 
     case cached(key, now, opts) do
       {:fresh, body, ttl_ms} ->
-        log_cache_hit(method, path, subject, source, ttl_ms)
+        log_cache_hit(:get, path, subject, source, ttl_ms)
         {:ok, body}
 
       {:stale, entry} ->
-        perform(method, path, key, entry, opts)
+        perform(:get, path, key, entry, opts)
 
       :miss ->
-        perform(method, path, key, nil, opts)
+        perform(:get, path, key, nil, opts)
     end
+  end
+
+  def request(method, path, opts) do
+    subject = Keyword.get(opts, :subject, :public)
+    key = {method, path, subject}
+    perform(method, path, key, nil, opts)
   end
 
   def clear do
@@ -43,11 +51,6 @@ defmodule Ztripwire.ESI.Client do
     else
       :ok
     end
-  end
-
-  def cached?(method, path, subject) do
-    table?(@cache_table) and
-      :ets.member(@cache_table, {method, path, subject})
   end
 
   def expire(method, path, subject) do
@@ -216,7 +219,7 @@ defmodule Ztripwire.ESI.Client do
     end
   end
 
-  defp store(key, body, resp) do
+  defp store({:get, _, _} = key, body, resp) do
     if cache_enabled?() do
       ttl = ttl_seconds(resp, key)
 
@@ -227,6 +230,8 @@ defmodule Ztripwire.ESI.Client do
 
     :ok
   end
+
+  defp store(_key, _body, _resp), do: :ok
 
   defp cache_entry(body, etag, ttl) do
     %{body: body, etag: etag, ttl: ttl, expires_at: now_ms() + ttl * 1000}

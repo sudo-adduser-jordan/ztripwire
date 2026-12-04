@@ -61,6 +61,9 @@ defmodule Ztripwire.Data do
   def get_comment!(:db, id), do: Mapping.get_comment!(id)
   def get_comment!(%State{} = state, id), do: Demo.get_comment!(state, id)
 
+  def get_comment(:db, id), do: Mapping.get_comment(id)
+  def get_comment(%State{} = state, id), do: Demo.get_comment(state, id)
+
   def list_system_stats(:db, mask_id), do: Mapping.list_system_stats(mask_id)
   def list_system_stats(%State{} = state, mask_id), do: Demo.list_system_stats(state, mask_id)
 

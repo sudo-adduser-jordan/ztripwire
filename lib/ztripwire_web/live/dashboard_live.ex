@@ -492,10 +492,6 @@ defmodule ZtripwireWeb.DashboardLive do
     {:noreply, toggle_collapse(socket, system_id)}
   end
 
-  def handle_info(:expand_all, socket) do
-    {:noreply, put_collapsed_ids(socket, [])}
-  end
-
   def handle_info({:select_gate_system, solar_system_id}, socket) do
     {:noreply, select_gate_system(socket, solar_system_id)}
   end
@@ -535,15 +531,6 @@ defmodule ZtripwireWeb.DashboardLive do
     {:noreply, toggle_favorite(socket)}
   end
 
-  def handle_info({:systems_updated, mask_id}, %{assigns: %{map: map}} = socket)
-      when not is_nil(map) and mask_id == map.mask_id do
-    {:noreply,
-     socket
-     |> assign(:systems, chain_systems(socket, map))
-     |> assign(:connections, Data.list_connections_with_endpoints(data(socket), mask_id))
-     |> refresh_map_favorites()}
-  end
-
   def handle_info({:comments_updated, system_id}, socket) do
     socket =
       if socket.assigns.selected_system_id == system_id do
@@ -556,27 +543,31 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_info({:toggle_note_sticky, id}, socket) do
-    comment = Data.get_comment!(data(socket), id)
+    case Data.get_comment(data(socket), id) do
+      nil ->
+        {:noreply, socket}
 
-    case Data.update_comment(
-           data(socket),
-           comment,
-           %{sticky: !Map.get(comment, :sticky, false)},
-           socket.assigns.character
-         ) do
-      {{:ok, _}, data} ->
-        socket = put_data(socket, data)
+      comment ->
+        case Data.update_comment(
+               data(socket),
+               comment,
+               %{sticky: !Map.get(comment, :sticky, false)},
+               socket.assigns.character
+             ) do
+          {{:ok, _}, data} ->
+            socket = put_data(socket, data)
 
-        comments =
-          case socket.assigns.selected_system_id do
-            nil -> socket.assigns.comments
-            system_id -> Data.list_comments(data(socket), system_id)
-          end
+            comments =
+              case socket.assigns.selected_system_id do
+                nil -> socket.assigns.comments
+                system_id -> Data.list_comments(data(socket), system_id)
+              end
 
-        {:noreply, assign(socket, :comments, comments)}
+            {:noreply, assign(socket, :comments, comments)}
 
-      {{:error, _}, _data} ->
-        {:noreply, put_flash(socket, :error, "Could not update note")}
+          {{:error, _}, _data} ->
+            {:noreply, put_flash(socket, :error, "Could not update note")}
+        end
     end
   end
 
@@ -724,7 +715,7 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_info({:demo_comment_update, id, body}, socket) do
-    case Data.get_comment!(data(socket), id) do
+    case Data.get_comment(data(socket), id) do
       nil ->
         {:noreply, socket}
 
@@ -743,7 +734,7 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_info({:demo_comment_delete, id}, socket) do
-    case Data.get_comment!(data(socket), id) do
+    case Data.get_comment(data(socket), id) do
       nil ->
         {:noreply, socket}
 
@@ -2072,37 +2063,42 @@ defmodule ZtripwireWeb.DashboardLive do
 
       {system_id, stale_ids} ->
         stale_set = MapSet.new(stale_ids)
-        system = Data.get_system!(data(socket), system_id)
 
-        deleted =
-          system_id
-          |> then(&Data.list_signatures(data(socket), &1))
-          |> Enum.filter(&(&1.site_type != "gate" and MapSet.member?(stale_set, &1.sig_id)))
+        case Data.get_system(data(socket), system_id) do
+          nil ->
+            {:noreply, socket}
 
-        {socket, deleted} =
-          Enum.reduce(deleted, {socket, []}, fn signature, {socket, acc} ->
-            {{:ok, removed}, data} =
-              Data.delete_signature(data(socket), signature, socket.assigns.character)
+          system ->
+            deleted =
+              system_id
+              |> then(&Data.list_signatures(data(socket), &1))
+              |> Enum.filter(&(&1.site_type != "gate" and MapSet.member?(stale_set, &1.sig_id)))
 
-            {put_data(socket, data), acc ++ [removed]}
-          end)
+            {socket, deleted} =
+              Enum.reduce(deleted, {socket, []}, fn signature, {socket, acc} ->
+                {{:ok, removed}, data} =
+                  Data.delete_signature(data(socket), signature, socket.assigns.character)
 
-        {{dropped, linked, hidden}, data} =
-          Data.sync_map_after_signature_change(data(socket), system, deleted)
+                {put_data(socket, data), acc ++ [removed]}
+              end)
 
-        socket = put_data(socket, data)
+            {{dropped, linked, hidden}, data} =
+              Data.sync_map_after_signature_change(data(socket), system, deleted)
 
-        {:noreply,
-         socket
-         |> push_signature_history(
-           system.id,
-           {:batch, Enum.map(deleted, &{:delete, signature_history_attrs(&1)})}
-         )
-         |> assign(:stale_ids, [])
-         |> assign(:stale_system_id, nil)
-         |> reload_map_from_sync(dropped, linked, hidden)
-         |> reload_signatures()
-         |> put_flash(:info, stale_flash(deleted, dropped, linked, hidden))}
+            socket = put_data(socket, data)
+
+            {:noreply,
+             socket
+             |> push_signature_history(
+               system.id,
+               {:batch, Enum.map(deleted, &{:delete, signature_history_attrs(&1)})}
+             )
+             |> assign(:stale_ids, [])
+             |> assign(:stale_system_id, nil)
+             |> reload_map_from_sync(dropped, linked, hidden)
+             |> reload_signatures()
+             |> put_flash(:info, stale_flash(deleted, dropped, linked, hidden))}
+        end
     end
   end
 
@@ -2906,10 +2902,14 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp assign_widget_layout(socket, widgets) do
+    widgets = Map.merge(Ztripwire.Layouts.default_widgets(), widgets || %{})
+
     Enum.reduce(@widgets, socket, fn {key, assign_key}, socket ->
+      widget = Map.get(widgets, key, %{})
+
       socket
-      |> assign(:widget_positions, Map.put(socket.assigns.widget_positions, key, widgets[key]))
-      |> assign(assign_key, widgets[key]["visible"])
+      |> assign(:widget_positions, Map.put(socket.assigns.widget_positions, key, widget))
+      |> assign(assign_key, Map.get(widget, "visible", true))
     end)
   end
 
