@@ -1,7 +1,37 @@
+defmodule Ztripwire.Systems.SdeFile do
+  @moduledoc false
+
+  def configured_path(module) do
+    :ztripwire
+    |> Application.get_env(module, [])
+    |> Keyword.get(:path)
+  end
+
+  def read(path, sde_file) when is_binary(path) do
+    cond do
+      not File.exists?(path) -> :error
+      String.ends_with?(path, ".zip") -> unzip(path, sde_file)
+      true -> File.read(path)
+    end
+  end
+
+  def read(_path, _sde_file), do: :error
+
+  def table?(table), do: :ets.whereis(table) != :undefined
+
+  defp unzip(path, sde_file) do
+    case :zip.unzip(String.to_charlist(path), [:memory, {:file_list, [sde_file]}]) do
+      {:ok, [{_name, data}]} -> {:ok, data}
+      _ -> :error
+    end
+  end
+end
+
 defmodule Ztripwire.Systems.Catalog do
   use GenServer
 
   alias Ztripwire.Log
+  alias Ztripwire.Systems.SdeFile
 
   @table __MODULE__
   @sde_file ~c"mapSolarSystems.jsonl"
@@ -112,11 +142,7 @@ defmodule Ztripwire.Systems.Catalog do
     {id, name, Map.get(entry, :security), String.downcase(name)}
   end
 
-  defp configured_path do
-    :ztripwire
-    |> Application.get_env(__MODULE__, [])
-    |> Keyword.get(:path)
-  end
+  defp configured_path, do: SdeFile.configured_path(__MODULE__)
 
   defp load(nil), do: :ok
 
@@ -130,22 +156,7 @@ defmodule Ztripwire.Systems.Catalog do
     end
   end
 
-  defp read(path) when is_binary(path) do
-    cond do
-      not File.exists?(path) -> :error
-      String.ends_with?(path, ".zip") -> unzip(path)
-      true -> File.read(path)
-    end
-  end
-
-  defp read(_path), do: :error
-
-  defp unzip(path) do
-    case :zip.unzip(String.to_charlist(path), [:memory, {:file_list, [@sde_file]}]) do
-      {:ok, [{_name, data}]} -> {:ok, data}
-      _ -> :error
-    end
-  end
+  defp read(path), do: SdeFile.read(path, @sde_file)
 
   defp decode(data) when is_binary(data) do
     data
@@ -168,13 +179,14 @@ defmodule Ztripwire.Systems.Catalog do
 
   defp table?, do: table?(@table)
 
-  defp table?(table), do: :ets.whereis(table) != :undefined
+  defp table?(table), do: SdeFile.table?(table)
 end
 
 defmodule Ztripwire.Systems.Gates do
   use GenServer
 
   alias Ztripwire.Log
+  alias Ztripwire.Systems.SdeFile
 
   @table __MODULE__
   @sde_file ~c"mapStargates.jsonl"
@@ -239,11 +251,7 @@ defmodule Ztripwire.Systems.Gates do
     :ets.insert(@table, rows)
   end
 
-  defp configured_path do
-    :ztripwire
-    |> Application.get_env(__MODULE__, [])
-    |> Keyword.get(:path)
-  end
+  defp configured_path, do: SdeFile.configured_path(__MODULE__)
 
   defp load(nil), do: :ok
 
@@ -257,22 +265,7 @@ defmodule Ztripwire.Systems.Gates do
     end
   end
 
-  defp read(path) when is_binary(path) do
-    cond do
-      not File.exists?(path) -> :error
-      String.ends_with?(path, ".zip") -> unzip(path)
-      true -> File.read(path)
-    end
-  end
-
-  defp read(_path), do: :error
-
-  defp unzip(path) do
-    case :zip.unzip(String.to_charlist(path), [:memory, {:file_list, [@sde_file]}]) do
-      {:ok, [{_name, data}]} -> {:ok, data}
-      _ -> :error
-    end
-  end
+  defp read(path), do: SdeFile.read(path, @sde_file)
 
   defp decode(data) when is_binary(data) do
     data
@@ -289,7 +282,7 @@ defmodule Ztripwire.Systems.Gates do
     end)
   end
 
-  defp table?, do: :ets.whereis(@table) != :undefined
+  defp table?, do: SdeFile.table?(@table)
 end
 
 defmodule Ztripwire.Systems.BlueLoot do
