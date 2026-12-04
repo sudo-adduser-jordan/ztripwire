@@ -663,13 +663,6 @@ defmodule Ztripwire.Mapping do
   def get_connection!(id),
     do: Repo.get!(MapConnection, id) |> Repo.preload([:from_system, :to_system])
 
-  def get_connection(id),
-    do:
-      (case Repo.get(MapConnection, id) do
-         nil -> nil
-         conn -> Repo.preload(conn, [:from_system, :to_system])
-       end)
-
   def update_connection(%MapConnection{} = connection, attrs) do
     connection
     |> MapConnection.changeset(attrs)
@@ -1306,10 +1299,6 @@ defmodule Ztripwire.Mapping do
 
   def get_signature(id), do: Repo.get(Signature, id)
 
-  def get_signature_by_sig_id(system_id, sig_id) do
-    Repo.get_by(Signature, map_system_id: system_id, sig_id: String.upcase(to_string(sig_id)))
-  end
-
   def clear_escout_links(mask_id) do
     system_ids = from(s in MapSystem, where: s.mask_id == ^mask_id, select: s.id)
 
@@ -1485,6 +1474,8 @@ defmodule Ztripwire.Mapping do
 
   def get_comment!(id), do: Repo.get!(Ztripwire.Mapping.Comment, id)
 
+  def get_comment(id), do: Repo.get(Ztripwire.Mapping.Comment, id)
+
   def update_comment(%Ztripwire.Mapping.Comment{} = comment, attrs, character \\ nil) do
     attrs =
       attrs
@@ -1640,34 +1631,6 @@ defmodule Ztripwire.Mapping do
           recorded_at: DateTime.utc_now() |> DateTime.truncate(:second)
         })
     end
-  end
-
-  def map_statistics(mask_id) do
-    systems = list_systems(mask_id)
-    system_ids = Enum.map(systems, & &1.id)
-
-    signatures =
-      if system_ids == [],
-        do: 0,
-        else: Repo.aggregate(from(s in Signature, where: s.map_system_id in ^system_ids), :count)
-
-    connections = length(list_connections(mask_id))
-
-    comments =
-      if system_ids == [],
-        do: 0,
-        else:
-          Repo.aggregate(
-            from(c in Ztripwire.Mapping.Comment, where: c.map_system_id in ^system_ids),
-            :count
-          )
-
-    %{
-      systems: length(systems),
-      connections: connections,
-      signatures: signatures,
-      comments: comments
-    }
   end
 
   def character_statistics(nil) do

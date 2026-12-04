@@ -64,8 +64,6 @@ if config_env() in [:dev, :prod] do
   cloak_key =
     fetch_secret.("ZTRIPWIRE_CLOAK_KEY", "cloak_key", fn ->
       if config_env() == :dev do
-        # The development key that shipped before secrets were generated. Keep it as a
-        # fallback so an existing priv/db/ztripwire-dev.db stays readable.
         "u2KOwkvRL9KJwyer7hu1+QYL89dFoMWivjrj+UNnd3I="
       else
         raise """
@@ -99,8 +97,6 @@ if config_env() in [:dev, :prod] do
           value
 
         config_env() == :dev ->
-          # The development key that shipped before secrets were generated. Sessions are
-          # disposable, but keeping it makes a direct `mix phx.server` work without `task`.
           "d6Em9Z/PYa9kQOeMPRR/ChECGgNrfYgyGu61Rji27OuX/XAsGgxPDe0tIYyx8djf"
 
         true ->

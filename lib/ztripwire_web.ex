@@ -63,7 +63,6 @@ defmodule ZtripwireWeb do
       import ZtripwireWeb.CoreComponents
       import ZtripwireWeb.EffectIconComponent
       import ZtripwireWeb.FlashComponent
-      import ZtripwireWeb.InputComponent
       import ZtripwireWeb.IconComponent
 
       import ZtripwireWeb.NavigationComponent

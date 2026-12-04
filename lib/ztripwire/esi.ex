@@ -43,29 +43,6 @@ defmodule Ztripwire.ESI do
 
   def get_alliance(alliance_id), do: public_get("/alliances/#{alliance_id}/")
 
-  def get_character_roles(character_id, access_token, character \\ nil, opts \\ []),
-    do:
-      authorized_get(
-        "/characters/#{character_id}/roles/",
-        character_id,
-        access_token,
-        character,
-        opts
-      )
-
-  def get_character_titles(character_id, access_token, character \\ nil, opts \\ []) do
-    case authorized_get(
-           "/characters/#{character_id}/titles/",
-           character_id,
-           access_token,
-           character,
-           opts
-         ) do
-      {:ok, titles} when is_list(titles) -> {:ok, Enum.map(titles, & &1["name"])}
-      other -> other
-    end
-  end
-
   def get_character_ship(character_id, access_token, character \\ nil, opts \\ []),
     do:
       authorized_get(
@@ -112,8 +89,6 @@ defmodule Ztripwire.ESI do
   def get_status(opts \\ []), do: public_get("/status/", opts)
 
   def get_system(system_id), do: public_get("/universe/systems/#{system_id}/")
-
-  def get_type(type_id), do: public_get("/universe/types/#{type_id}/")
 
   def get_constellation(constellation_id),
     do: public_get("/universe/constellations/#{constellation_id}/")
