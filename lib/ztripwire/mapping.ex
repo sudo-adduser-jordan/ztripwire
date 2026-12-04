@@ -20,9 +20,9 @@ defmodule Ztripwire.Mapping do
   alias Ztripwire.Mapping.Layout
   alias Ztripwire.Mapping.Links
 
-  def get_map!(id), do: Repo.get!(Map, id)
+  def get_map!(id), do: Repo.get!(ChainMap, id)
 
-  def get_map(id), do: Repo.get(Map, id)
+  def get_map(id), do: Repo.get(ChainMap, id)
 
   def list_maps_for_mask(mask_id) do
     Repo.all(from(m in ChainMap, where: m.mask_id == ^mask_id, order_by: [asc: m.id]))

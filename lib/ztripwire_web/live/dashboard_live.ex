@@ -30,6 +30,14 @@ defmodule ZtripwireWeb.DashboardLive do
     "map" => :widget_map
   }
 
+  @map_toggles %{
+    "toggle-row-guides" => :show_row_guides,
+    "toggle-row-counts" => :show_row_counts,
+    "toggle-jump-lines" => :show_jump_lines,
+    "toggle-line-glow" => :show_line_glow,
+    "toggle-node-badges" => :show_node_badges
+  }
+
   @impl true
   def mount(_params, session, socket) do
     case session_character(session) do
@@ -1643,24 +1651,10 @@ defmodule ZtripwireWeb.DashboardLive do
 
   def handle_event("map-layout", _params, socket), do: {:noreply, socket}
 
-  def handle_event("toggle-row-guides", _params, socket) do
-    {:noreply, put_setting(socket, :show_row_guides, !socket.assigns.show_row_guides)}
-  end
-
-  def handle_event("toggle-row-counts", _params, socket) do
-    {:noreply, put_setting(socket, :show_row_counts, !socket.assigns.show_row_counts)}
-  end
-
-  def handle_event("toggle-jump-lines", _params, socket) do
-    {:noreply, put_setting(socket, :show_jump_lines, !socket.assigns.show_jump_lines)}
-  end
-
-  def handle_event("toggle-line-glow", _params, socket) do
-    {:noreply, put_setting(socket, :show_line_glow, !socket.assigns.show_line_glow)}
-  end
-
-  def handle_event("toggle-node-badges", _params, socket) do
-    {:noreply, put_setting(socket, :show_node_badges, !socket.assigns.show_node_badges)}
+  def handle_event("toggle-" <> _ = event, _params, socket)
+      when is_map_key(@map_toggles, event) do
+    key = Map.fetch!(@map_toggles, event)
+    {:noreply, put_setting(socket, key, !socket.assigns[key])}
   end
 
   def handle_event("map-scale", %{"scale" => scale}, socket) do
@@ -3184,14 +3178,18 @@ defmodule ZtripwireWeb.DashboardLive do
         {map, socket}
 
       [] ->
-        {{:ok, map}, data} = Data.create_map(data(socket), %{name: "Home", mask_id: mask.id})
-        {map, put_data(socket, data)}
+        case Data.create_map(data(socket), %{name: "Home", mask_id: mask.id}) do
+          {{:ok, map}, data} -> {map, put_data(socket, data)}
+          _ -> {nil, socket}
+        end
     end
   end
 
   defp map_for_mask(socket, mask) do
     personal_map(socket, mask)
   end
+
+  defp assign_active_map(socket, nil), do: socket
 
   defp assign_active_map(socket, map) do
     unless demo?(socket) do
