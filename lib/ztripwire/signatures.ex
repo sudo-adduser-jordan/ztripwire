@@ -521,17 +521,23 @@ defmodule Ztripwire.Signatures do
     end
   end
 
-  def signature_life_status(%{expires_at: %NaiveDateTime{} = expires_at}) do
-    seconds_left = NaiveDateTime.diff(expires_at, NaiveDateTime.utc_now(), :second)
+  def signature_life_status(%{expires_at: %DateTime{} = expires_at}) do
+    expires_at |> DateTime.diff(DateTime.utc_now(), :second) |> life_status_label()
+  end
 
+  def signature_life_status(%{expires_at: %NaiveDateTime{} = expires_at}) do
+    expires_at |> NaiveDateTime.diff(NaiveDateTime.utc_now(), :second) |> life_status_label()
+  end
+
+  def signature_life_status(_), do: "stable"
+
+  defp life_status_label(seconds_left) do
     case life_status(seconds_left) do
       :stable -> "stable"
       :eol -> "critical"
       _ -> "<1h"
     end
   end
-
-  def signature_life_status(_), do: "stable"
 
   def expires_at_for(status, length), do: expires_at_for(status, length, now_naive())
 
@@ -632,11 +638,12 @@ defmodule Ztripwire.Signatures do
 
   defp trim_or_nil(_value), do: nil
 
-  defp parse_life_length(value) when is_integer(value), do: value
+  defp parse_life_length(value) when is_integer(value) and value > 0, do: value
+  defp parse_life_length(value) when is_integer(value), do: default_life_length()
 
   defp parse_life_length(value) when is_binary(value) do
     case Integer.parse(value) do
-      {number, ""} -> number
+      {number, ""} when number > 0 -> number
       _ -> default_life_length()
     end
   end

@@ -365,6 +365,26 @@ defmodule Ztripwire.SignaturesTest do
     end
   end
 
+  describe "signature_life_status/1" do
+    test "reads utc_datetime expirations" do
+      now = DateTime.utc_now()
+
+      assert Signatures.signature_life_status(%{expires_at: DateTime.add(now, -60, :second)}) ==
+               "<1h"
+
+      assert Signatures.signature_life_status(%{expires_at: DateTime.add(now, 600, :second)}) ==
+               "<1h"
+
+      assert Signatures.signature_life_status(%{expires_at: DateTime.add(now, 2 * 3600, :second)}) ==
+               "critical"
+
+      assert Signatures.signature_life_status(%{expires_at: DateTime.add(now, 5 * 3600, :second)}) ==
+               "stable"
+
+      assert Signatures.signature_life_status(%{expires_at: nil}) == "stable"
+    end
+  end
+
   describe "age_seconds/2" do
     test "returns zero for signatures scanned in the future" do
       now = ~U[2026-01-01 00:00:00Z]

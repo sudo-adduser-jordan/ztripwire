@@ -285,6 +285,7 @@ defmodule Ztripwire.Mapping.Signature do
       :updated_by_id
     ])
     |> validate_required([:map_system_id, :sig_id])
+    |> validate_number(:life_length, greater_than: 0)
     |> update_change(:sig_id, &String.upcase/1)
     |> validate_sig_id()
     |> validate_inclusion(:kind, @kinds)

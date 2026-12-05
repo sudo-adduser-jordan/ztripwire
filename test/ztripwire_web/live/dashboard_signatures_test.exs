@@ -246,7 +246,7 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     |> element("#signature-#{sig.id} button.btn-ghost[title='Edit signature']")
     |> render_click()
 
-    before_submit = NaiveDateTime.utc_now()
+    before_submit = DateTime.utc_now()
 
     view
     |> element("#sig-modal form[phx-submit='save-signature']")
@@ -273,9 +273,9 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
 
     updated = Mapping.get_signature!(sig.id)
     assert updated.life_length == 86_400
-    assert NaiveDateTime.compare(updated.inserted_at, sig.inserted_at) == :eq
+    assert DateTime.compare(updated.inserted_at, sig.inserted_at) == :eq
 
-    assert NaiveDateTime.diff(updated.expires_at, before_submit, :second) in 14_399..14_410
+    assert DateTime.diff(updated.expires_at, before_submit, :second) in 14_399..14_410
 
     assert updated.type_name == "Unstable Wormhole (K162)"
 
