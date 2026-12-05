@@ -104,8 +104,12 @@ defmodule Ztripwire.Tracking do
           attrs = jump_connection_attrs(map.mask_id, prev_system, system, jumps)
 
           case Mapping.upsert_connection(map.mask_id, prev_system.id, system.id, attrs) do
-            {:ok, conn, _new?} -> conn
-            _other -> nil
+            {:ok, conn, _new?} ->
+              ensure_jump_wormhole_sides(conn, prev_system, system, opts)
+              conn
+
+            _other ->
+              nil
           end
         else
           nil
@@ -126,6 +130,43 @@ defmodule Ztripwire.Tracking do
       broadcast_map_update(map.mask_id)
 
       {:ok, %{system: system, connection: connection_result}}
+    end
+  end
+
+  defp ensure_jump_wormhole_sides(connection, from, to, opts) do
+    if Mapping.gate_connection?(connection) do
+      :ok
+    else
+      character = Keyword.get(opts, :character)
+      request = jump_signature_request(from, connection.hole_type)
+
+      Enum.each([from, to], fn system ->
+        Mapping.ensure_wormhole_signature(system, request, character)
+      end)
+    end
+  end
+
+  defp jump_signature_request(from, code) do
+    code = if code in [nil, ""], do: nil, else: code
+
+    source =
+      Enum.find(Mapping.list_signatures(from.id), fn signature ->
+        signature.site_type == "wormhole" and
+          SigParser.wormhole_code(signature.type_name) == code
+      end)
+
+    case source do
+      %{} = signature ->
+        %{
+          code: code,
+          sig_id: signature.sig_id,
+          life_length: signature.life_length,
+          inserted_at: signature.inserted_at,
+          expires_at: signature.expires_at
+        }
+
+      nil ->
+        %{code: code}
     end
   end
 

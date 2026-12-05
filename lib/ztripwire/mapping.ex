@@ -9,7 +9,8 @@ defmodule Ztripwire.Mapping do
     MapSystem,
     MapViewSystem,
     Signature,
-    SystemActivity
+    SystemActivity,
+    WormholeSignatures
   }
 
   alias Ztripwire.Mapping.Map, as: ChainMap
@@ -1208,6 +1209,23 @@ defmodule Ztripwire.Mapping do
       error: Ztripwire.Log.error_from(reason)
     })
   end
+
+  def ensure_wormhole_signature(%MapSystem{} = target, request, character) do
+    signatures = list_signatures(target.id)
+
+    case WormholeSignatures.counterpart(target, signatures, request, character_id(character)) do
+      {:existing, signature} ->
+        {:ok, signature}
+
+      {:create, attrs} ->
+        %Signature{}
+        |> Signature.changeset(attrs)
+        |> Repo.insert()
+    end
+  end
+
+  defp character_id(%Character{id: id}), do: id
+  defp character_id(_character), do: nil
 
   def create_signature(%MapSystem{} = system, attrs, %Character{id: character_id}) do
     attrs = with_expires_at(attrs)

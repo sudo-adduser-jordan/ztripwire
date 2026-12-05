@@ -6,6 +6,7 @@ defmodule Ztripwire.Demo do
   alias Ztripwire.Mapping
   alias Ztripwire.Mapping.{Comment, MapConnection, MapSystem, Signature}
   alias Ztripwire.Mapping.Links
+  alias Ztripwire.Mapping.WormholeSignatures
   alias Ztripwire.Mapping.Map, as: ChainMap
   alias Ztripwire.Masks.{Mask, MaskCorporation}
   alias Ztripwire.Settings
@@ -1317,6 +1318,39 @@ defmodule Ztripwire.Demo do
     end)
     |> then(fn {added, updated, state} -> {{added, updated}, state} end)
   end
+
+  def ensure_wormhole_signature(%State{} = state, %MapSystem{} = target, request, character) do
+    signatures = Enum.filter(state.signatures, &(&1.map_system_id == target.id))
+
+    case WormholeSignatures.counterpart(target, signatures, request, character_id(character)) do
+      {:existing, signature} ->
+        {{:ok, signature}, state}
+
+      {:create, attrs} ->
+        case Ecto.Changeset.apply_action(Signature.changeset(%Signature{}, attrs), :insert) do
+          {:ok, signature} ->
+            {id, state} = State.take_id(state)
+            now = now()
+
+            signature = %{
+              signature
+              | id: id,
+                created_by: character,
+                updated_by: character,
+                inserted_at: signature.inserted_at || now,
+                updated_at: now
+            }
+
+            {{:ok, signature}, add_signature(state, signature)}
+
+          {:error, changeset} ->
+            {{:error, changeset}, state}
+        end
+    end
+  end
+
+  defp character_id(%Character{id: id}), do: id
+  defp character_id(_character), do: nil
 
   def create_signature(%State{} = state, %MapSystem{} = system, attrs, %Character{} = character) do
     attrs =

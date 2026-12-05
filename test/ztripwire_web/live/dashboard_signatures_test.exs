@@ -329,6 +329,62 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert [%Mapping.Signature{sig_id: "DEF-456"}] = Mapping.list_signatures(far.id)
   end
 
+  test "editing leads adds the far-side signature when no other side is typed", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, far} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+
+    {:ok, _connection, true} =
+      Mapping.upsert_connection(map.mask_id, system.id, far.id, %{hole_type: "H900"})
+
+    {:ok, sig} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "ABC-123", site_type: "wormhole", type_name: "Unstable Wormhole (H900)"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J150321")
+
+    view
+    |> element("#signature-#{sig.id} button.btn-ghost[title='Edit signature']")
+    |> render_click()
+
+    params = %{
+      "sig" => %{
+        "prefix" => "ABC",
+        "number" => "123",
+        "kind" => "signature",
+        "site_type" => "wormhole",
+        "wormhole_code" => "H900",
+        "type_name" => "Unstable Wormhole",
+        "days" => "1",
+        "hours" => "0",
+        "minutes" => "0",
+        "life_status" => "stable",
+        "mass_status" => "stable",
+        "leads_to" => "J150322"
+      }
+    }
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(params)
+
+    view
+    |> element("#signature-#{sig.id} button.btn-ghost[title='Edit signature']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(params)
+
+    assert [%Mapping.Signature{sig_id: "ABC-123", type_name: "H900"}] = wormholes(far.id)
+  end
+
   test "global paste imports signatures for a selected system", %{
     conn: conn,
     character: character
@@ -479,6 +535,38 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert glx_connection.mass_status == "stable"
 
     assert Mapping.connection_between(mask.id, system.id, iys.id)
+
+    assert [%Mapping.Signature{sig_id: "DIC-775", type_name: "H900"}] = wormholes(dic.id)
+    assert [%Mapping.Signature{sig_id: "GLX-056", type_name: "C247"}] = wormholes(glx.id)
+    assert [%Mapping.Signature{sig_id: "IYS-904", type_name: nil}] = wormholes(iys.id)
+  end
+
+  test "re-pasting the same Tripwire wormhole rows keeps one counterpart per target", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, _map, system} = setup_with_system(%{character: character}, "J231710")
+
+    seed_catalog([%{solar_system_id: 2, name: "J212302", security: -1.0}])
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J231710")
+
+    row =
+      "DIC-775,wormhole,H900,J231710,J212302,stable,stable,Scheweps," <>
+        "2026-12-03 18:26:30,86400,2026-12-04 18:26:30,Aurelia Naari,2026-12-03 19:39:07"
+
+    render_click(view, "global-paste", %{"text" => row})
+    render_click(view, "global-paste", %{"text" => row})
+
+    target = Mapping.get_system_by_solar(mask.id, 2)
+    assert target
+    assert [%Mapping.Signature{site_type: "wormhole", type_name: "H900"}] = wormholes(target.id)
+
+    assert length(Mapping.list_connections(mask.id) |> Enum.filter(&(&1.source == "tripwire"))) ==
+             1
+
+    assert Mapping.connection_between(mask.id, system.id, target.id)
   end
 
   test "global paste rejects text over the size limit", %{
@@ -1892,5 +1980,11 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     |> render_click("global-paste", %{"text" => "nothing to see here"})
 
     refute render(view) =~ "stale-toast"
+  end
+
+  defp wormholes(system_id) do
+    system_id
+    |> Mapping.list_signatures()
+    |> Enum.filter(&(&1.site_type == "wormhole"))
   end
 end

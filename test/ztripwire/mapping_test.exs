@@ -1614,4 +1614,34 @@ defmodule Ztripwire.MappingTest do
     assert {:ok, 0} = Mapping.prune_expired_signatures()
     assert [%{sig_id: "GAT-001"}] = Mapping.list_signatures(a.id)
   end
+
+  test "ensure_wormhole_signature/3 mirrors the code and is idempotent", %{mask: mask} do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_120, name: "Side Keeper"})
+    {:ok, map} = Mapping.create_map(%{name: "Sides", mask_id: mask.id})
+
+    {:ok, target} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 31_001_663, name: "J231710"})
+
+    inserted_at = ~N[2026-12-03 18:26:30]
+    request = %{code: "H900", sig_id: "SIA-756", life_length: 86_400, inserted_at: inserted_at}
+
+    assert {:ok, signature} = Mapping.ensure_wormhole_signature(target, request, character)
+    assert signature.sig_id == "SIA-756"
+    assert signature.site_type == "wormhole"
+    assert signature.type_name == "H900"
+    assert signature.life_length == 86_400
+    assert signature.inserted_at == ~U[2026-12-03 18:26:30Z]
+    assert signature.expires_at == ~U[2026-12-04 18:26:30Z]
+    assert signature.created_by_id == character.id
+
+    assert {:ok, same} = Mapping.ensure_wormhole_signature(target, request, character)
+    assert same.id == signature.id
+    assert [_] = Mapping.list_signatures(target.id)
+
+    assert {:ok, untyped} =
+             Mapping.ensure_wormhole_signature(target, %{code: nil}, character)
+
+    assert untyped.sig_id == "WHL-001"
+    assert untyped.type_name == nil
+  end
 end

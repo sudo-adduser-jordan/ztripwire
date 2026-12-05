@@ -102,6 +102,11 @@
   characters hide or reveal themselves.
 - Edit modals highlight the focused top border with the same light EVE-blue
   gradient and glow as focused grid items instead of a flat dark info blue.
+- Wormhole links created by overview pastes, a signature's "leads to" target and
+  automapper jumps now add the far-side wormhole signature on the connected
+  system, mirroring Tripwire's paired-signature model, so a linked system no
+  longer shows an empty signature list. Re-pasting or re-saving keeps one
+  counterpart per code.
 
 ### Removed
 

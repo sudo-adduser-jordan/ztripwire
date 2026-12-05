@@ -123,6 +123,48 @@ defmodule Ztripwire.TrackingTest do
     assert connection.hole_type == "N766"
   end
 
+  test "a jump adds the far-side signature for the matched hole", %{
+    map: map,
+    character: character
+  } do
+    from = hole_system(map, 31_000_441, "C4")
+    to = hole_system(map, 31_000_442, "C2")
+    hole_signature(from, character, "ABC-107", "N766")
+
+    {:ok, %{connection: connection}} =
+      Tracking.apply_location_change(map, character.name, from, to.solar_system_id,
+        name_fetcher: nf(),
+        character: character
+      )
+
+    assert connection.hole_type == "N766"
+    assert [%Mapping.Signature{sig_id: "ABC-107", type_name: "N766"}] = wormholes(to.id)
+  end
+
+  test "an untyped jump adds untyped signatures on both sides", %{
+    map: map,
+    character: character
+  } do
+    from = hole_system(map, 31_000_443, "C4")
+    to = hole_system(map, 31_000_444, "C2")
+
+    {:ok, _} =
+      Tracking.apply_location_change(map, character.name, nil, from.solar_system_id,
+        name_fetcher: nf(),
+        character: character
+      )
+
+    {:ok, %{connection: connection}} =
+      Tracking.apply_location_change(map, character.name, from, to.solar_system_id,
+        name_fetcher: nf(),
+        character: character
+      )
+
+    assert connection.hole_type in [nil, ""]
+    assert [%Mapping.Signature{site_type: "wormhole", type_name: nil}] = wormholes(from.id)
+    assert [%Mapping.Signature{site_type: "wormhole", type_name: nil}] = wormholes(to.id)
+  end
+
   test "a scan leading to another class does not label the connection", %{
     map: map,
     character: character
@@ -359,5 +401,11 @@ defmodule Ztripwire.TrackingTest do
 
     assert [%{character_name: "Sneaky", ship_name: nil, ship_type_id: nil}] =
              Tracking.list_occupants(map.mask_id)
+  end
+
+  defp wormholes(system_id) do
+    system_id
+    |> Mapping.list_signatures()
+    |> Enum.filter(&(&1.site_type == "wormhole"))
   end
 end

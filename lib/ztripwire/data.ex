@@ -195,6 +195,9 @@ defmodule Ztripwire.Data do
   def create_signature(data, system, attrs, character),
     do: write(data, Mapping, :create_signature, [system, attrs, character])
 
+  def ensure_wormhole_signature(data, target, request, character),
+    do: write(data, Mapping, :ensure_wormhole_signature, [target, request, character])
+
   def update_signature(data, signature, attrs, character),
     do: write(data, Mapping, :update_signature, [signature, attrs, character])
 

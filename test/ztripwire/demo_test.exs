@@ -498,4 +498,30 @@ defmodule Ztripwire.DemoTest do
     refute Enum.any?(state.connections, &(&1.source == "eve-scout"))
     refute Enum.any?(state.signatures, &(&1.source == "eve-scout"))
   end
+
+  test "ensure_wormhole_signature adds one mirrored signature per target" do
+    state = Demo.fixture()
+    map = hd(Demo.list_maps_for_mask(state, Demo.default_mask(state).id))
+    target = Enum.find(Demo.list_systems(state, map.mask_id), &(&1.name == "Jita"))
+
+    request = %{code: "H900", sig_id: "ABC-123"}
+
+    {{:ok, signature}, state} =
+      Demo.ensure_wormhole_signature(state, target, request, state.character)
+
+    assert signature.map_system_id == target.id
+    assert signature.site_type == "wormhole"
+    assert signature.type_name == "H900"
+    assert signature.sig_id == "ABC-123"
+
+    {{:ok, same}, state} =
+      Demo.ensure_wormhole_signature(state, target, request, state.character)
+
+    assert same.id == signature.id
+
+    assert Enum.count(
+             state.signatures,
+             &(&1.map_system_id == target.id and &1.type_name == "H900")
+           ) == 1
+  end
 end

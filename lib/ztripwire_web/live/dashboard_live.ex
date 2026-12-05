@@ -1048,8 +1048,16 @@ defmodule ZtripwireWeb.DashboardLive do
                  target.id,
                  connection_attrs
                ) do
-            {{:ok, _connection, _created?}, data} -> {put_data(socket, data), true}
-            {_error, data} -> {put_data(socket, data), false}
+            {{:ok, _connection, _created?}, data} ->
+              socket =
+                socket
+                |> put_data(data)
+                |> ensure_pasted_wormhole_side(system, entry.sig_id, target)
+
+              {socket, true}
+
+            {_error, data} ->
+              {put_data(socket, data), false}
           end
 
         {_error, data} ->
@@ -4219,6 +4227,32 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
+  defp ensure_pasted_wormhole_side(socket, source_system, sig_id, target) do
+    source =
+      data(socket)
+      |> Data.list_signatures(source_system.id)
+      |> Enum.find(&(&1.sig_id == sig_id))
+
+    ensure_wormhole_side(socket, source, target)
+  end
+
+  defp ensure_wormhole_side(socket, %{site_type: "wormhole"} = source, target) do
+    request = %{
+      code: sig_hole_code(source),
+      sig_id: source.sig_id,
+      life_length: source.life_length,
+      inserted_at: source.inserted_at,
+      expires_at: source.expires_at
+    }
+
+    case Data.ensure_wormhole_signature(data(socket), target, request, socket.assigns[:character]) do
+      {{:ok, _signature}, data} -> put_data(socket, data)
+      {_error, data} -> put_data(socket, data)
+    end
+  end
+
+  defp ensure_wormhole_side(socket, _source, _target), do: socket
+
   defp signature_attrs(params, existing \\ nil) do
     params =
       if params["site_type"] == "wormhole" do
@@ -4878,7 +4912,7 @@ defmodule ZtripwireWeb.DashboardLive do
       {connection, far} = sig_connection(socket, system)
 
       socket
-      |> apply_signature_connection(system, connection, far, params)
+      |> apply_signature_connection(sig, system, connection, far, params)
       |> reload_map()
       |> apply_other_side(sig, params)
     else
@@ -4913,9 +4947,9 @@ defmodule ZtripwireWeb.DashboardLive do
     end
   end
 
-  defp apply_signature_connection(socket, _system, nil, _far, _params), do: socket
+  defp apply_signature_connection(socket, _sig, _system, nil, _far, _params), do: socket
 
-  defp apply_signature_connection(socket, system, connection, far, params) do
+  defp apply_signature_connection(socket, sig, system, connection, far, params) do
     mass = params["mass_status"] || connection.mass_status || "stable"
     life = params["life_status"] || connection.time_status || "stable"
 
@@ -4939,7 +4973,9 @@ defmodule ZtripwireWeb.DashboardLive do
               %{from_system_id: target.id, mass_status: mass, time_status: life}
           end
 
-        update_connection_status(socket, connection, attrs)
+        socket
+        |> update_connection_status(connection, attrs)
+        |> ensure_wormhole_side(sig, target)
 
       {:class, label, class} ->
         socket = relabel_far_system(socket, far, label, class)
@@ -4958,7 +4994,9 @@ defmodule ZtripwireWeb.DashboardLive do
                 do: %{to_system_id: target.id, mass_status: mass, time_status: life},
                 else: %{from_system_id: target.id, mass_status: mass, time_status: life}
 
-            update_connection_status(socket, connection, attrs)
+            socket
+            |> update_connection_status(connection, attrs)
+            |> ensure_wormhole_side(sig, target)
 
           _ ->
             socket

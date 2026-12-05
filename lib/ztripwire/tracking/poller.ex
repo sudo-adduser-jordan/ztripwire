@@ -345,6 +345,7 @@ defmodule Ztripwire.Tracking.Poller do
            state.character.name,
            prev,
            solar_system_id,
+           character: state.character,
            record_stats: first_system == nil
          ) do
       {:ok, %{system: system}} ->
