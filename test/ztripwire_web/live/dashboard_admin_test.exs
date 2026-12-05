@@ -84,10 +84,15 @@ defmodule ZtripwireWeb.Dashboard.AdminTest do
     assert page_title(view) == "Alt Branding Corp"
     assert Accounts.branding().corporation_id == 98_000_312
 
+    assert_push_event(view, "set-favicon", %{
+      href: "https://images.evetech.net/corporations/98000312/logo?size=64"
+    })
+
     html = view |> element("#branding-form") |> render_change(%{"corporation_id" => ""})
 
     assert html =~ "Branding reset to zTripwire"
     assert page_title(view) == "zTripwire"
+    assert_push_event(view, "set-favicon", %{href: "/images/logo.svg"})
     assert Accounts.branding() == nil
   end
 

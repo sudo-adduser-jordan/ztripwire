@@ -19,6 +19,9 @@ defmodule ZtripwireWeb.Layouts do
     """
   end
 
+  def favicon_href(%{image_url: url}) when is_binary(url), do: url
+  def favicon_href(_branding), do: ~p"/images/logo.svg"
+
   attr :flash, :map, required: true
   attr :id, :string, default: "flash-group"
 

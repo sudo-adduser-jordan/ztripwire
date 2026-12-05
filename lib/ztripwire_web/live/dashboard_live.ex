@@ -432,6 +432,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:claim_admin_modal?, false)
     |> assign(:branding, branding)
     |> assign(:page_title, if(branding, do: branding.name, else: "zTripwire"))
+    |> push_favicon()
     |> assign(:sso_configured?, Ztripwire.SSO.configured?())
     |> schedule_topbar_load()
     |> schedule_chart_refresh()
@@ -1882,6 +1883,7 @@ defmodule ZtripwireWeb.DashboardLive do
          |> put_data(state)
          |> assign(:branding, nil)
          |> assign(:page_title, "zTripwire")
+         |> push_favicon()
          |> put_flash(:info, "Branding reset to zTripwire (demo)")}
 
       value ->
@@ -1895,6 +1897,7 @@ defmodule ZtripwireWeb.DashboardLive do
            |> put_data(state)
            |> assign(:branding, branding)
            |> assign(:page_title, branding.name)
+           |> push_favicon()
            |> put_flash(:info, "Branding set to #{corporation.name} (demo)")}
         else
           _ -> {:noreply, put_flash(socket, :error, "Corporation is invalid")}
@@ -2475,6 +2478,13 @@ defmodule ZtripwireWeb.DashboardLive do
     socket
     |> assign(:branding, branding)
     |> assign(:page_title, if(branding, do: branding.name, else: "zTripwire"))
+    |> push_favicon()
+  end
+
+  defp push_favicon(socket) do
+    push_event(socket, "set-favicon", %{
+      href: ZtripwireWeb.Layouts.favicon_href(socket.assigns.branding)
+    })
   end
 
   defp branding_selection(""), do: :default

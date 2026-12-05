@@ -32,7 +32,7 @@ defmodule ZtripwireWeb.PageControllerTest do
     html = html_response(conn, 200)
 
     assert html =~ ~s|<meta name="color-scheme" content="light dark"|
-    assert html =~ ~s|<link rel="icon" type="image/svg+xml" href="/images/logo.svg"|
+    assert html =~ ~s|<link id="favicon" rel="icon" href="/images/logo.svg"|
     assert html =~ ~s|fetchpriority="high"|
     assert html =~ ~s|<source data-src="/images/FracturedSkies-WH.webm"|
     refute html =~ ~s|<source src="/images/FracturedSkies-WH.webm"|
@@ -77,6 +77,10 @@ defmodule ZtripwireWeb.PageControllerTest do
 
         assert html =~ "Landing Corp"
         assert html =~ "https://images.evetech.net/corporations/98000501/logo?size=64"
+
+        assert html =~
+                 ~s|<link id="favicon" rel="icon" href="https://images.evetech.net/corporations/98000501/logo?size=64"|
+
         assert html =~ ~r|<title[^>]*>\s*Landing Corp\s*</title>|
       end
     )
