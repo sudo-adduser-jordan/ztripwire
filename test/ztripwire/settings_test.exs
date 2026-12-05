@@ -128,6 +128,9 @@ defmodule Ztripwire.SettingsTest do
     assert assigns.chart_range == "24h"
     assert assigns.chart_view == "graph"
     assert assigns.chart_hidden == MapSet.new()
+    assert assigns.signature_sort_column == nil
+    assert assigns.signature_sort_dir == "asc"
+    assert assigns.signature_columns == []
     refute Map.has_key?(assigns, :id)
     refute Map.has_key?(assigns, :character_id)
     refute Map.has_key?(assigns, :inserted_at)

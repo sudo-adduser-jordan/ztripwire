@@ -227,6 +227,7 @@ const DraggableModal = {
   },
 
   _start(ev) {
+    this.el.focus({ preventScroll: true })
     const box = this.box
     if (!box || ev.button !== 0 || this.drag) return
     if (!ev.target.closest || !ev.target.closest("[data-overlay-handle]")) return

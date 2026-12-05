@@ -41,6 +41,13 @@
   the build-time config module.
 - Common theme section in Settings → Themes with Nord, Dracula, Gruvbox, Tokyo Night,
   Catppuccin, One Dark, Solarized Dark and Everforest color schemes.
+- Chain map lines are neutral unless a wormhole is frigate-sized, mass destabilized,
+  mass critical, end of life, expiring, unidentified or a stargate; jump mass only
+  changes their thickness. The legend now documents every line and node cue.
+- The signature table remembers its sort column, direction and column order per
+  character.
+- The map zoom stops at 200%.
+- Edit modals are slightly translucent with a blue top border while focused.
 
 ### Fixed
 
@@ -57,6 +64,10 @@
   are pruned during the post-paste sync.
 - Tripwire pastes lay out newly added systems immediately instead of waiting for
   the next page load.
+- Chain map row guides span the full map width at every zoom level instead of
+  drifting right when the view is panned out.
+- Stable `K162` and untested wormhole links no longer take an inferred jump-mass
+  color, so they stay neutral and dashed.
 - Signature life status is read from the stored `:utc_datetime` expiration, so the
   edit form prefills `<1h`/`critical` instead of always `stable`.
 - Malformed widget layouts fall back to the default coordinates instead of

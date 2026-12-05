@@ -45,13 +45,6 @@ defmodule Ztripwire.Systems do
 
   @unknown_color "#6b7280"
 
-  @mass_colors %{
-    frig: "#40e0ff",
-    medium: "#90ff90",
-    large: "#909090",
-    xlarge: "#ffb060"
-  }
-
   @effect_colors %{
     "Black Hole" => "#f0f0f0",
     "Cataclysmic Variable" => "#ffffbb",
@@ -115,12 +108,6 @@ defmodule Ztripwire.Systems do
   defp security_class(_), do: nil
 
   def color(system), do: Map.get(@colors, display_class(system), @unknown_color)
-
-  def mass_color(jump) when is_number(jump) and jump <= 5_000_000, do: @mass_colors.frig
-  def mass_color(jump) when is_number(jump) and jump <= 62_000_000, do: @mass_colors.medium
-  def mass_color(jump) when is_number(jump) and jump <= 375_000_000, do: @mass_colors.large
-  def mass_color(jump) when is_number(jump), do: @mass_colors.xlarge
-  def mass_color(_), do: @unknown_color
 
   def badge_color(label) when is_binary(label), do: Map.get(@colors, label, @unknown_color)
   def badge_color(_), do: @unknown_color

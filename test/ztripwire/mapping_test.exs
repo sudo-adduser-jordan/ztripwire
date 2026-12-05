@@ -33,6 +33,13 @@ defmodule Ztripwire.MappingTest do
     assert Mapping.clamp_pan(systems, 10_000.0, 0.0) == {1242.875, -40.0}
   end
 
+  test "zoom_for_scale/1 caps the map scale between 50% and 200%" do
+    assert Mapping.zoom_for_scale(200) == 1.024
+    assert Mapping.zoom_for_scale(250) == 1.024
+    assert Mapping.zoom_for_scale(50) == 0.256
+    assert Mapping.zoom_for_scale(10) == 0.256
+  end
+
   test "home_center/2 centers the home system horizontally" do
     assert Mapping.default_zoom() == 0.512
     assert Mapping.view_size() == {1953.125, 1367.1875}

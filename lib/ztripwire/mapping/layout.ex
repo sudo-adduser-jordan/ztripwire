@@ -10,7 +10,11 @@ defmodule Ztripwire.Mapping.Layout do
 
   def default_zoom, do: @default_zoom
 
-  def zoom_for_scale(scale) when is_number(scale), do: @default_zoom * scale / 100
+  def zoom_for_scale(scale) when is_number(scale) do
+    scale = scale |> min(200) |> max(50)
+    @default_zoom * scale / 100
+  end
+
   def zoom_for_scale(_), do: @default_zoom
 
   def view_size(zoom \\ @default_zoom), do: {@view_w / zoom, @view_h / zoom}

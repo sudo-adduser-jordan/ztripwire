@@ -5,6 +5,7 @@ defmodule Ztripwire.Settings.UserSettings do
   @layouts ~w(top bottom left right)
   @chart_ranges ~w(24h 48h week)
   @chart_views ~w(graph feed)
+  @signature_sort_dirs ~w(asc desc)
   @node_roundness ~w(square rounded oval)
   @https_url ~r{\Ahttps://[A-Za-z0-9\-._~:/?#\[\]@!$&*+,;=%]+\z}
 
@@ -34,6 +35,9 @@ defmodule Ztripwire.Settings.UserSettings do
     field :chart_range, :string, default: "24h"
     field :chart_view, :string, default: "graph"
     field :chart_hidden, Ztripwire.EctoTypes.List, inner: :string, default: []
+    field :signature_sort_column, :string
+    field :signature_sort_dir, :string, default: "asc"
+    field :signature_columns, Ztripwire.EctoTypes.List, inner: :string, default: []
     field :favorite_systems, Ztripwire.EctoTypes.List, inner: :integer
     field :active_layout, :string
     field :widget_layout, :map
@@ -69,6 +73,9 @@ defmodule Ztripwire.Settings.UserSettings do
       :chart_range,
       :chart_view,
       :chart_hidden,
+      :signature_sort_column,
+      :signature_sort_dir,
+      :signature_columns,
       :favorite_systems,
       :active_layout,
       :widget_layout
@@ -76,6 +83,7 @@ defmodule Ztripwire.Settings.UserSettings do
     |> validate_inclusion(:map_layout, @layouts)
     |> validate_inclusion(:chart_range, @chart_ranges)
     |> validate_inclusion(:chart_view, @chart_views)
+    |> validate_inclusion(:signature_sort_dir, @signature_sort_dirs)
     |> validate_inclusion(:node_roundness, @node_roundness)
     |> validate_number(:line_weight, greater_than_or_equal_to: 1, less_than_or_equal_to: 5)
     |> validate_number(:node_spacing, greater_than_or_equal_to: 50, less_than_or_equal_to: 200)

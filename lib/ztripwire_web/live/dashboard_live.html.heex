@@ -191,6 +191,9 @@
         demo?={@demo?}
         automapper?={Enum.all?(Enum.filter(@characters, &tracked?/1), &automapper_on?/1)}
         automapper_available?={Enum.any?(@characters, &tracked?/1)}
+        signature_sort_column={@signature_sort_column}
+        signature_sort_dir={@signature_sort_dir}
+        signature_columns={@signature_columns}
         undo_available={Map.get(@undo, @selected_system_id, []) != []}
         redo_available={Map.get(@redo, @selected_system_id, []) != []}
         position={@widget_positions["signatures"]}
@@ -229,7 +232,8 @@
   <dialog
     :if={@sig_modal_open}
     id="sig-modal"
-    class="overlay-panel overlay-panel-wide"
+    class="overlay-panel overlay-panel-wide edit-overlay"
+    tabindex="-1"
     popover="manual"
     closedby="none"
     data-overlay
@@ -588,7 +592,8 @@
   <dialog
     :if={@map_modal_open}
     id="map-modal"
-    class="overlay-panel"
+    class="overlay-panel edit-overlay"
+    tabindex="-1"
     popover="manual"
     closedby="none"
     data-overlay

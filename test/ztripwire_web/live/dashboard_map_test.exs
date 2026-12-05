@@ -637,6 +637,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert sig_modal =~ "<dialog"
     assert sig_modal =~ ~s|popover="manual"|
     assert sig_modal =~ "data-overlay"
+    assert sig_modal =~ "edit-overlay"
     assert sig_modal =~ ~s|data-close-event="close-sig-modal"|
     assert sig_modal =~ ~s|phx-hook="DraggableModal"|
     refute sig_modal =~ "modal-backdrop"
@@ -645,6 +646,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     map_modal = view |> element("#map-modal") |> render()
     assert map_modal =~ "<dialog"
+    assert map_modal =~ "edit-overlay"
     assert map_modal =~ ~s|popover="manual"|
     assert map_modal =~ ~s|data-close-event="close-map-modal"|
     assert map_modal =~ ~s|phx-hook="DraggableModal"|
@@ -867,6 +869,10 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     assert html =~ "1 from Jita"
     assert html =~ "2 from Amarr"
+
+    favorite_edges = view |> element("#map-favorite-edges") |> render()
+    assert favorite_edges =~ "--class-ink: #9aa4b2"
+    refute favorite_edges =~ "#50D25A"
 
     positions = Mapping.view_positions(map)
     {_jita_x, jita_y} = Map.fetch!(positions, jita.id)
@@ -1185,6 +1191,13 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     assert_push_event(view, "map-zoom", %{zoom: 1.5})
     assert Settings.get(character).map_scale == 150
+
+    view
+    |> element(~s|#settings-widget form[phx-change="map-scale"]|)
+    |> render_change(%{scale: "250"})
+
+    assert_push_event(view, "map-zoom", %{zoom: 2.0})
+    assert Settings.get(character).map_scale == 200
   end
 
   test "map settings restore defaults resets every map control", %{
@@ -1704,7 +1717,32 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert path =~ "V #{child_y}"
   end
 
-  test "connection lines use the wormhole jump mass color", %{
+  test "stable wormhole lines are neutral and only known mass changes their width", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+    {:ok, big_child} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+    {:ok, small_child} = Mapping.add_system_to_map(map, %{solar_system_id: 3, name: "J150323"})
+
+    {:ok, big, _} =
+      Mapping.upsert_connection(map.mask_id, home.id, big_child.id, %{hole_type: "V753"})
+
+    {:ok, small, _} =
+      Mapping.upsert_connection(map.mask_id, home.id, small_child.id, %{hole_type: "Q003"})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    big_path = view |> element("#connection-#{big.id}") |> render()
+    small_path = view |> element("#connection-#{small.id}") |> render()
+
+    assert big_path =~ "--class-ink: #9aa4b2"
+    assert big_path =~ ~s(stroke-width="3")
+    assert small_path =~ "--class-ink: #50d25a"
+    assert small_path =~ ~s(stroke-width="1")
+  end
+
+  test "unidentified wormhole codes keep a neutral dashed line", %{
     conn: conn,
     character: character
   } do
@@ -1712,14 +1750,101 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     {:ok, child} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
 
     {:ok, link, _} =
-      Mapping.upsert_connection(map.mask_id, home.id, child.id, %{hole_type: "V753"})
+      Mapping.upsert_connection(map.mask_id, home.id, child.id, %{hole_type: "K162"})
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
     path = view |> element("#connection-#{link.id}") |> render()
 
-    assert path =~ "--class-ink: #ffb060"
-    assert path =~ ~s(class="class-ink-stroke")
+    assert path =~ "--class-ink: #9aa4b2"
+    assert path =~ ~s(stroke-dasharray="4 3")
+    refute path =~ "#ffb060"
+    refute path =~ "#90ff90"
+  end
+
+  test "mass and life states keep their line colors", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+
+    states = [
+      {%{mass_status: "destab"}, "#f5b544", nil},
+      {%{mass_status: "critical"}, "#ff4747", nil},
+      {%{time_status: "critical"}, "#ff4747", "4"},
+      {%{time_status: "<1h"}, "#ff4747", "2 2"}
+    ]
+
+    links =
+      for {{attrs, _color, _dash}, index} <- Enum.with_index(states, 2) do
+        {:ok, child} =
+          Mapping.add_system_to_map(map, %{solar_system_id: index, name: "J1503#{index}0"})
+
+        {:ok, link, _} =
+          Mapping.upsert_connection(
+            map.mask_id,
+            home.id,
+            child.id,
+            Map.put(attrs, :hole_type, "N770")
+          )
+
+        {link, attrs}
+      end
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    for {{link, _attrs}, {_state_attrs, color, dash}} <- Enum.zip(links, states) do
+      path = view |> element("#connection-#{link.id}") |> render()
+      assert path =~ "--class-ink: #{color}"
+
+      if dash do
+        assert path =~ ~s(stroke-dasharray="#{dash}")
+      else
+        refute path =~ "stroke-dasharray"
+      end
+    end
+  end
+
+  test "stargate lines stay thin, gray and dashed", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+    {:ok, child} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+
+    {:ok, link, _} =
+      Mapping.upsert_connection(map.mask_id, home.id, child.id, %{
+        hole_type: "GATE",
+        source: "gate",
+        jumps: 2
+      })
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    path = view |> element("#connection-#{link.id}") |> render()
+
+    assert path =~ "--class-ink: #6b7280"
+    assert path =~ ~s(stroke-dasharray="2 4")
+    assert path =~ ~s(stroke-width="1")
+  end
+
+  test "the chain legend documents every line and node cue", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    legend = view |> element("#show-chainLegend") |> render()
+
+    for id <-
+          ~w(stable frigate destab critical eol expiring unidentified gate favorite loop collapsed effect activity occupant selected statics class) do
+      assert legend =~ ~s(id="legend-#{id}")
+    end
+
+    refute legend =~ "badge-error"
+    refute legend =~ "badge-warning"
   end
 
   test "map-layout rearranges the tree", %{conn: conn, character: character} do

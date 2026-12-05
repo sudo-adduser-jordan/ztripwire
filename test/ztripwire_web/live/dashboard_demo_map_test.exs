@@ -12,9 +12,9 @@ defmodule ZtripwireWeb.Dashboard.DemoMapTest do
     assert levels == Enum.to_list(0..(length(levels) - 1))
 
     guides_html = view |> element("#map-row-guides") |> render()
-    assert guides_html =~ ~s(preserveAspectRatio="none")
-    assert guides_html =~ ~s(x1="1%")
-    assert guides_html =~ ~s(x2="99%")
+    assert guides_html =~ "border-dashed"
+    assert guides_html =~ ~r/data-guide-y="[-\d.]+"/
+    assert length(Regex.scan(~r/data-guide-y=/, guides_html)) == length(levels)
 
     view
     |> element(~s|#settings-widget form[phx-change="map-layout"]|)

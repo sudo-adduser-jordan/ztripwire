@@ -6,10 +6,10 @@ const COMPACT_BREAKPOINT = 640
 const PAD = 40
 const NODE_W = 156
 const NODE_H = 88
-const MIN_ZOOM = 0.25
-const MAX_ZOOM = 4
 const ZOOM_STEP = 1.25
 const DEFAULT_ZOOM = 1 / ZOOM_STEP ** 3
+const MIN_ZOOM = 0.25
+const MAX_ZOOM = DEFAULT_ZOOM * 2
 
 function clampZoom(z) {
     return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
@@ -432,9 +432,6 @@ const MapDrag = {
     const ctm = this.svg.getScreenCTM()
     if (!ctm || !ctm.d) return
     const view = this.viewBox()
-    const { w, h } = this.viewSize(this.zoom)
-    const guides = document.getElementById("map-row-guides")
-    if (guides) guides.setAttribute("viewBox", `${view.x} ${view.y} ${w} ${h}`)
     const container = this.svg.parentElement
     if (!container) return
     container.querySelectorAll("[data-guide-y]").forEach((label) => {

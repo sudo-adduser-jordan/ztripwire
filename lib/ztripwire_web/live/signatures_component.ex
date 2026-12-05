@@ -3,6 +3,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
   alias Ztripwire.Mapping
   alias Ztripwire.Signatures, as: SigParser
+  alias Ztripwire.Systems
 
   @columns [
     %{key: "status", label: ""},
@@ -39,11 +40,10 @@ defmodule ZtripwireWeb.SignaturesComponent do
      |> assign(:wh_mass, wh_mass(Map.get(assigns, :connections, [])))
      |> assign(:automapper?, automapper?(assigns))
      |> assign_new(:automapper_available?, fn -> true end)
-     |> assign_new(:sort, fn -> nil end)
-     |> assign_new(:column_order, fn -> @column_keys end)
+     |> assign_new(:sort, fn -> persisted_sort(assigns) end)
+     |> assign_new(:column_order, fn -> persisted_columns(assigns) end)
      |> assign_new(:mobile_columns?, fn -> false end)
      |> assign_new(:selected_signature_ids, fn -> MapSet.new() end)
-     |> reset_sort_on_system_change(previous_system_id, Map.get(assigns, :selected_system_id))
      |> reset_selection_on_system_change(
        previous_system_id,
        Map.get(assigns, :selected_system_id)
@@ -53,10 +53,23 @@ defmodule ZtripwireWeb.SignaturesComponent do
      |> assign_new(:redo_available, fn -> false end)}
   end
 
-  defp reset_sort_on_system_change(socket, system_id, system_id), do: socket
+  defp persisted_sort(assigns) do
+    column = Map.get(assigns, :signature_sort_column)
+    dir = Map.get(assigns, :signature_sort_dir)
 
-  defp reset_sort_on_system_change(socket, _previous, _current),
-    do: assign(socket, :sort, nil)
+    cond do
+      column in @column_keys and dir == "desc" -> %{column: column, dir: :desc}
+      column in @column_keys -> %{column: column, dir: :asc}
+      true -> nil
+    end
+  end
+
+  defp persisted_columns(assigns) do
+    case Map.get(assigns, :signature_columns) do
+      list when is_list(list) and list != [] -> normalize_order(list)
+      _ -> @column_keys
+    end
+  end
 
   defp reset_selection_on_system_change(socket, system_id, system_id), do: socket
 
@@ -74,7 +87,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
         []
       else
         code = SigParser.wormhole_code(conn.hole_type)
-        [{{from.id, code}, dest_name(to)}, {{to.id, code}, dest_name(from)}]
+        [{{from.id, code}, to}, {{to.id, code}, from}]
       end
     end)
     |> Map.new()
@@ -130,11 +143,14 @@ defmodule ZtripwireWeb.SignaturesComponent do
         _ -> %{column: column, dir: :asc}
       end
 
+    send(self(), {:signature_sort, sort})
     {:noreply, assign(socket, :sort, sort)}
   end
 
   def handle_event("reorder-columns", %{"order" => order}, socket) when is_list(order) do
-    {:noreply, assign(socket, :column_order, normalize_order(order))}
+    order = normalize_order(order)
+    send(self(), {:signature_columns, order})
+    {:noreply, assign(socket, :column_order, order)}
   end
 
   def handle_event("mobile-columns", %{"mobile" => mobile}, socket) do
@@ -487,7 +503,18 @@ defmodule ZtripwireWeb.SignaturesComponent do
       class="inline-flex items-center justify-center gap-1.5"
       title={@sig.type_name}
     >
-      <span class="inline-block size-2 shrink-0 rounded-full bg-info"></span>
+      <span
+        class="inline-block size-2 shrink-0 rounded-full"
+        style={
+          "background-color: #{Systems.color(wormhole_target(@sig, @wh_links))}"
+        }
+      ></span>
+      <.effect_icon
+        :if={effect = Systems.display_effect(wormhole_target(@sig, @wh_links))}
+        effect={effect}
+        size={14}
+        class="shrink-0"
+      />
       {wormhole_label(@sig, @wh_links) || "-"}
     </span>
     <a
@@ -646,13 +673,19 @@ defmodule ZtripwireWeb.SignaturesComponent do
   defp sig_link(_), do: nil
 
   defp wormhole_label(%{site_type: "wormhole"} = sig, wh_links) do
-    case Map.get(wh_links, {sig.map_system_id, SigParser.wormhole_code(sig.type_name)}) do
+    case wormhole_target(sig, wh_links) do
       nil -> wormhole_display(sig)
-      name -> name
+      system -> dest_name(system)
     end
   end
 
   defp wormhole_label(sig, _wh_links), do: sig.type_name
+
+  defp wormhole_target(%{site_type: "wormhole"} = sig, wh_links) do
+    Map.get(wh_links, {sig.map_system_id, SigParser.wormhole_code(sig.type_name)})
+  end
+
+  defp wormhole_target(_sig, _wh_links), do: nil
 
   defp wormhole_display(%{site_type: "wormhole", type_name: name})
        when is_binary(name) do

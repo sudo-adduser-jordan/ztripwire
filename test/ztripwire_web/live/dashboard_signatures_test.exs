@@ -978,6 +978,95 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert table =~ "Destab"
   end
 
+  test "linked wormhole names use the destination class color and effect icon", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, target} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 31_000_004,
+        name: "J150324",
+        sys_class: "C4",
+        effect: "Pulsar"
+      })
+
+    {:ok, _, _} =
+      Mapping.upsert_connection(map.mask_id, system.id, target.id, %{hole_type: "N770"})
+
+    {:ok, _} =
+      Mapping.create_signature(
+        system,
+        %{
+          sig_id: "ABC-123",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (N770)"
+        },
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    table = view |> element("#signatures table") |> render()
+
+    assert table =~ "background-color: #A855F7"
+    assert table =~ ~s(data-effect="Pulsar")
+  end
+
+  test "linked wormhole names fall back to security colors and grey when unlinked", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, target} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 30_000_142,
+        name: "Jita",
+        security: 0.9
+      })
+
+    {:ok, _, _} =
+      Mapping.upsert_connection(map.mask_id, system.id, target.id, %{hole_type: "B274"})
+
+    {:ok, _} =
+      Mapping.create_signature(
+        system,
+        %{
+          sig_id: "ABC-123",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (B274)"
+        },
+        character
+      )
+
+    {:ok, _} =
+      Mapping.create_signature(
+        system,
+        %{
+          sig_id: "ABC-124",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (Q003)"
+        },
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    table = view |> element("#signatures table") |> render()
+
+    assert table =~ "background-color: #50D25A"
+    assert table =~ "background-color: #6b7280"
+  end
+
   test "signature table shows the age and life state of a signature", %{
     conn: conn,
     character: character
@@ -1097,8 +1186,39 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
 
     render_patch(view, "/J000001")
 
-    refute view |> element("#signature-columns") |> render() =~ ~s(aria-sort="ascending")
-    refute view |> element("#signature-columns") |> render() =~ ~s(aria-sort="descending")
+    assert view |> element("#signatures th[data-column='name']") |> render() =~
+             ~s(aria-sort="descending")
+
+    assert Settings.get(character).signature_sort_column == "name"
+    assert Settings.get(character).signature_sort_dir == "desc"
+  end
+
+  test "signature column order is remembered per character", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    order = ~w(name type status mass life age id)
+
+    view
+    |> element("#signatures-table")
+    |> render_hook("reorder-columns", %{"order" => order})
+
+    assert Settings.get(character).signature_columns == order
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    header = view |> element("#signature-columns") |> render()
+
+    positions =
+      for column <- order do
+        :binary.match(header, ~s(data-column="#{column}")) |> elem(0)
+      end
+
+    assert positions == Enum.sort(positions)
   end
 
   test "clicking signature rows selects them, ctrl toggles and ctrl-a selects all", %{

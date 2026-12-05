@@ -18,6 +18,72 @@ defmodule ZtripwireWeb.MapComponent do
   @occupant_tip_pad 8
   @occupant_badge_inset 6
 
+  @edge_stable "#9aa4b2"
+  @edge_frigate "#50d25a"
+  @edge_destab "#f5b544"
+  @edge_critical "#ff4747"
+  @edge_gate "#6b7280"
+
+  @legend_lines [
+    %{id: "stable", label: "Stable", color: @edge_stable, width: "border-t-2", pattern: ""},
+    %{
+      id: "frigate",
+      label: "Frigate (small hole)",
+      color: @edge_frigate,
+      width: "border-t",
+      pattern: ""
+    },
+    %{
+      id: "destab",
+      label: "Mass destabilized",
+      color: @edge_destab,
+      width: "border-t-2",
+      pattern: ""
+    },
+    %{
+      id: "critical",
+      label: "Mass critical",
+      color: @edge_critical,
+      width: "border-t-2",
+      pattern: ""
+    },
+    %{
+      id: "eol",
+      label: "End of life (<4h)",
+      color: @edge_critical,
+      width: "border-t-2",
+      pattern: "border-dashed"
+    },
+    %{
+      id: "expiring",
+      label: "Expiring (<1h)",
+      color: @edge_critical,
+      width: "border-t-2",
+      pattern: "border-dotted"
+    },
+    %{
+      id: "unidentified",
+      label: "Unidentified (K162)",
+      color: @edge_stable,
+      width: "border-t-2",
+      pattern: "border-dashed"
+    },
+    %{
+      id: "gate",
+      label: "Stargate",
+      color: @edge_gate,
+      width: "border-t",
+      pattern: "border-dashed"
+    },
+    %{
+      id: "favorite",
+      label: "Favorite route",
+      color: @edge_stable,
+      width: "border-t",
+      pattern: "border-dashed"
+    }
+  ]
+
   def update(assigns, socket) do
     mask_id = Map.get(assigns, :mask_id)
     data = Map.get(assigns, :demo_state) || :db
@@ -83,6 +149,7 @@ defmodule ZtripwireWeb.MapComponent do
      |> assign(:selected_name, selected_name(visible, Map.get(assigns, :selected_system_id)))
      |> assign(:row_groups, groups)
      |> assign(:row_levels, row_levels(groups, visible, map))
+     |> assign(:legend_lines, @legend_lines)
      |> assign(:occupant_members, occupant_members)
      |> assign(:pan_map_id, map && map.id)
      |> assign_pan(pan_x, pan_y, map_changed?)
@@ -368,19 +435,64 @@ defmodule ZtripwireWeb.MapComponent do
             <details id="show-chainLegend" class="dropdown">
               <summary
                 class="btn btn-ghost btn-xs"
-                title="Chain legend: stable, end of life, mass destabbed, mass critical, frigate"
+                title="Chain legend: line states, node cues, statics and system classes"
               >
                 <.icon name="hero-share" class="size-4" />
               </summary>
-              <div class="dropdown-content z-10 rounded bg-base-200 p-2 text-xs shadow">
-                <p><span class="badge badge-outline badge-xs">—</span> Stable</p>
-                <p><span class="badge badge-error badge-xs">- -</span> End of Life</p>
-                <p><span class="badge badge-warning badge-xs">—</span> Mass Critical</p>
-                <p class="mt-1 font-semibold">Statics</p>
+              <div
+                id="chain-legend"
+                class="dropdown-content z-10 max-h-[70vh] w-64 overflow-y-auto rounded bg-base-200 p-2 text-xs shadow"
+              >
+                <p class="font-semibold">Lines</p>
+                <ul class="mt-1 space-y-1">
+                  <li
+                    :for={line <- @legend_lines}
+                    id={"legend-#{line.id}"}
+                    class="flex items-center gap-2"
+                  >
+                    <span
+                      class={["inline-block w-6 shrink-0", line.width, line.pattern]}
+                      style={"border-color: #{line.color}"}
+                    ></span>
+                    <span>{line.label}</span>
+                  </li>
+                </ul>
+                <p class="mt-1 opacity-60">Line thickness follows known wormhole mass.</p>
+                <p class="mt-2 font-semibold">Nodes</p>
+                <ul class="mt-1 space-y-1">
+                  <li id="legend-loop" class="flex items-center gap-2">
+                    <span class="inline-block size-3 shrink-0 rounded border-2 border-dashed border-base-content/60"></span>
+                    <span>Loop / duplicate system (glows)</span>
+                  </li>
+                  <li id="legend-collapsed" class="flex items-center gap-2">
+                    <span class="badge badge-ghost badge-xs">3</span>
+                    <span>Collapsed branch (double-click expands)</span>
+                  </li>
+                  <li id="legend-effect" class="flex items-center gap-2">
+                    <.icon name="hero-bolt" class="size-3 shrink-0" />
+                    <span>System effect</span>
+                  </li>
+                  <li id="legend-activity" class="flex items-center gap-2">
+                    <span class="flex shrink-0 items-center gap-1">
+                      <span class="size-1.5 rounded-full bg-info"></span>
+                      <span class="size-1.5 rounded-full bg-error"></span>
+                    </span>
+                    <span>Jumps / kills</span>
+                  </li>
+                  <li id="legend-occupant" class="flex items-center gap-2">
+                    <.icon name="hero-user" class="size-3 shrink-0" />
+                    <span>Occupants (count when several)</span>
+                  </li>
+                  <li id="legend-selected" class="flex items-center gap-2">
+                    <span class="inline-block size-3 shrink-0 rounded border-2 border-primary bg-primary/30"></span>
+                    <span>Selected system</span>
+                  </li>
+                </ul>
+                <p id="legend-statics" class="mt-2 font-semibold">Statics</p>
                 <p class="max-w-56 opacity-60">
                   Badges show each static's destination class, e.g. C5; hover for the hole type.
                 </p>
-                <p class="mt-1 font-semibold">System class</p>
+                <p id="legend-class" class="mt-2 font-semibold">System class</p>
                 <p :for={cls <- Ztripwire.Systems.classes()} class="flex items-center gap-1">
                   <span
                     class="inline-block size-2.5 rounded-sm"
@@ -456,26 +568,20 @@ defmodule ZtripwireWeb.MapComponent do
           </li>
         </ul>
         <div class="relative min-h-0 w-full flex-1">
-          <svg
+          <div
             :if={@show_row_guides}
             id="map-row-guides"
-            viewBox={"#{@pan_x} #{@pan_y} #{@view_w} #{@view_h}"}
-            preserveAspectRatio="none"
-            class="pointer-events-none absolute inset-0 z-0 size-full"
+            class="pointer-events-none absolute inset-0 z-0"
             aria-hidden="true"
           >
-            <line
+            <div
               :for={{cy, _} <- @row_groups}
-              x1="1%"
-              x2="99%"
-              y1={cy}
-              y2={cy}
-              class="stroke-base-content/20"
-              stroke-width="1"
-              stroke-dasharray="2 3"
-              vector-effect="non-scaling-stroke"
-            />
-          </svg>
+              data-guide-y={cy}
+              class="absolute inset-x-0 border-t border-dashed border-base-content/20"
+              style={"top: #{(cy - @pan_y) / @view_h * 100}%"}
+            >
+            </div>
+          </div>
           <div :if={@show_row_counts} class="pointer-events-none absolute inset-0 z-20">
             <span
               :for={{cy, level} <- @row_levels}
@@ -520,7 +626,7 @@ defmodule ZtripwireWeb.MapComponent do
                 fill="none"
                 stroke-dasharray="2 4"
                 stroke-width="1"
-                style={"--class-ink: #{node_color(leaf)}"}
+                style={"--class-ink: #{edge_stable_color()}"}
                 class="class-ink-stroke opacity-70"
               >
                 <title>{favorite_edge_title(leaf, parent, jumps)}</title>
@@ -879,13 +985,16 @@ defmodule ZtripwireWeb.MapComponent do
     "--class-ink: #{Ztripwire.Systems.color(%{sys_class: route_class})}"
   end
 
-  defp edge_ink(conn, from, to) do
+  defp edge_stable_color, do: @edge_stable
+
+  defp edge_ink(conn, _from, _to) do
     cond do
-      Mapping.gate_connection?(conn) -> "#8b95a5"
-      conn.time_status in ["critical", "<1h"] -> "#ff4747"
-      conn.mass_status == "critical" -> "#ff4747"
-      conn.mass_status == "destab" -> "#f5b544"
-      true -> Ztripwire.Systems.mass_color(jump_for(conn, from, to))
+      Mapping.gate_connection?(conn) -> @edge_gate
+      conn.time_status in ["critical", "<1h"] -> @edge_critical
+      conn.mass_status == "critical" -> @edge_critical
+      conn.mass_status == "destab" -> @edge_destab
+      frigate_connection?(conn) -> @edge_frigate
+      true -> @edge_stable
     end
   end
 
@@ -894,6 +1003,7 @@ defmodule ZtripwireWeb.MapComponent do
       Mapping.gate_connection?(conn) -> "2 4"
       conn.time_status == "critical" -> "4"
       conn.time_status == "<1h" -> "2 2"
+      unidentified_connection?(conn) -> "4 3"
       true -> nil
     end
   end
@@ -1095,27 +1205,33 @@ defmodule ZtripwireWeb.MapComponent do
     end)
   end
 
-  defp edge_stroke(conn, from, to, line_weight) do
+  defp edge_stroke(conn, _from, _to, line_weight) do
     if Mapping.gate_connection?(conn) do
       1
     else
-      factor = conn |> jump_for(from, to) |> mass_factor()
+      factor = conn |> known_jump() |> mass_factor()
       max(1, round(line_weight * factor))
     end
   end
 
-  defp jump_for(%{hole_type: code}, from, to) when is_binary(code) and code != "" do
-    Wormholes.jump(code) || likely_jump(from, to)
+  defp frigate_connection?(conn) do
+    case known_jump(conn) do
+      jump when is_number(jump) -> jump <= 5_000_000
+      _ -> false
+    end
   end
 
-  defp jump_for(_conn, from, to), do: likely_jump(from, to)
+  defp unidentified_connection?(conn), do: not known_wormhole?(conn)
 
-  defp likely_jump(from, to) do
-    class1 = Ztripwire.Systems.display_class(from)
-    class2 = Ztripwire.Systems.display_class(to)
+  defp known_jump(%{hole_type: code}) when is_binary(code) and code != "",
+    do: Wormholes.jump(code)
 
-    Wormholes.dummy(Wormholes.likely_wormhole(class1, class2)) |> Map.get("jump")
-  end
+  defp known_jump(_conn), do: nil
+
+  defp known_wormhole?(%{hole_type: code}) when is_binary(code) and code != "",
+    do: not is_nil(Wormholes.get(code))
+
+  defp known_wormhole?(_conn), do: false
 
   defp mass_factor(nil), do: 1.0
   defp mass_factor(jump) when jump <= 5_000_000, do: 0.6

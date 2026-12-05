@@ -30,6 +30,9 @@ defmodule Ztripwire.Settings do
                    :show_favorites,
                    :chart_range,
                    :chart_view,
+                   :signature_sort_column,
+                   :signature_sort_dir,
+                   :signature_columns,
                    :favorite_systems,
                    :active_layout
                  ]

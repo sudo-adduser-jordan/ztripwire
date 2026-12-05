@@ -899,6 +899,18 @@ defmodule ZtripwireWeb.DashboardLive do
   def handle_info({:map_layout, layout}, socket),
     do: handle_event("map-layout", %{"layout" => layout}, socket)
 
+  def handle_info({:signature_sort, %{column: column, dir: dir}}, socket) do
+    {:noreply,
+     put_settings(socket, %{
+       signature_sort_column: column,
+       signature_sort_dir: Atom.to_string(dir)
+     })}
+  end
+
+  def handle_info({:signature_columns, order}, socket) do
+    {:noreply, put_settings(socket, %{signature_columns: order})}
+  end
+
   def handle_info(:toggle_map_lock, socket),
     do: handle_event("toggle-map-lock", %{}, socket)
 
