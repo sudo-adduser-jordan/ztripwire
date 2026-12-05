@@ -8,14 +8,15 @@ defmodule Ztripwire.Log do
   @pretty_skip [:env, :level, :service, :timestamp]
 
   def new(fields \\ %{}) do
-    %{
+    base = %{
       timestamp: now_iso(),
       service: service_name(),
       node: node_name(),
       pid: inspect(self()),
       env: env()
     }
-    |> Map.merge(normalize(fields))
+
+    Map.merge(normalize(fields), base)
   end
 
   def put(event, key, value) when is_map(event), do: Map.put(event, to_key(key), value)

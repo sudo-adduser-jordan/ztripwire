@@ -333,12 +333,12 @@ defmodule Ztripwire.ESI.TokenCache do
   end
 
   def put(eve_id, value) do
-    :ets.insert(__MODULE__, {eve_id, value})
+    if table?(), do: :ets.insert(__MODULE__, {eve_id, value})
     :ok
   end
 
   def delete(eve_id) do
-    :ets.delete(__MODULE__, eve_id)
+    if table?(), do: :ets.delete(__MODULE__, eve_id)
     :ok
   end
 

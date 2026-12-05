@@ -121,4 +121,21 @@ defmodule Ztripwire.LogTest do
 
     refute File.exists?(old)
   end
+
+  test "new/1 keeps the canonical base fields" do
+    event =
+      Ztripwire.Log.new(%{
+        timestamp: "picked",
+        service: "spoofed",
+        node: "other",
+        pid: "pid",
+        env: %{}
+      })
+
+    assert {:ok, _, _} = DateTime.from_iso8601(event.timestamp)
+    assert event.service == "ztripwire-test"
+    assert event.node == Atom.to_string(Node.self())
+    assert String.starts_with?(event.pid, "#PID<")
+    assert event.env.environment == "test"
+  end
 end
