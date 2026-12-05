@@ -13,27 +13,25 @@ defmodule Ztripwire.PollerESIStub do
     cond do
       String.ends_with?(path, "/online/") ->
         send(pid, {:esi, :online})
-        json(conn, %{"online" => online})
+        Req.Test.json(conn, %{"online" => online})
 
       String.ends_with?(path, "/location/") ->
         send(pid, {:esi, :location})
-        json(conn, %{"solar_system_id" => 31_000_001})
+        Req.Test.json(conn, %{"solar_system_id" => 31_000_001})
 
       String.ends_with?(path, "/ship/") ->
         send(pid, {:esi, :ship})
-        json(conn, %{"ship_name" => "Stub Ship", "ship_type_id" => 670})
+        Req.Test.json(conn, %{"ship_name" => "Stub Ship", "ship_type_id" => 670})
 
       String.starts_with?(path, "/universe/systems/") ->
-        json(conn, %{"name" => "Stub System", "security_status" => 0.0, "constellation_id" => 1})
+        Req.Test.json(conn, %{
+          "name" => "Stub System",
+          "security_status" => 0.0,
+          "constellation_id" => 1
+        })
 
       true ->
-        json(conn, %{})
+        Req.Test.json(conn, %{})
     end
-  end
-
-  defp json(conn, body) do
-    conn
-    |> Plug.Conn.put_resp_content_type("application/json")
-    |> Plug.Conn.send_resp(200, Jason.encode!(body))
   end
 end

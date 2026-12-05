@@ -10,50 +10,50 @@ defmodule Ztripwire.ESIStub do
 
     case {conn.method, path} do
       {"GET", "/status/"} ->
-        json(conn, %{"players" => 1000})
+        Req.Test.json(conn, %{"players" => 1000})
 
       {"GET", "/universe/system_jumps/"} ->
-        json(conn, [])
+        Req.Test.json(conn, [])
 
       {"GET", "/universe/system_kills/"} ->
-        json(conn, [])
+        Req.Test.json(conn, [])
 
       {"GET", "/sovereignty/map/"} ->
-        json(conn, [])
+        Req.Test.json(conn, [])
 
       {"GET", "/universe/systemjumps/"} ->
-        json(conn, [])
+        Req.Test.json(conn, [])
 
       {"GET", "/characters/" <> _} ->
         character_response(conn, path)
 
       {"GET", "/universe/systems/" <> _} ->
-        json(conn, %{
+        Req.Test.json(conn, %{
           "name" => "Stub System",
           "security_status" => 0.5,
           "constellation_id" => 20_000_020
         })
 
       {"GET", "/universe/constellations/" <> _} ->
-        json(conn, %{"name" => "Stub Constellation", "region_id" => 10_000_002})
+        Req.Test.json(conn, %{"name" => "Stub Constellation", "region_id" => 10_000_002})
 
       {"GET", "/universe/regions/" <> _} ->
-        json(conn, %{"name" => "Stub Region"})
+        Req.Test.json(conn, %{"name" => "Stub Region"})
 
       {"GET", "/universe/types/" <> _} ->
-        json(conn, %{"name" => "Stub Type"})
+        Req.Test.json(conn, %{"name" => "Stub Type"})
 
       {"GET", "/alliances/" <> _} ->
-        json(conn, %{"name" => "Stub Alliance"})
+        Req.Test.json(conn, %{"name" => "Stub Alliance"})
 
       {"GET", "/corporations/" <> _} ->
-        json(conn, %{"name" => "Stub Corporation"})
+        Req.Test.json(conn, %{"name" => "Stub Corporation"})
 
       {"GET", "/route/" <> _} ->
-        json(conn, [30_000_142, 30_000_143])
+        Req.Test.json(conn, [30_000_142, 30_000_143])
 
       {"POST", "/universe/ids/"} ->
-        json(conn, %{"systems" => []})
+        Req.Test.json(conn, %{"systems" => []})
 
       _ ->
         conn
@@ -65,28 +65,22 @@ defmodule Ztripwire.ESIStub do
   defp character_response(conn, path) do
     cond do
       String.ends_with?(path, "/location/") ->
-        json(conn, %{"solar_system_id" => 30_000_142})
+        Req.Test.json(conn, %{"solar_system_id" => 30_000_142})
 
       String.ends_with?(path, "/ship/") ->
-        json(conn, %{"ship_name" => "Stub Ship", "ship_type_id" => 670})
+        Req.Test.json(conn, %{"ship_name" => "Stub Ship", "ship_type_id" => 670})
 
       String.ends_with?(path, "/online/") ->
-        json(conn, %{"online" => true})
+        Req.Test.json(conn, %{"online" => true})
 
       String.ends_with?(path, "/roles/") ->
-        json(conn, %{"roles" => []})
+        Req.Test.json(conn, %{"roles" => []})
 
       String.ends_with?(path, "/titles/") ->
-        json(conn, [])
+        Req.Test.json(conn, [])
 
       true ->
-        json(conn, %{"name" => "Stub Character", "corporation_id" => 1})
+        Req.Test.json(conn, %{"name" => "Stub Character", "corporation_id" => 1})
     end
-  end
-
-  defp json(conn, body) do
-    conn
-    |> Plug.Conn.put_resp_content_type("application/json")
-    |> Plug.Conn.send_resp(200, Jason.encode!(body))
   end
 end

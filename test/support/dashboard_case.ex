@@ -19,13 +19,11 @@ defmodule ZtripwireWeb.DashboardCase do
       import ZtripwireWeb.DashboardCase
 
       alias Ztripwire.Accounts
-      alias Ztripwire.Demo
       alias Ztripwire.Layouts
       alias Ztripwire.Mapping
       alias Ztripwire.Masks
       alias Ztripwire.Repo
       alias Ztripwire.Settings
-      alias Ztripwire.Systems
       alias Ztripwire.Systems.Gates
     end
   end
