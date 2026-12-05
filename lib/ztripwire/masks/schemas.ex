@@ -3,7 +3,7 @@ defmodule Ztripwire.Masks.Mask do
   import Ecto.Changeset
 
   alias Ztripwire.Accounts.Character
-  alias Ztripwire.Mapping.Map
+  alias Ztripwire.Mapping.Map, as: ChainMap
   alias Ztripwire.Masks.{MaskCorporation, MaskMembership}
 
   @kinds ~w(personal public custom corporation alliance demo)
@@ -18,7 +18,7 @@ defmodule Ztripwire.Masks.Mask do
     belongs_to :owner_character, Character, foreign_key: :owner_character_id
     has_many :memberships, MaskMembership, on_delete: :delete_all
     has_many :corporations, MaskCorporation, on_delete: :delete_all
-    has_many :maps, Map, on_delete: :delete_all
+    has_many :maps, ChainMap, on_delete: :delete_all
 
     timestamps(type: :utc_datetime)
   end

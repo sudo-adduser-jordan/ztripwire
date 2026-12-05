@@ -36,20 +36,6 @@ defmodule Ztripwire.Sde do
     end
   end
 
-  def constellation_name(constellation_id) do
-    case constellation(constellation_id) do
-      %{name: name} -> name
-      _ -> nil
-    end
-  end
-
-  def region_name(region_id) do
-    case region(region_id) do
-      %{name: name} -> name
-      _ -> nil
-    end
-  end
-
   def type_name(type_id) do
     case type(type_id) do
       %{name: name} -> name

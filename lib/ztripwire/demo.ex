@@ -13,8 +13,6 @@ defmodule Ztripwire.Demo do
 
   @character_eve_id 9_000_002
   @character_name "Demo User"
-  @ship_name "Cenotaph"
-  @ship_type_id 85_086
   @mate_corporation_id 98_500_001
   @mate_alliance_id 99_000_001
 
@@ -104,10 +102,6 @@ defmodule Ztripwire.Demo do
   def character_eve_id, do: @character_eve_id
 
   def character_name, do: @character_name
-
-  def ship_name, do: @ship_name
-
-  def ship_type_id, do: @ship_type_id
 
   def mates, do: @mates
 

@@ -21,9 +21,6 @@ defmodule Ztripwire.ESIStub do
       {"GET", "/sovereignty/map/"} ->
         Req.Test.json(conn, [])
 
-      {"GET", "/universe/systemjumps/"} ->
-        Req.Test.json(conn, [])
-
       {"GET", "/characters/" <> _} ->
         character_response(conn, path)
 
@@ -39,9 +36,6 @@ defmodule Ztripwire.ESIStub do
 
       {"GET", "/universe/regions/" <> _} ->
         Req.Test.json(conn, %{"name" => "Stub Region"})
-
-      {"GET", "/universe/types/" <> _} ->
-        Req.Test.json(conn, %{"name" => "Stub Type"})
 
       {"GET", "/alliances/" <> _} ->
         Req.Test.json(conn, %{"name" => "Stub Alliance"})
@@ -72,12 +66,6 @@ defmodule Ztripwire.ESIStub do
 
       String.ends_with?(path, "/online/") ->
         Req.Test.json(conn, %{"online" => true})
-
-      String.ends_with?(path, "/roles/") ->
-        Req.Test.json(conn, %{"roles" => []})
-
-      String.ends_with?(path, "/titles/") ->
-        Req.Test.json(conn, [])
 
       true ->
         Req.Test.json(conn, %{"name" => "Stub Character", "corporation_id" => 1})

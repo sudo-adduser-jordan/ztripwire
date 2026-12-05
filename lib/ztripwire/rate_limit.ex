@@ -44,7 +44,6 @@ defmodule Ztripwire.RateLimit do
 
     if now_ms - last_ms > @sweep_interval do
       :persistent_term.put({__MODULE__, :unavailable_at}, now_ms)
-      :persistent_term.put({__MODULE__, :unavailable}, true)
 
       Ztripwire.Log.error(%{
         event: "rate_limit_unavailable",

@@ -24,6 +24,7 @@ defmodule ZtripwireWeb.DashboardLive do
   @chart_views ~w(graph feed)
   @settings_tabs ~w(account map widgets layouts themes admin)
   @max_paste_bytes 200_000
+  @undo_depth 50
   @widgets %{
     "system" => :widget_system,
     "notes" => :widget_notes,
@@ -4166,8 +4167,6 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp push_signature_history(socket, system_id, {:batch, [op]}),
     do: push_signature_history(socket, system_id, op)
-
-  @undo_depth 50
 
   defp push_signature_history(socket, system_id, op) do
     undo =

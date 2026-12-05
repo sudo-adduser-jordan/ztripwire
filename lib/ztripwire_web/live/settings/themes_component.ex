@@ -53,8 +53,6 @@ defmodule ZtripwireWeb.Settings.ThemesComponent do
     }
   ]
 
-  def themes, do: Enum.flat_map(@theme_sections, & &1.themes)
-
   def theme_sections, do: @theme_sections
 
   defp theme_icon(theme) do

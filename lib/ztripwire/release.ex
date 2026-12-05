@@ -19,37 +19,6 @@ defmodule Ztripwire.Release do
     end)
   end
 
-  def extract_sde do
-    _ = Application.load(@app)
-    config = Application.get_env(@app, Ztripwire.Sde.Store, [])
-    zip = Keyword.get(config, :zip)
-    dir = Keyword.get(config, :dir)
-
-    case Ztripwire.Sde.Extract.run(zip, dir, []) do
-      :ok -> IO.puts("SDE files extracted to #{dir}")
-      :skipped -> IO.puts("SDE files already current")
-      {:error, reason} -> raise "SDE extract failed: #{inspect(reason)}"
-    end
-  end
-
-  def sync_sde do
-    with_repo(fn _repo ->
-      case Ztripwire.Sde.Sync.run([]) do
-        :ok ->
-          IO.puts("SDE tables synced")
-
-        :skipped ->
-          IO.puts("SDE data is already current")
-
-        {:ok, stats} ->
-          IO.puts("SDE dry run: #{inspect(stats)}")
-
-        {:error, reason} ->
-          raise "SDE sync failed: #{inspect(reason)}"
-      end
-    end)
-  end
-
   defp with_repo(fun) do
     _ = Application.load(@app)
     [repo] = Application.fetch_env!(@app, :ecto_repos)

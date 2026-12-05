@@ -42,16 +42,6 @@ defmodule ZtripwireWeb.SessionUser do
     |> Plug.Conn.delete_session("mask_id")
   end
 
-  def remove(conn, eve_id) do
-    ids =
-      conn
-      |> current_ids()
-      |> List.wrap()
-      |> Enum.reject(&(&1 == eve_id))
-
-    Plug.Conn.put_session(conn, "character_ids", ids)
-  end
-
   defp current_ids(conn) do
     Enum.find_value(@ids_keys, &Plug.Conn.get_session(conn, &1))
   end

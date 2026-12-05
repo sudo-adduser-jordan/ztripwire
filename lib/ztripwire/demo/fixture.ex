@@ -910,14 +910,6 @@ defmodule Ztripwire.Demo.Fixture do
 
   def paste, do: @paste
 
-  def corporation_id, do: @corporation_id
-
-  def corporation_name, do: @corporation_name
-
-  def alliance_id, do: @alliance_id
-
-  def alliance_name, do: @alliance_name
-
   def build do
     now = now()
     {characters, character_pool} = build_account_characters(now)

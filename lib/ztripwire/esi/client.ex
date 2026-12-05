@@ -288,7 +288,6 @@ defmodule Ztripwire.ESI.Client do
   defp default_ttl({_method, path, _subject}) do
     cond do
       String.starts_with?(path, "/universe/systems/") -> 86_400
-      String.starts_with?(path, "/universe/types/") -> 86_400
       String.starts_with?(path, "/universe/constellations/") -> 86_400
       String.starts_with?(path, "/universe/regions/") -> 86_400
       true -> 0

@@ -11,8 +11,6 @@ defmodule Ztripwire.Sde.Extract do
     "types.jsonl"
   ]
 
-  def files, do: @files
-
   def run(zip, dir, opts \\ []) do
     force? = Keyword.get(opts, :force, false)
 

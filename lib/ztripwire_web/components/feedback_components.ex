@@ -1,6 +1,5 @@
 defmodule ZtripwireWeb.CoreComponents do
   use Phoenix.Component
-  use Gettext, backend: ZtripwireWeb.Gettext
 
   alias Phoenix.LiveView.JS
 
@@ -23,14 +22,6 @@ defmodule ZtripwireWeb.CoreComponents do
         {"transition-all ease-in duration-200", "opacity-100 translate-y-0 sm:scale-100",
          "opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"}
     )
-  end
-
-  def translate_error({msg, opts}) do
-    if count = opts[:count] do
-      Gettext.dngettext(ZtripwireWeb.Gettext, "errors", msg, msg, count, opts)
-    else
-      Gettext.dgettext(ZtripwireWeb.Gettext, "errors", msg, opts)
-    end
   end
 end
 
