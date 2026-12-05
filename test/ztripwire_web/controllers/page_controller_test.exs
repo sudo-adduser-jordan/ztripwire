@@ -1,8 +1,10 @@
 defmodule ZtripwireWeb.PageControllerTest do
   use ZtripwireWeb.ConnCase, async: false
 
+  alias Ztripwire.TestEnv
+
   test "GET / shows the landing page in demo mode without an SSO button", %{conn: conn} do
-    with_env(
+    TestEnv.with_env(
       %{
         "EVESSO_CLIENT_ID" => nil,
         "EVESSO_SECRET_KEY" => nil,
@@ -37,7 +39,7 @@ defmodule ZtripwireWeb.PageControllerTest do
   end
 
   test "GET / shows the landing page when SSO credentials are configured", %{conn: conn} do
-    with_env(
+    TestEnv.with_env(
       %{
         "EVESSO_CLIENT_ID" => "client-id",
         "EVESSO_CLIENT_SECRET" => "client-secret"
@@ -63,7 +65,7 @@ defmodule ZtripwireWeb.PageControllerTest do
     {:ok, _} =
       Ztripwire.Accounts.set_branding(%{corporation_id: 98_000_501, name: "Landing Corp"})
 
-    with_env(
+    TestEnv.with_env(
       %{
         "EVESSO_CLIENT_ID" => "client-id",
         "EVESSO_SECRET_KEY" => "secret-key",
@@ -140,24 +142,6 @@ defmodule ZtripwireWeb.PageControllerTest do
       conn
       |> put_req_header("content-type", "application/x-www-form-urlencoded")
       |> post("/", body)
-    end
-  end
-
-  defp with_env(vars, fun) do
-    previous = Map.new(vars, fn {name, _value} -> {name, System.get_env(name)} end)
-
-    Enum.each(vars, fn
-      {name, nil} -> System.delete_env(name)
-      {name, value} -> System.put_env(name, value)
-    end)
-
-    try do
-      fun.()
-    after
-      Enum.each(previous, fn
-        {name, nil} -> System.delete_env(name)
-        {name, value} -> System.put_env(name, value)
-      end)
     end
   end
 end

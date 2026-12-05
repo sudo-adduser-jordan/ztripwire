@@ -17,13 +17,11 @@ defmodule Ztripwire.SyncServerTest do
 
     previous = Application.get_env(:ztripwire, Ztripwire.ESI)
 
-    Application.put_env(
+    Ztripwire.TestEnv.put_app_env(
       :ztripwire,
       Ztripwire.ESI,
       Keyword.put(previous, :req_options, plug: {Req.Test, __MODULE__})
     )
-
-    on_exit(fn -> Application.put_env(:ztripwire, Ztripwire.ESI, previous) end)
 
     %{system: system}
   end

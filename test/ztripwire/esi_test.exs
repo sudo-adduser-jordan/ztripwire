@@ -4,6 +4,7 @@ defmodule Ztripwire.ESITest do
   alias Ztripwire.ESI
   alias Ztripwire.ESI.TokenCache
   alias Ztripwire.SSO
+  alias Ztripwire.TestEnv
 
   setup do
     on_exit(fn ->
@@ -42,9 +43,12 @@ defmodule Ztripwire.ESITest do
   end
 
   test "SSO resolves the client credentials from the environment" do
-    with_env(
-      %{"EVESSO_CLIENT_ID" => "client-id", "EVESSO_SECRET_KEY" => "secret-key"},
-      ["EVESSO_CLIENT_SECRET"],
+    TestEnv.with_env(
+      %{
+        "EVESSO_CLIENT_ID" => "client-id",
+        "EVESSO_SECRET_KEY" => "secret-key",
+        "EVESSO_CLIENT_SECRET" => nil
+      },
       fn ->
         assert SSO.client_id() == "client-id"
         assert SSO.client_secret() == "secret-key"
@@ -54,29 +58,15 @@ defmodule Ztripwire.ESITest do
   end
 
   test "SSO falls back to the alternate secret variable" do
-    with_env(
-      %{"EVESSO_CLIENT_ID" => "client-id", "EVESSO_CLIENT_SECRET" => "alt-secret"},
-      ["EVESSO_SECRET_KEY"],
+    TestEnv.with_env(
+      %{
+        "EVESSO_CLIENT_ID" => "client-id",
+        "EVESSO_CLIENT_SECRET" => "alt-secret",
+        "EVESSO_SECRET_KEY" => nil
+      },
       fn ->
         assert SSO.client_secret() == "alt-secret"
       end
     )
-  end
-
-  defp with_env(set, delete, fun) do
-    keys = Map.keys(set) ++ delete
-    previous = Map.new(keys, &{&1, System.get_env(&1)})
-
-    Enum.each(delete, &System.delete_env/1)
-    Enum.each(set, fn {key, value} -> System.put_env(key, value) end)
-
-    try do
-      fun.()
-    after
-      Enum.each(previous, fn
-        {key, nil} -> System.delete_env(key)
-        {key, value} -> System.put_env(key, value)
-      end)
-    end
   end
 end

@@ -9,9 +9,6 @@ defmodule Ztripwire.Tracking.PollerTest do
   alias Ztripwire.Tracking.Presence
 
   setup do
-    previous = Application.get_env(:ztripwire, Ztripwire.ESI)
-    on_exit(fn -> Application.put_env(:ztripwire, Ztripwire.ESI, previous) end)
-
     eve_id = 900_000 + System.unique_integer([:positive])
     character = %Character{eve_id: eve_id, name: "Poller Test", refresh_token: "refresh"}
     {:ok, mask} = Masks.ensure_personal_mask(character)
@@ -88,7 +85,7 @@ defmodule Ztripwire.Tracking.PollerTest do
         req_options: [plug: {Ztripwire.PollerESIStub, Keyword.put(opts, :pid, pid)}]
       )
 
-    Application.put_env(:ztripwire, Ztripwire.ESI, config)
+    Ztripwire.TestEnv.put_app_env(:ztripwire, Ztripwire.ESI, config)
   end
 
   defp start_poller(character, map) do

@@ -1,69 +1,50 @@
 defmodule ZtripwireWeb.AuthControllerTest do
   use ZtripwireWeb.ConnCase, async: false
 
+  alias Ztripwire.TestEnv
+
+  setup do
+    TestEnv.put_env("EVESSO_CLIENT_ID", "test-id")
+    TestEnv.put_env("EVESSO_CLIENT_SECRET", "test-secret")
+    :ok
+  end
+
   test "failed SSO callback flashes the failure reason", %{conn: conn} do
-    System.put_env("EVESSO_CLIENT_ID", "test-id")
-    System.put_env("EVESSO_CLIENT_SECRET", "test-secret")
+    conn = get(conn, "/auth/evesso/callback?code=code&state=wrong")
 
-    try do
-      conn = get(conn, "/auth/evesso/callback?code=code&state=wrong")
-
-      assert redirected_to(conn) == "/"
-      assert get_session(conn, "phoenix_flash")["error"] =~ "EVE SSO login failed"
-      assert get_session(conn, "phoenix_flash")["error"] =~ "login session expired"
-    after
-      System.delete_env("EVESSO_CLIENT_ID")
-      System.delete_env("EVESSO_CLIENT_SECRET")
-    end
+    assert redirected_to(conn) == "/"
+    assert get_session(conn, "phoenix_flash")["error"] =~ "EVE SSO login failed"
+    assert get_session(conn, "phoenix_flash")["error"] =~ "login session expired"
   end
 
   test "SSO callback without a state parameter is rejected", %{conn: conn} do
-    System.put_env("EVESSO_CLIENT_ID", "test-id")
-    System.put_env("EVESSO_CLIENT_SECRET", "test-secret")
-
     count = length(Ztripwire.Accounts.list_characters())
 
-    try do
-      conn = get(conn, "/auth/evesso/callback?code=code")
+    conn = get(conn, "/auth/evesso/callback?code=code")
 
-      assert redirected_to(conn) == "/"
-      assert get_session(conn, "phoenix_flash")["error"] =~ "login session expired"
-      assert length(Ztripwire.Accounts.list_characters()) == count
-    after
-      System.delete_env("EVESSO_CLIENT_ID")
-      System.delete_env("EVESSO_CLIENT_SECRET")
-    end
+    assert redirected_to(conn) == "/"
+    assert get_session(conn, "phoenix_flash")["error"] =~ "login session expired"
+    assert length(Ztripwire.Accounts.list_characters()) == count
   end
 
   test "SSO request redirects to EVE with a state parameter and state cookie", %{conn: conn} do
-    System.put_env("EVESSO_CLIENT_ID", "test-id")
-    System.put_env("EVESSO_CLIENT_SECRET", "test-secret")
+    conn = get(conn, "/auth/evesso")
 
-    try do
-      conn = get(conn, "/auth/evesso")
+    assert redirected_to(conn, 302) =~ "login.eveonline.com/v2/oauth/authorize"
 
-      assert redirected_to(conn, 302) =~ "login.eveonline.com/v2/oauth/authorize"
+    assert %{"state" => state} =
+             conn
+             |> redirected_to(302)
+             |> URI.parse()
+             |> Map.fetch!(:query)
+             |> URI.decode_query()
 
-      assert %{"state" => state} =
-               conn
-               |> redirected_to(302)
-               |> URI.parse()
-               |> Map.fetch!(:query)
-               |> URI.decode_query()
-
-      assert is_binary(state) and state != ""
-      assert %{value: signed} = conn.resp_cookies["ueberauth.state_param"]
-      assert is_binary(signed) and signed != state
-    after
-      System.delete_env("EVESSO_CLIENT_ID")
-      System.delete_env("EVESSO_CLIENT_SECRET")
-    end
+    assert is_binary(state) and state != ""
+    assert %{value: signed} = conn.resp_cookies["ueberauth.state_param"]
+    assert is_binary(signed) and signed != state
   end
 
   test "SSO callback with a matching state cookie passes the CSRF checks", %{conn: conn} do
-    System.put_env("EVESSO_CLIENT_ID", "test-id")
-    System.put_env("EVESSO_CLIENT_SECRET", "test-secret")
-
     config = Application.get_env(:ueberauth, Ueberauth.Strategy.EVESSO.OAuth)
 
     Application.put_env(
@@ -99,8 +80,6 @@ defmodule ZtripwireWeb.AuthControllerTest do
       refute flash =~ "Cross-Site Request Forgery"
     after
       Application.put_env(:ueberauth, Ueberauth.Strategy.EVESSO.OAuth, config)
-      System.delete_env("EVESSO_CLIENT_ID")
-      System.delete_env("EVESSO_CLIENT_SECRET")
     end
   end
 

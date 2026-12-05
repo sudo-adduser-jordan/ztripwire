@@ -1,6 +1,8 @@
 defmodule ZtripwireWeb.DashboardLiveTest do
   use ZtripwireWeb.DashboardCase, async: false
 
+  alias Ztripwire.TestEnv
+
   test "logged in characters get their own map instead of the demo map", %{
     conn: conn,
     character: character
@@ -72,7 +74,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
   end
 
   test "a wrong client secret keeps the admin prompt", %{conn: conn, character: character} do
-    set_client_secret("claim-secret")
+    TestEnv.put_env("EVESSO_CLIENT_SECRET", "claim-secret")
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
@@ -90,7 +92,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     conn: conn,
     character: character
   } do
-    set_client_secret("claim-secret")
+    TestEnv.put_env("EVESSO_CLIENT_SECRET", "claim-secret")
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
@@ -123,7 +125,7 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     conn: conn,
     character: character
   } do
-    set_client_secret("claim-secret")
+    TestEnv.put_env("EVESSO_CLIENT_SECRET", "claim-secret")
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
@@ -225,13 +227,4 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert html =~ "data-timeout=\"4000\""
     refute html =~ "stale-toast"
   end
-
-  defp set_client_secret(secret) do
-    previous = System.get_env("EVESSO_CLIENT_SECRET")
-    System.put_env("EVESSO_CLIENT_SECRET", secret)
-    on_exit(fn -> restore_env("EVESSO_CLIENT_SECRET", previous) end)
-  end
-
-  defp restore_env(name, nil), do: System.delete_env(name)
-  defp restore_env(name, value), do: System.put_env(name, value)
 end
