@@ -168,4 +168,10 @@ defmodule ZtripwireWeb.PresenceHelpers do
 
   def presence_field(presences, character, key),
     do: Map.get(presence(character, presences), key)
+
+  def tracked?(%{tracked: false}), do: false
+  def tracked?(_character), do: true
+
+  def tracking_title(%{name: name, tracked: false}), do: "Track #{name} on map"
+  def tracking_title(%{name: name}), do: "Stop tracking #{name} on map"
 end

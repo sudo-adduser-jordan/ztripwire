@@ -15,6 +15,7 @@ defmodule ZtripwireWeb.DashboardLive do
   alias Ztripwire.Wormholes
 
   import ZtripwireWeb.FormHelpers, only: [changeset_errors: 1, changeset_message: 1, parse_id: 1]
+  import ZtripwireWeb.PresenceHelpers, only: [tracked?: 1]
 
   @demo_character_eve_id Ztripwire.Demo.character_eve_id()
   @topbar_refresh_ms 60_000
@@ -5092,9 +5093,6 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp character_count(1), do: "1 character"
   defp character_count(count), do: "#{count} characters"
-
-  defp tracked?(%{tracked: false}), do: false
-  defp tracked?(_character), do: true
 
   defp tracked_characters(%{assigns: assigns}), do: tracked_characters(assigns[:characters])
 

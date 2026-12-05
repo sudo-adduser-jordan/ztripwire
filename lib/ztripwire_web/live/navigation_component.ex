@@ -4,7 +4,7 @@ defmodule ZtripwireWeb.NavigationComponent do
   import ZtripwireWeb.IconComponent
   import ZtripwireWeb.CharacterVisibilityComponents
   import ZtripwireWeb.MaskAvatarComponents
-  import ZtripwireWeb.PresenceHelpers, only: [presence_field: 3]
+  import ZtripwireWeb.PresenceHelpers, only: [presence_field: 3, tracked?: 1, tracking_title: 1]
 
   alias Ztripwire.Systems
 
@@ -253,12 +253,6 @@ defmodule ZtripwireWeb.NavigationComponent do
 
   defp character_name(%{name: name}), do: name
   defp character_name(name) when is_binary(name), do: name
-
-  defp tracked?(%{tracked: false}), do: false
-  defp tracked?(_character), do: true
-
-  defp tracking_title(%{name: name, tracked: false}), do: "Track #{name} on map"
-  defp tracking_title(%{name: name}), do: "Stop tracking #{name} on map"
 
   defp mask_name(%{name: name}) when is_binary(name) and name != "", do: name
   defp mask_name(_), do: "Mask"

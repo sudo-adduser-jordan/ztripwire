@@ -10,9 +10,10 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
 
   import ZtripwireWeb.CharacterVisibilityComponents
   import ZtripwireWeb.FormHelpers, only: [present: 1, custom_ship_name: 1]
-  import ZtripwireWeb.PresenceHelpers, only: [presence_field: 3]
+  import ZtripwireWeb.PresenceHelpers, only: [presence_field: 3, tracked?: 1, tracking_title: 1]
   import ZtripwireWeb.MaskAvatarComponents
 
+  alias Ztripwire.Accounts
   alias Ztripwire.Mapping
 
   attr :settings_tab, :string, default: "account"
@@ -152,7 +153,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
           <p class="text-xs font-medium opacity-70">Masks</p>
           <div class="flex items-center gap-2">
             <button
-              :if={admin?(@character)}
+              :if={Accounts.admin?(@character)}
               type="button"
               class="btn btn-ghost btn-xs"
               title="New mask"
@@ -164,7 +165,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
           </div>
         </div>
         <form
-          :if={admin?(@character) and @new_mask_open}
+          :if={Accounts.admin?(@character) and @new_mask_open}
           id="new-mask-form"
           phx-submit="create-mask"
           class="settings-card flex flex-col gap-2 border border-base-300"
@@ -240,7 +241,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
                 </div>
               </div>
               <button
-                :if={admin?(@character) and entry.kind != "personal"}
+                :if={Accounts.admin?(@character) and entry.kind != "personal"}
                 type="button"
                 class="btn btn-ghost btn-xs pointer-events-auto shrink-0 p-1"
                 title={"Remove #{entry.name}"}
@@ -341,14 +342,6 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
 
   defp current_character?(%{id: id}, %{id: other_id}), do: id == other_id
   defp current_character?(_, _), do: false
-
-  defp tracked?(%{tracked: false}), do: false
-  defp tracked?(_character), do: true
-
-  defp tracking_title(%{name: name, tracked: false}), do: "Track #{name} on map"
-  defp tracking_title(%{name: name}), do: "Stop tracking #{name} on map"
-
-  defp admin?(character), do: Ztripwire.Accounts.admin?(character)
 
   defp current_mask?(%{id: id}, %{id: other_id}), do: id == other_id
   defp current_mask?(_, _), do: false
