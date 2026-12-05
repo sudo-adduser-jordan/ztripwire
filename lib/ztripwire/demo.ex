@@ -670,7 +670,7 @@ defmodule Ztripwire.Demo do
   end
 
   def list_layouts(%State{} = state) do
-    Layouts.core_layouts() ++ Enum.map(state.layouts, &normalize_layout/1)
+    Layouts.core_layouts() ++ Enum.map(state.layouts, &Layouts.normalize_layout/1)
   end
 
   def get_layout(%State{}, nil), do: nil
@@ -679,10 +679,10 @@ defmodule Ztripwire.Demo do
     Enum.find(Layouts.core_layouts(), &(&1.id == id))
   end
 
-  def get_layout(%State{} = state, "saved:" <> raw_id) do
-    with {id, ""} <- Integer.parse(raw_id),
+  def get_layout(%State{} = state, "saved:" <> _ = raw) do
+    with {:ok, id} <- Layouts.parse_saved_layout_id(raw),
          %Layout{} = layout <- Enum.find(state.layouts, &(&1.id == id)) do
-      normalize_layout(layout)
+      Layouts.normalize_layout(layout)
     else
       _ -> nil
     end
@@ -701,14 +701,10 @@ defmodule Ztripwire.Demo do
     do: get_layout(state, settings.active_layout)
 
   def put_arrangement(%State{} = state, widgets, active_id \\ nil) do
-    current = arrangement(state)
-
     merged =
-      Map.new(Layouts.widget_ids(), fn key ->
-        base = Map.get(current, key) || %{}
-        patch = Map.get(widgets, key) || Map.get(widgets, String.to_atom(key)) || %{}
-        {key, Map.merge(base, patch)}
-      end)
+      state
+      |> arrangement()
+      |> Layouts.merge_widget_maps(widgets)
       |> Layouts.normalize_widgets()
 
     attrs =
@@ -761,8 +757,8 @@ defmodule Ztripwire.Demo do
 
   def delete_layout(%State{} = state, "core:" <> _), do: {{:error, :core}, state}
 
-  def delete_layout(%State{} = state, "saved:" <> raw_id) do
-    with {id, ""} <- Integer.parse(raw_id),
+  def delete_layout(%State{} = state, "saved:" <> _ = raw) do
+    with {:ok, id} <- Layouts.parse_saved_layout_id(raw),
          %Layout{} = layout <- Enum.find(state.layouts, &(&1.id == id)) do
       {{:ok, layout}, %{state | layouts: Enum.reject(state.layouts, &(&1.id == id))}}
     else
@@ -2015,16 +2011,6 @@ defmodule Ztripwire.Demo do
     do: spacing / 100
 
   defp layout_spacing(_settings), do: 1.0
-
-  defp normalize_layout(%Layout{} = layout) do
-    %{
-      id: "saved:#{layout.id}",
-      name: layout.name,
-      description: nil,
-      core?: false,
-      widgets: Layouts.normalize_widgets(layout.widgets)
-    }
-  end
 
   defp with_expires_at(attrs, existing \\ nil) do
     life_length =

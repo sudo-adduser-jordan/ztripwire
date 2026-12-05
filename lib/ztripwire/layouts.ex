@@ -116,8 +116,8 @@ defmodule Ztripwire.Layouts do
     Enum.find(@core_layouts, &(&1.id == id))
   end
 
-  def get_layout(%Character{id: owner_id}, "saved:" <> raw_id) do
-    with {id, ""} <- Integer.parse(raw_id),
+  def get_layout(%Character{id: owner_id}, "saved:" <> _ = raw) do
+    with {:ok, id} <- parse_saved_layout_id(raw),
          %Layout{owner_character_id: ^owner_id} = layout <- Repo.get(Layout, id) do
       normalize_layout(layout)
     else
@@ -139,8 +139,8 @@ defmodule Ztripwire.Layouts do
 
   def delete_layout(%Character{}, "core:" <> _), do: {:error, :core}
 
-  def delete_layout(%Character{id: owner_id}, "saved:" <> raw_id) do
-    with {id, ""} <- Integer.parse(raw_id),
+  def delete_layout(%Character{id: owner_id}, "saved:" <> _ = raw) do
+    with {:ok, id} <- parse_saved_layout_id(raw),
          %Layout{owner_character_id: ^owner_id} = layout <- Repo.get(Layout, id) do
       Repo.delete(layout)
     else
@@ -149,6 +149,15 @@ defmodule Ztripwire.Layouts do
   end
 
   def delete_layout(%Character{}, _id), do: {:error, :not_found}
+
+  def parse_saved_layout_id("saved:" <> raw_id) do
+    case Integer.parse(raw_id) do
+      {id, ""} -> {:ok, id}
+      _ -> :error
+    end
+  end
+
+  def parse_saved_layout_id(_), do: :error
 
   def active_layout(%Character{} = character), do: Settings.get(character).active_layout
 
@@ -245,20 +254,25 @@ defmodule Ztripwire.Layouts do
   def valid_widgets?(_widgets), do: false
 
   defp merge_arrangement(%Character{} = character, widgets) when is_map(widgets) do
-    current = arrangement(character)
-    defaults = default_widgets()
-
-    Map.new(@widget_ids, fn key ->
-      base = Map.get(current, key) || defaults[key]
-      patch = Map.get(widgets, key) || Map.get(widgets, String.to_atom(key)) || %{}
-      {key, Map.merge(base, patch)}
-    end)
+    character
+    |> arrangement()
+    |> merge_widget_maps(widgets)
     |> normalize_widgets()
   end
 
   defp merge_arrangement(_character, _widgets), do: default_widgets()
 
-  defp normalize_layout(%Layout{} = layout) do
+  def merge_widget_maps(current, widgets) when is_map(current) and is_map(widgets) do
+    Map.new(@widget_ids, fn key ->
+      base = Map.get(current, key) || %{}
+      patch = Map.get(widgets, key) || Map.get(widgets, String.to_atom(key)) || %{}
+      {key, Map.merge(base, patch)}
+    end)
+  end
+
+  def merge_widget_maps(_current, _widgets), do: %{}
+
+  def normalize_layout(%Layout{} = layout) do
     %{
       id: "saved:#{layout.id}",
       name: layout.name,
