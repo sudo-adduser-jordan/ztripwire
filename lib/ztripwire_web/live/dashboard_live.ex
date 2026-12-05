@@ -1343,7 +1343,7 @@ defmodule ZtripwireWeb.DashboardLive do
          socket
          |> expand_hidden_selection(id)
          |> select_system(id)
-         |> push_patch(to: "/" <> name)}
+         |> push_patch(to: ~p"/#{name}")}
 
       nil ->
         case Systems.Catalog.find(trimmed) do
@@ -1458,7 +1458,7 @@ defmodule ZtripwireWeb.DashboardLive do
     with {character_id, ""} <- Integer.parse(to_string(id)),
          {{:ok, character}, state} <- Demo.remove_character(data(socket), character_id) do
       if state.characters == [] do
-        {:noreply, push_navigate(socket, to: "/dashboard")}
+        {:noreply, push_navigate(socket, to: ~p"/dashboard")}
       else
         {:noreply,
          socket
@@ -1493,7 +1493,7 @@ defmodule ZtripwireWeb.DashboardLive do
              })}
 
           [] ->
-            {:noreply, push_navigate(socket, to: "/dashboard")}
+            {:noreply, push_navigate(socket, to: ~p"/dashboard")}
         end
       else
         {:noreply,
@@ -3640,7 +3640,7 @@ defmodule ZtripwireWeb.DashboardLive do
         socket = select_system(socket, id)
 
         if Keyword.get(opts, :patch, true) do
-          push_patch(socket, to: "/" <> name)
+          push_patch(socket, to: ~p"/#{name}")
         else
           socket
         end
@@ -3657,7 +3657,7 @@ defmodule ZtripwireWeb.DashboardLive do
               |> schedule_system_detail(system)
 
             if Keyword.get(opts, :patch, true) do
-              push_patch(socket, to: "/" <> name)
+              push_patch(socket, to: ~p"/#{name}")
             else
               socket
             end
@@ -3686,10 +3686,10 @@ defmodule ZtripwireWeb.DashboardLive do
   defp select_preferred(socket, systems) do
     case preferred_system(systems) do
       %{id: id, name: name} ->
-        socket |> select_system(id) |> push_patch(to: "/" <> name)
+        socket |> select_system(id) |> push_patch(to: ~p"/#{name}")
 
       nil ->
-        push_patch(socket, to: "/dashboard")
+        push_patch(socket, to: ~p"/dashboard")
     end
   end
 
@@ -4959,7 +4959,7 @@ defmodule ZtripwireWeb.DashboardLive do
     socket
     |> assign(:system_search, "")
     |> assign(:system_suggestions, [])
-    |> push_patch(to: "/" <> name)
+    |> push_patch(to: ~p"/#{name}")
   end
 
   defp select_system_and_patch(socket, system_id) do
@@ -4967,7 +4967,7 @@ defmodule ZtripwireWeb.DashboardLive do
 
     case socket.assigns[:selected_system_name] do
       nil -> socket
-      name -> push_patch(socket, to: "/" <> name)
+      name -> push_patch(socket, to: ~p"/#{name}")
     end
   end
 
@@ -4977,10 +4977,10 @@ defmodule ZtripwireWeb.DashboardLive do
 
     case preferred_system(visible) do
       %{id: id, name: name} ->
-        socket |> select_system(id) |> push_patch(to: "/" <> name)
+        socket |> select_system(id) |> push_patch(to: ~p"/#{name}")
 
       nil ->
-        push_patch(socket, to: "/dashboard")
+        push_patch(socket, to: ~p"/dashboard")
     end
   end
 

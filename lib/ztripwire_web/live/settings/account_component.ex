@@ -1,6 +1,13 @@
 defmodule ZtripwireWeb.Settings.AccountComponent do
   use Phoenix.Component
 
+  use Phoenix.VerifiedRoutes,
+    endpoint: ZtripwireWeb.Endpoint,
+    router: ZtripwireWeb.Router,
+    statics: ZtripwireWeb.static_paths()
+
+  import Phoenix.Controller, only: [get_csrf_token: 0]
+
   import ZtripwireWeb.CharacterVisibilityComponents
   import ZtripwireWeb.FormHelpers, only: [present: 1, custom_ship_name: 1]
   import ZtripwireWeb.PresenceHelpers, only: [presence_field: 3]
@@ -36,9 +43,9 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
               Last login: {@character.last_login_at}
             </p>
           </div>
-          <form :if={@current_user} action="/auth/logout" method="post" class="shrink-0">
+          <form :if={@current_user} action={~p"/auth/logout"} method="post" class="shrink-0">
             <input type="hidden" name="_method" value="delete" />
-            <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
+            <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
             <button
               type="submit"
               class="btn btn-ghost btn-xs"
@@ -54,7 +61,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
           <div class="flex items-center gap-2">
             <a
               :if={@sso_configured?}
-              href="/auth/evesso"
+              href={~p"/auth/evesso"}
               title="Add character via EVE SSO"
               class="btn btn-ghost btn-xs"
             >

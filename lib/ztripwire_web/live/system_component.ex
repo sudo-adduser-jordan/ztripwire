@@ -166,7 +166,7 @@ defmodule ZtripwireWeb.SystemComponent do
                   </p>
                   <a
                     :for={fav <- @favorites}
-                    href={"/" <> fav.name}
+                    href={~p"/#{fav.name}"}
                     title={"Select #{fav.name}"}
                     class="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-base-300"
                   >

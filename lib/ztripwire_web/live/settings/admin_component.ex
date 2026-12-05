@@ -1,6 +1,11 @@
 defmodule ZtripwireWeb.Settings.AdminComponent do
   use Phoenix.Component
 
+  use Phoenix.VerifiedRoutes,
+    endpoint: ZtripwireWeb.Endpoint,
+    router: ZtripwireWeb.Router,
+    statics: ZtripwireWeb.static_paths()
+
   alias Ztripwire.Accounts
 
   attr :settings_tab, :string, default: "account"
@@ -189,7 +194,7 @@ defmodule ZtripwireWeb.Settings.AdminComponent do
             <p class="text-sm font-semibold">Developer tools</p>
             <p class="mt-1 text-xs opacity-60">Available in dev builds only.</p>
             <div class="mt-2 flex flex-wrap items-center gap-2">
-              <a href="/dev/dashboard" class="btn btn-secondary btn-sm">Metrics</a>
+              <a href={~p"/dev/dashboard"} class="btn btn-secondary btn-sm">Metrics</a>
             </div>
           </div>
         <% end %>
