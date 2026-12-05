@@ -3,27 +3,7 @@ defmodule Ztripwire.LogTest do
   import ExUnit.CaptureIO
 
   setup do
-    base =
-      Path.join(System.tmp_dir!(), "ztripwire-log-test-#{:erlang.unique_integer([:positive])}")
-
-    test_path = Path.join(base, "test")
-    error_path = Path.join(base, "errors")
-    previous = Application.get_env(:ztripwire, Ztripwire.Log, [])
-
-    Application.put_env(:ztripwire, Ztripwire.Log,
-      service: "ztripwire-test",
-      sample_rate: 1.0,
-      retention_days: 14,
-      test_path: test_path,
-      error_path: error_path
-    )
-
-    on_exit(fn ->
-      Application.put_env(:ztripwire, Ztripwire.Log, previous)
-      File.rm_rf!(base)
-    end)
-
-    {:ok, %{test_path: test_path, error_path: error_path}}
+    Ztripwire.LogCase.sandbox("ztripwire-test")
   end
 
   test "new/1 builds a wide event with base fields" do
