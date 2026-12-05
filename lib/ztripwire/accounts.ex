@@ -211,28 +211,7 @@ defmodule Ztripwire.Accounts do
     end
   end
 
-  def upsert_character(attrs) do
-    eve_id = attrs[:eve_id] || attrs["eve_id"]
-    explicit_user_id = attrs[:user_id] || attrs["user_id"]
-    owner_hash = attrs[:owner_hash] || attrs["owner_hash"]
-
-    character =
-      case eve_id && get_character_by_eve_id(eve_id) do
-        %Character{} = character -> character
-        _ -> %Character{}
-      end
-
-    user_id =
-      cond do
-        is_integer(explicit_user_id) -> ensure_user_id(explicit_user_id)
-        is_integer(character.user_id) -> ensure_user_id(character.user_id)
-        true -> sibling_user_id(owner_hash) || ensure_user_id(nil)
-      end
-
-    character
-    |> Character.changeset(Map.put(normalize_attrs(attrs), :user_id, user_id))
-    |> Repo.insert_or_update()
-  end
+  def upsert_character(attrs), do: login_character(attrs)
 
   defp normalize_attrs(attrs) when is_list(attrs), do: Map.new(attrs)
   defp normalize_attrs(attrs) when is_map(attrs), do: attrs
