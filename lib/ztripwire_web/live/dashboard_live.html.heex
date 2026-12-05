@@ -163,7 +163,7 @@
         chart_view={@chart_view}
         chart_hidden={@chart_hidden}
         chart_data={@chart_data}
-        kill_stream={Map.get(assigns, :kill_stream, [])}
+        kill_stream={@kill_stream}
         character={@character}
         position={@widget_positions["system"]}
       />
@@ -201,7 +201,7 @@
         id="map-live"
         mask_id={@mask && @mask.id}
         map={@map}
-        maps={Map.get(assigns, :maps, [])}
+        maps={@maps}
         systems={@systems}
         connections={@connections}
         occupants={@occupants}
@@ -215,12 +215,12 @@
         show_line_glow={@show_line_glow}
         show_node_badges={@show_node_badges}
         show_favorites={@show_favorites}
-        favorite_leaves={Map.get(assigns, :favorite_leaves, [])}
+        favorite_leaves={@favorite_leaves}
         line_weight={@line_weight}
         node_roundness={@node_roundness}
         map_scale={@map_scale}
         map_name={if @map, do: @map.name, else: "Demo"}
-        demo_state={Map.get(assigns, :demo_state)}
+        demo_state={@demo_state}
         position={@widget_positions["map"]}
       />
     </div>

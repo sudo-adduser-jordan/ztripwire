@@ -41,6 +41,16 @@ defmodule ZtripwireWeb.DashboardLive do
 
   @impl true
   def mount(_params, session, socket) do
+    socket =
+      assign(socket,
+        kill_stream: [],
+        maps: [],
+        collapsed_by_map: %{},
+        favorite_leaves: [],
+        selected_system_name: nil,
+        demo_state: nil
+      )
+
     case session_character(session) do
       {:ok, character} ->
         case provision(socket, character, session) do

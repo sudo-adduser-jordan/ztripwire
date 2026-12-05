@@ -309,13 +309,13 @@ defmodule ZtripwireWeb.SignaturesComponent do
                   </span>
                 </button>
                 <span
-                  :if={Map.get(assigns, :selected_system_name)}
+                  :if={@selected_system_name}
                   class="badge badge-primary badge-sm"
                 >
-                  {Map.get(assigns, :selected_system_name)}
+                  {@selected_system_name}
                 </span>
                 <span
-                  :if={!Map.get(assigns, :selected_system_name)}
+                  :if={!@selected_system_name}
                   class="text-xs opacity-60"
                 >
                   {system_label(@selected_system_id)}

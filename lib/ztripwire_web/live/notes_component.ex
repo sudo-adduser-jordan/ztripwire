@@ -257,10 +257,10 @@ defmodule ZtripwireWeb.NotesComponent do
               <.icon name="hero-arrows-up-down" class="size-4" />
             </button>
             <span
-              :if={Map.get(assigns, :selected_system_name)}
+              :if={@selected_system_name}
               class="badge badge-primary badge-sm ml-auto"
             >
-              {Map.get(assigns, :selected_system_name)}
+              {@selected_system_name}
             </span>
           </li>
         </ul>
