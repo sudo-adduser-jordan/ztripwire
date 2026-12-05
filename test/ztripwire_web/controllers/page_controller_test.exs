@@ -32,6 +32,7 @@ defmodule ZtripwireWeb.PageControllerTest do
     html = html_response(conn, 200)
 
     assert html =~ ~s|<meta name="color-scheme" content="light dark"|
+    assert html =~ ~s|<link rel="icon" type="image/svg+xml" href="/images/logo.svg"|
     assert html =~ ~s|fetchpriority="high"|
     assert html =~ ~s|<source data-src="/images/FracturedSkies-WH.webm"|
     refute html =~ ~s|<source src="/images/FracturedSkies-WH.webm"|
