@@ -784,7 +784,9 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     refute map_html =~ ~r/>\s*C247\s*</
     refute map_html =~ ~r/>\s*H900\s*</
     assert map_html =~ "C4"
-    assert map_html =~ ~r/x="19.1" y="9.1"[^>]*data-effect="Magnetar"/
+
+    assert map_html =~
+             ~r/fill-base-200[^>]*><\/rect><svg[^>]*x="20" y="20"[^>]*data-effect="Magnetar"/
   end
 
   test "static badges wrap under the node when a system has many statics", %{

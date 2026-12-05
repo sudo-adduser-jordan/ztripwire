@@ -25,7 +25,7 @@
 - Signature tables in narrow containers lead with Status, Name, Type, Life and Age columns; the Name column is wider.
 - Shortened the blue loot buyer label to "Buyer: Nj" followed by the buyer system.
 - Map nodes show a wormhole signature's saved name on the bottom line instead of its ID; the line is hidden when the name is blank or a generic "Unstable Wormhole" label.
-- The system effect icon sits at a fixed 135° point on the node border, so it is evenly spaced from the other border decorations.
+- The system effect icon is inset evenly from the node's left and top edges so it sits inside the node and clear of the border.
 - Removed automatic mask pruning: corporation and alliance masks are no longer
   deleted when characters change corporation or are removed. The startup prune,
   its retry loop and the `masks_pruned` log events are gone, so startup no longer

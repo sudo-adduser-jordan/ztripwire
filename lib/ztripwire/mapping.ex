@@ -226,8 +226,6 @@ defmodule Ztripwire.Mapping do
   end
 
   defdelegate node_size, to: Ztripwire.Mapping.Layout
-  defdelegate border_point(angle_deg), to: Ztripwire.Mapping.Layout
-  defdelegate border_point(angle_deg, inset), to: Ztripwire.Mapping.Layout
   defdelegate default_zoom, to: Ztripwire.Mapping.Layout
   defdelegate zoom_for_scale(scale), to: Ztripwire.Mapping.Layout
   def view_size(zoom \\ Layout.default_zoom()), do: Layout.view_size(zoom)

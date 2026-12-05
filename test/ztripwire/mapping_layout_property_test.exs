@@ -78,18 +78,6 @@ defmodule Ztripwire.MappingLayoutPropertyTest do
     end
   end
 
-  property "border_point stays inside the node and mirrors across both axes" do
-    check all(angle <- integer(0..359)) do
-      {x, y} = Mapping.border_point(angle)
-      {mirror_x, mirror_y} = Mapping.border_point(180 - angle)
-
-      assert x >= 0 and x <= @node_w
-      assert y >= 0 and y <= @node_h
-      assert_in_delta mirror_x, @node_w - x, 0.11
-      assert_in_delta mirror_y, y, 0.11
-    end
-  end
-
   property "cycle_connection_ids hides exactly the edges that close a loop" do
     check all({ids, edges} <- graph()) do
       conns = connections(ids, edges)

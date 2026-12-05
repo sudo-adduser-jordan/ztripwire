@@ -186,21 +186,10 @@ defmodule ZtripwireWeb.MapComponent do
     |> assign_new(:pan_y, fn -> y end)
   end
 
-  @effect_icon_size 16
-  @effect_angle 135
-
-  defp effect_icon_x, do: elem(effect_icon_pos(), 0)
-  defp effect_icon_y, do: elem(effect_icon_pos(), 1)
-
-  defp effect_icon_pos do
-    {x, y} = Mapping.border_point(@effect_angle)
-    {Float.round(x - @effect_icon_size / 2, 1), Float.round(y - @effect_icon_size / 2, 1)}
-  end
-
   defp node_text_offset(nil, node_h), do: node_h / 2 - 25.25
   defp node_text_offset(_footer, node_h), do: node_h / 2 - 35.25
 
-  defp node_badge_inset(radius), do: max(4, round(radius * 0.45))
+  defp node_inset(radius), do: max(4, round(radius * 0.45))
 
   defp node_dot_x(node_w, radius), do: node_w - max(radius, 18.0) - 4.0
 
@@ -744,12 +733,6 @@ defmodule ZtripwireWeb.MapComponent do
                   </text>
                   <title>{node_hint(badge.count)}</title>
                 </g>
-                <.effect_icon
-                  :if={effect = node_effect(system)}
-                  effect={effect}
-                  x={effect_icon_x()}
-                  y={effect_icon_y()}
-                />
                 <rect
                   width={@node_w}
                   height={@node_h}
@@ -768,6 +751,12 @@ defmodule ZtripwireWeb.MapComponent do
                     )
                   ]}
                   stroke-width="2"
+                />
+                <.effect_icon
+                  :if={effect = node_effect(system)}
+                  effect={effect}
+                  x={node_inset(@node_radius)}
+                  y={node_inset(@node_radius)}
                 />
                 <g
                   :if={tip = occupant_tip(Map.get(@occupant_members, system.id, []), assigns)}
@@ -1170,7 +1159,7 @@ defmodule ZtripwireWeb.MapComponent do
 
   defp node_badges(system, radius) do
     {node_w, node_h} = Mapping.node_size()
-    inset = node_badge_inset(radius)
+    inset = node_inset(radius)
 
     system
     |> Ztripwire.Systems.system_statics()
