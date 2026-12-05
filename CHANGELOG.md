@@ -10,8 +10,8 @@
 - `task db:reset` to drop, create, migrate and seed the selected backend.
 - Gigalixir deployment as an Elixir release: pinned buildpacks and toolchain,
   a build-time `mix ztripwire.download_sde` step, `Ztripwire.Release` tasks for
-  migrations, system-data backfill and SDE sync, `gigalixir:*` tasks and a
-  `deploy` job in CI.
+  migrations and system-data backfill, `gigalixir:*` tasks and a `deploy` job in
+  CI.
 - `SECRET_KEY_BASE` is used as the session secret when `PHX_SECRET_KEY_BASE` is
   unset, and `ZTRIPWIRE_SDE_PATH` overrides the SDE archive location.
 - README badges for every supported database.
@@ -57,6 +57,27 @@
   are pruned during the post-paste sync.
 - Tripwire pastes lay out newly added systems immediately instead of waiting for
   the next page load.
+- Signature life status is read from the stored `:utc_datetime` expiration, so the
+  edit form prefills `<1h`/`critical` instead of always `stable`.
+- Malformed widget layouts fall back to the default coordinates instead of
+  crashing the dashboard, and numeric `phx-value` parsing ignores non-string
+  payloads.
+- Merging an unknown system into an existing one is transactional, so a failed
+  merge cannot leave orphaned signatures, stats or connections behind.
+- Expired signatures are pruned with the hourly activity sync, so expired holes
+  no longer keep their connections on the chain.
+- Corporation and activity syncs run outside the `SyncServer` process, and an
+  activity failure is logged instead of crashing the server.
+- Stopping a poller clears its viewer bookkeeping, so a re-added viewer keeps the
+  poller at the fast interval.
+- Signature paste rows that fail to write are logged instead of silently skipped.
+- Token cache writes and deletes are no-ops when the cache is not running.
+- The container health check follows redirects.
+
+### Removed
+
+- Dead ESI, SDE, session and component helpers, including the unused input,
+  button, header and release SDE task wrappers.
 
 ## 0.0.1 — 2026-11-30
 
