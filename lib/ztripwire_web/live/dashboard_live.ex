@@ -543,19 +543,25 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_info({:open_node_signature, system_id, signature_id}, socket) do
-    if socket.assigns[:map_locked] do
-      {:noreply,
-       socket |> select_system_and_patch(system_id) |> put_flash(:error, "Map is locked")}
-    else
-      socket = select_system_and_patch(socket, system_id)
+    case Enum.find(socket.assigns[:systems] || [], &(&1.id == system_id and &1.unknown)) do
+      %{} = system ->
+        {:noreply, open_unknown_signature(socket, system, signature_id)}
 
-      socket =
-        case signature_id && Data.get_signature(data(socket), signature_id) do
-          %{map_system_id: ^system_id} = signature -> open_signature_edit(socket, signature)
-          _ -> open_signature_add(socket)
+      nil ->
+        if socket.assigns[:map_locked] do
+          {:noreply,
+           socket |> select_system_and_patch(system_id) |> put_flash(:error, "Map is locked")}
+        else
+          socket = select_system_and_patch(socket, system_id)
+
+          socket =
+            case signature_id && Data.get_signature(data(socket), signature_id) do
+              %{map_system_id: ^system_id} = signature -> open_signature_edit(socket, signature)
+              _ -> open_signature_add(socket)
+            end
+
+          {:noreply, socket}
         end
-
-      {:noreply, socket}
     end
   end
 
@@ -1315,6 +1321,7 @@ defmodule ZtripwireWeb.DashboardLive do
        socket
        |> assign(:map_modal_open, true)
        |> assign(:sig_modal_open, false)
+       |> clear_sig_modal_target()
        |> assign(:map_errors, [])
        |> assign(:map_form, %{
          "name" => (map && map.name) || "",
@@ -2132,6 +2139,8 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_event("open-add", _params, socket) do
+    socket = clear_sig_modal_target(socket)
+
     case signature_target(socket) do
       {:ok, system, _promote?} ->
         {:noreply, socket |> select_signature_system(system) |> open_signature_add()}
@@ -2156,7 +2165,8 @@ defmodule ZtripwireWeb.DashboardLive do
      socket
      |> assign(:sig_modal_open, false)
      |> assign(:sig_edit_id, nil)
-     |> assign(:sig_errors, [])}
+     |> assign(:sig_errors, [])
+     |> clear_sig_modal_target()}
   end
 
   def handle_event("delete-signature", %{"id" => id}, socket) do
@@ -2175,7 +2185,8 @@ defmodule ZtripwireWeb.DashboardLive do
              )
              |> assign(:sig_modal_open, false)
              |> assign(:sig_edit_id, nil)
-             |> assign(:sig_errors, [])}
+             |> assign(:sig_errors, [])
+             |> clear_sig_modal_target()}
 
           {:error, socket} ->
             {:noreply, socket}
@@ -2242,7 +2253,8 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_event("save-signature", %{"sig" => params}, socket) do
-    promoted? = is_nil(socket.assigns.selected_system_id)
+    promoted? =
+      is_nil(socket.assigns.selected_system_id) and is_nil(socket.assigns[:sig_modal_target_id])
 
     case ensure_signature_system(socket) do
       {:ok, system, socket} ->
@@ -2266,9 +2278,11 @@ defmodule ZtripwireWeb.DashboardLive do
                  |> assign(:sig_modal_open, false)
                  |> assign(:sig_edit_id, nil)
                  |> assign(:sig_errors, [])
+                 |> clear_sig_modal_target()
                  |> sync_map_hole_type(system, nil, sig_hole_code(attrs))
                  |> apply_sig_links(sig, params)
                  |> apply_gate_link(sig)
+                 |> sync_signature_map(system, sig)
                  |> reload_signatures()
                  |> reload_map()
                  |> put_flash(:info, added_flash(system, promoted?))}
@@ -2294,9 +2308,11 @@ defmodule ZtripwireWeb.DashboardLive do
                  |> assign(:sig_modal_open, false)
                  |> assign(:sig_edit_id, nil)
                  |> assign(:sig_errors, [])
+                 |> clear_sig_modal_target()
                  |> sync_map_hole_type(system, sig_hole_code(sig), sig_hole_code(attrs))
                  |> apply_sig_links(sig, params)
                  |> apply_gate_link(sig)
+                 |> sync_signature_map(system, sig)
                  |> reload_signatures()
                  |> reload_map()
                  |> put_flash(:info, "Signature updated")}
@@ -3176,6 +3192,8 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign(:sig_edit_id, nil)
     |> assign(:sig_form, SigParser.default_form())
     |> assign(:sig_errors, [])
+    |> assign(:sig_modal_target_id, nil)
+    |> assign(:sig_modal_target_name, nil)
     |> assign(:kill_stream, [])
   end
 
@@ -3394,7 +3412,7 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp signature_target(socket) do
-    case selected_system(socket) do
+    case sig_modal_target_system(socket) || selected_system(socket) do
       %{} = system ->
         {:ok, system, false}
 
@@ -3403,6 +3421,13 @@ defmodule ZtripwireWeb.DashboardLive do
           %{} = system -> {:ok, system, false}
           nil -> chart_signature_target(socket)
         end
+    end
+  end
+
+  defp sig_modal_target_system(socket) do
+    case socket.assigns[:sig_modal_target_id] do
+      nil -> nil
+      id -> Data.get_system(data(socket), id)
     end
   end
 
@@ -3438,9 +3463,19 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp ensure_signature_system(socket) do
     case signature_target(socket) do
-      {:ok, system, false} -> {:ok, system, select_signature_system(socket, system)}
-      {:ok, nil, true} -> promote_chart_system(socket)
-      {:error, message} -> {:error, message, socket}
+      {:ok, system, false} ->
+        socket =
+          if socket.assigns[:sig_modal_target_id],
+            do: socket,
+            else: select_signature_system(socket, system)
+
+        {:ok, system, socket}
+
+      {:ok, nil, true} ->
+        promote_chart_system(socket)
+
+      {:error, message} ->
+        {:error, message, socket}
     end
   end
 
@@ -4382,22 +4417,55 @@ defmodule ZtripwireWeb.DashboardLive do
     added ++ deleted ++ updated
   end
 
-  defp open_signature_add(socket) do
+  defp clear_sig_modal_target(socket) do
     socket
-    |> assign(:sig_modal_open, true)
-    |> assign(:map_modal_open, false)
-    |> assign(:sig_edit_id, nil)
-    |> assign(:sig_errors, [])
-    |> assign(:sig_form, sig_form_for(socket, selected_system(socket), nil))
+    |> assign(:sig_modal_target_id, nil)
+    |> assign(:sig_modal_target_name, nil)
   end
 
-  defp open_signature_edit(socket, signature) do
-    socket
-    |> assign(:sig_modal_open, true)
-    |> assign(:map_modal_open, false)
-    |> assign(:sig_edit_id, signature.id)
-    |> assign(:sig_errors, [])
-    |> assign(:sig_form, sig_form_for(socket, selected_system(socket), signature))
+  defp open_unknown_signature(socket, system, signature_id) do
+    if socket.assigns[:map_locked] do
+      put_flash(socket, :error, "Map is locked")
+    else
+      case signature_id && Data.get_signature(data(socket), signature_id) do
+        %{} = signature ->
+          target = Data.get_system(data(socket), signature.map_system_id) || system
+          open_signature_edit(socket, signature, target)
+
+        _ ->
+          open_signature_add(socket, connection_peer(socket, system) || system)
+      end
+    end
+  end
+
+  defp open_signature_add(socket, target \\ nil) do
+    system = target || selected_system(socket)
+
+    socket =
+      socket
+      |> assign(:sig_modal_open, true)
+      |> assign(:map_modal_open, false)
+      |> assign(:sig_edit_id, nil)
+      |> assign(:sig_errors, [])
+      |> assign(:sig_modal_target_id, target && target.id)
+      |> assign(:sig_modal_target_name, target && target.name)
+
+    assign(socket, :sig_form, sig_form_for(socket, system, nil))
+  end
+
+  defp open_signature_edit(socket, signature, target \\ nil) do
+    system = target || selected_system(socket)
+
+    socket =
+      socket
+      |> assign(:sig_modal_open, true)
+      |> assign(:map_modal_open, false)
+      |> assign(:sig_edit_id, signature.id)
+      |> assign(:sig_errors, [])
+      |> assign(:sig_modal_target_id, target && target.id)
+      |> assign(:sig_modal_target_name, target && target.name)
+
+    assign(socket, :sig_form, sig_form_for(socket, system, signature))
   end
 
   defp sig_form_for(socket, system, sig) do
@@ -4412,7 +4480,7 @@ defmodule ZtripwireWeb.DashboardLive do
 
     life_length = parse_integer(base["life_length"]) || SigParser.default_life_length()
     {days, hours, minutes} = SigParser.length_parts(life_length)
-    {connection, far} = sig_connection(socket, system)
+    {connection, far} = sig_connection_for(socket, system, sig)
     {name, code} = if sig, do: SigParser.split_wormhole(sig.type_name), else: {"", ""}
     paired = if sig, do: sig_pair(socket, far, sig), else: nil
 
@@ -4501,7 +4569,7 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp refresh_quick_types(form, socket) do
     source =
-      case selected_system(socket) do
+      case sig_modal_target_system(socket) || selected_system(socket) do
         %{} = system -> system
         nil -> chart_source(socket)
       end
@@ -4735,6 +4803,45 @@ defmodule ZtripwireWeb.DashboardLive do
     end)
   end
 
+  defp connection_peer(socket, system) do
+    Enum.find_value(socket.assigns.connections, fn {connection, from, to} ->
+      cond do
+        Mapping.gate_connection?(connection) -> nil
+        from.id == system.id -> to
+        to.id == system.id -> from
+        true -> nil
+      end
+    end)
+  end
+
+  defp sig_connection_for(socket, %{id: system_id} = system, sig) do
+    code =
+      case sig do
+        %{site_type: "wormhole"} -> sig_hole_code(sig) || ""
+        nil -> ""
+        _ -> :any
+      end
+
+    Enum.find_value(socket.assigns.connections, fn {connection, from, to} ->
+      cond do
+        Mapping.gate_connection?(connection) -> nil
+        connection.from_system_id != system_id and connection.to_system_id != system_id -> nil
+        not sig_connection_code_match?(connection, code) -> nil
+        connection.from_system_id == system_id -> {connection, to}
+        true -> {connection, from}
+      end
+    end) || sig_connection(socket, system)
+  end
+
+  defp sig_connection_for(socket, system, _sig), do: sig_connection(socket, system)
+
+  defp sig_connection_code_match?(_connection, :any), do: true
+  defp sig_connection_code_match?(connection, ""), do: connection.hole_type in [nil, ""]
+
+  defp sig_connection_code_match?(connection, code) do
+    connection.hole_type |> to_string() |> String.trim() |> String.upcase() == code
+  end
+
   defp sig_pair(_socket, nil, _sig), do: nil
 
   defp sig_pair(socket, far, sig) do
@@ -4948,6 +5055,18 @@ defmodule ZtripwireWeb.DashboardLive do
       id -> assign(socket, :signatures, Data.list_signatures(data(socket), id))
     end
   end
+
+  defp sync_signature_map(socket, system, %{site_type: "wormhole"}) do
+    {{dropped, linked, hidden}, data} =
+      Data.sync_map_after_signature_change(data(socket), system, [])
+
+    socket
+    |> put_data(data)
+    |> reload_map_from_sync(dropped, linked, hidden)
+    |> apply_tree_layout(socket.assigns.map_layout || "top")
+  end
+
+  defp sync_signature_map(socket, _system, _signature), do: socket
 
   defp reload_map_from_sync(socket, dropped, linked, hidden) do
     if dropped + linked + hidden == 0 do

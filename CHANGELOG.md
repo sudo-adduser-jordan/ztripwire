@@ -75,6 +75,11 @@
   payloads.
 - Merging an unknown system into an existing one is transactional, so a failed
   merge cannot leave orphaned signatures, stats or connections behind.
+- Clicking an unknown placeholder node opens the wormhole signature that leads
+  to it for editing, or adds one on the connected side, without selecting the
+  node or patching the URL to `/unknown`.
+- Adding a wormhole signature, typed or not, creates its unknown placeholder
+  node on the map immediately instead of waiting for a paste or reload.
 - Expired signatures are pruned with the hourly activity sync, so expired holes
   no longer keep their connections on the chain.
 - Corporation and activity syncs run outside the `SyncServer` process, and an

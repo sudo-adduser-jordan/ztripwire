@@ -1141,6 +1141,37 @@ defmodule Ztripwire.MappingTest do
     refute conn.from_system_id == conn.to_system_id
   end
 
+  test "ensure_unknown_nodes/1 creates an untyped placeholder per untyped wormhole", %{mask: mask} do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_111, name: "Untyped"})
+    {:ok, map} = Mapping.create_map(%{name: "Untyped", mask_id: mask.id})
+
+    {:ok, a} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_555, name: "J500055"})
+
+    {:ok, _sig} =
+      Mapping.create_signature(
+        a,
+        %{sig_id: "AAA-555", kind: "signature", site_type: "wormhole"},
+        character
+      )
+
+    assert 1 = Mapping.ensure_unknown_nodes(a)
+    assert 0 = Mapping.ensure_unknown_nodes(a)
+
+    assert [conn] = Mapping.list_connections(map.mask_id)
+    assert conn.hole_type in [nil, ""]
+    assert Enum.any?(Mapping.list_systems(map.mask_id), & &1.unknown)
+
+    {:ok, _sig} =
+      Mapping.create_signature(
+        a,
+        %{sig_id: "BBB-555", kind: "signature", site_type: "wormhole"},
+        character
+      )
+
+    assert 1 = Mapping.ensure_unknown_nodes(a)
+    assert 2 = Enum.count(Mapping.list_systems(map.mask_id), & &1.unknown)
+  end
+
   test "delete_unlinked_unknowns/1 drops placeholders without a connection", %{mask: mask} do
     {:ok, character} = Accounts.upsert_character(%{eve_id: 99_109, name: "Cleanup"})
     {:ok, map} = Mapping.create_map(%{name: "Cleanup", mask_id: mask.id})

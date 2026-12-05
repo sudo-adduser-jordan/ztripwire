@@ -369,17 +369,31 @@ defmodule Ztripwire.Mapping do
     view = first_map_for_mask(system.mask_id)
     linked = connection_codes(system)
 
-    system.id
-    |> list_signatures()
-    |> Enum.filter(&(&1.site_type == "wormhole"))
-    |> Enum.map(&SigParser.wormhole_code(&1.type_name))
-    |> Enum.reject(&is_nil/1)
-    |> Enum.uniq()
-    |> Enum.reject(&MapSet.member?(linked, &1))
-    |> Enum.reduce(0, fn code, count ->
+    signatures =
+      system.id
+      |> list_signatures()
+      |> Enum.filter(&(&1.site_type == "wormhole"))
+
+    codes =
+      signatures
+      |> Enum.map(&SigParser.wormhole_code(&1.type_name))
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+      |> Enum.reject(&MapSet.member?(linked, &1))
+
+    untyped =
+      signatures
+      |> Enum.count(&(SigParser.wormhole_code(&1.type_name) == nil))
+      |> Kernel.-(untyped_placeholder_count(system))
+      |> max(0)
+
+    (codes ++ List.duplicate(nil, untyped))
+    |> Enum.reduce(0, fn hole_type, count ->
       case view && add_unknown_system(view) do
         {:ok, placeholder} ->
-          case upsert_connection(system.mask_id, system.id, placeholder.id, %{hole_type: code}) do
+          case upsert_connection(system.mask_id, system.id, placeholder.id, %{
+                 hole_type: hole_type
+               }) do
             {:ok, _conn, _created?} -> count + 1
             _error -> count
           end
@@ -387,6 +401,15 @@ defmodule Ztripwire.Mapping do
         _error ->
           count
       end
+    end)
+  end
+
+  defp untyped_placeholder_count(%MapSystem{} = system) do
+    system.mask_id
+    |> list_connections_with_endpoints()
+    |> Enum.count(fn {conn, from, to} ->
+      conn.hole_type in [nil, ""] and
+        ((from.id == system.id and to.unknown) or (to.id == system.id and from.unknown))
     end)
   end
 

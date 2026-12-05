@@ -33,6 +33,49 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert [%Mapping.Signature{sig_id: "QWE-123"}] = Mapping.list_signatures(system.id)
   end
 
+  test "adding an untyped wormhole signature creates a placeholder node on the map", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J150321")
+
+    view
+    |> element("#signatures button[phx-click='open-add']")
+    |> render_click()
+
+    view
+    |> element("#sig-modal form[phx-submit='save-signature']")
+    |> render_submit(%{
+      "sig" => %{"sig_id" => "XXX-000", "kind" => "signature", "site_type" => "wormhole"}
+    })
+
+    placeholder = Enum.find(Mapping.list_systems(map.mask_id), & &1.unknown)
+    assert %Mapping.MapSystem{} = placeholder
+    assert has_element?(view, "#node-#{placeholder.id}")
+
+    {x, y} = view_pos(map, placeholder.id)
+    refute {x, y} == {0.0, 0.0}
+
+    assert [connection] =
+             Enum.filter(Mapping.list_connections(map.mask_id), &(&1.hole_type in [nil, ""]))
+
+    assert connection.from_system_id in [system.id, placeholder.id]
+    assert connection.to_system_id in [system.id, placeholder.id]
+
+    view |> element("#node-#{placeholder.id}") |> render_click()
+
+    html = render(view)
+    assert html =~ "Edit Signature"
+    assert html =~ ~s|name="sig[prefix]" value="XXX"|
+    assert html =~ ~s|name="sig[number]" value="000"|
+    assert html =~ "J150321 Side"
+    assert view |> element("#topbar-system") |> render() =~ "J150321"
+    refute view |> element("#node-#{placeholder.id}") |> render() =~ "fill-primary/30"
+  end
+
   test "adding a signature on a known-space character node promotes the real system", %{
     conn: conn,
     character: character

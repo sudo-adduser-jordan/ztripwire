@@ -1706,24 +1706,55 @@ defmodule Ztripwire.Demo do
 
   defp ensure_unknown_nodes(state, %MapSystem{} = system) do
     view = List.first(state.maps)
-    linked = connection_codes(state, system)
 
-    codes =
+    signatures =
       state.signatures
       |> Enum.filter(&(&1.map_system_id == system.id and &1.site_type == "wormhole"))
+
+    codes =
+      signatures
       |> Enum.map(&SigParser.wormhole_code(&1.type_name))
       |> Enum.reject(&is_nil/1)
       |> Enum.uniq()
-      |> Enum.reject(&MapSet.member?(linked, &1))
+      |> Enum.reject(&MapSet.member?(connection_codes(state, system), &1))
 
-    Enum.reduce(codes, {state, 0}, fn code, {state, count} ->
+    untyped =
+      signatures
+      |> Enum.count(&(SigParser.wormhole_code(&1.type_name) == nil))
+      |> Kernel.-(untyped_placeholder_count(state, system))
+      |> max(0)
+
+    (codes ++ List.duplicate(nil, untyped))
+    |> Enum.reduce({state, 0}, fn hole_type, {state, count} ->
       {placeholder, state} = add_unknown_system(state, view)
 
       {{:ok, _conn, _created?}, state} =
-        upsert_connection(state, system.mask_id, system.id, placeholder.id, %{hole_type: code})
+        upsert_connection(state, system.mask_id, system.id, placeholder.id, %{
+          hole_type: hole_type
+        })
 
       {state, count + 1}
     end)
+  end
+
+  defp untyped_placeholder_count(state, system) do
+    state.connections
+    |> Enum.count(fn conn ->
+      conn.mask_id == system.mask_id and
+        conn.hole_type in [nil, ""] and
+        (conn.from_system_id == system.id or conn.to_system_id == system.id) and
+        untyped_placeholder_endpoint?(state, conn, system.id)
+    end)
+  end
+
+  defp untyped_placeholder_endpoint?(state, conn, system_id) do
+    peer_id =
+      if conn.from_system_id == system_id, do: conn.to_system_id, else: conn.from_system_id
+
+    case Enum.find(state.systems, &(&1.id == peer_id)) do
+      %MapSystem{unknown: true} -> true
+      _ -> false
+    end
   end
 
   defp connection_codes(state, system) do

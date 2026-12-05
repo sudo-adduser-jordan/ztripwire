@@ -320,6 +320,44 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     refute container =~ ~s|Select system "|
   end
 
+  test "clicking an unknown node opens the add signature dialog without selecting it", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, placeholder} = Mapping.add_unknown_system(map)
+
+    {:ok, _, _} =
+      Mapping.upsert_connection(map.mask_id, system.id, placeholder.id, %{hole_type: "N770"})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    render_patch(view, "/J150321")
+
+    assert view |> element("#node-#{system.id}") |> render() =~ "fill-primary/30"
+    refute view |> element("#node-#{placeholder.id}") |> render() =~ "fill-primary/30"
+
+    view |> element("#node-#{placeholder.id}") |> render_click()
+
+    html = render(view)
+    assert html =~ "sig-modal"
+    assert html =~ "Add Signature"
+    assert html =~ "J150321 Side"
+    assert view |> element("#topbar-system") |> render() =~ "J150321"
+
+    assert view |> element("#node-#{system.id}") |> render() =~ "fill-primary/30"
+    refute view |> element("#node-#{placeholder.id}") |> render() =~ "fill-primary/30"
+
+    view
+    |> element("#signature-form")
+    |> render_submit(%{
+      "sig" => %{"prefix" => "AAA", "number" => "111", "site_type" => "unknown"}
+    })
+
+    assert [signature] = Mapping.list_signatures(system.id)
+    assert signature.sig_id == "AAA-111"
+    assert [] = Mapping.list_signatures(placeholder.id)
+  end
+
   test "loop connections keep their glow without drawing the closing edge", %{
     conn: conn,
     character: character
@@ -617,7 +655,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
     map_html = view |> element("#chain-map") |> render()
-    refute map_html =~ "open-node-signature"
+    refute map_html =~ ~r/<text[^>]*phx-click="open-node-signature"/
     refute map_html =~ "ABC-123"
   end
 

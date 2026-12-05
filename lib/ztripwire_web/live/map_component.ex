@@ -119,6 +119,7 @@ defmodule ZtripwireWeb.MapComponent do
     occupants = Map.get(assigns, :occupants, [])
     wh_sigs = wormhole_sigs(data, mask_id)
     signature_by_system = signature_by_system(connections, wh_sigs)
+    connecting_signature_by_system = connecting_signature_by_system(connections, wh_sigs)
     footer_by_system = Map.new(signature_by_system, fn {id, sig} -> {id, sig && sig.sig_id} end)
     groups = row_groups(visible)
     occupant_members = occupant_members(occupants)
@@ -145,6 +146,7 @@ defmodule ZtripwireWeb.MapComponent do
      |> assign(:node_radius, node_radius(Map.get(assigns, :node_roundness), node_h))
      |> assign(:wh_sigs, wh_sigs)
      |> assign(:signature_by_system, signature_by_system)
+     |> assign(:connecting_signature_by_system, connecting_signature_by_system)
      |> assign(:footer_by_system, footer_by_system)
      |> assign(:selected_name, selected_name(visible, Map.get(assigns, :selected_system_id)))
      |> assign(:row_groups, groups)
@@ -258,7 +260,10 @@ defmodule ZtripwireWeb.MapComponent do
         {:noreply, socket}
 
       system_id ->
-        signature = Map.get(socket.assigns.signature_by_system, system_id)
+        signature =
+          Map.get(socket.assigns.signature_by_system, system_id) ||
+            Map.get(socket.assigns.connecting_signature_by_system, system_id)
+
         send(self(), {:open_node_signature, system_id, signature && signature.id})
         {:noreply, socket}
     end
@@ -702,7 +707,7 @@ defmodule ZtripwireWeb.MapComponent do
                 data-unknown={to_string(system.unknown)}
                 data-ephemeral={to_string(system.id < 0)}
                 data-collapsed={to_string(MapSet.member?(@collapsed_ids, system.id))}
-                phx-click={if system.id < 0, do: "select-solar-system", else: "select-system"}
+                phx-click={node_click(system)}
                 phx-value-id={system.id}
                 phx-value-solar={system.solar_system_id}
                 phx-target={@myself}
@@ -1101,6 +1106,10 @@ defmodule ZtripwireWeb.MapComponent do
 
   defp home_row_index(_groups, _systems, _solar), do: nil
 
+  defp node_click(%{id: id}) when id < 0, do: "select-solar-system"
+  defp node_click(%{unknown: true}), do: "open-node-signature"
+  defp node_click(_system), do: "select-system"
+
   defp node_class(system), do: Ztripwire.Systems.display_class(system)
 
   defp node_label(%{unknown: true}), do: ""
@@ -1202,6 +1211,41 @@ defmodule ZtripwireWeb.MapComponent do
         )
 
       {system_id, signature}
+    end)
+  end
+
+  defp connecting_signature_by_system(connections, wh_sigs) do
+    connections
+    |> Enum.reduce(%{}, fn {conn, from, to}, acc ->
+      cond do
+        Mapping.gate_connection?(conn) ->
+          acc
+
+        from.unknown ->
+          put_connection_signature(acc, from.id, wh_sigs, to.id, conn)
+
+        to.unknown ->
+          put_connection_signature(acc, to.id, wh_sigs, from.id, conn)
+
+        true ->
+          acc
+      end
+    end)
+  end
+
+  defp put_connection_signature(acc, system_id, wh_sigs, peer_id, conn) do
+    case connection_signature(wh_sigs, peer_id, conn) do
+      nil -> acc
+      signature -> Map.put_new(acc, system_id, signature)
+    end
+  end
+
+  defp connection_signature(wh_sigs, system_id, conn) do
+    code = conn.hole_type |> to_string() |> String.upcase()
+
+    Enum.find(wh_sigs, fn signature ->
+      signature.map_system_id == system_id and
+        (SigParser.wormhole_code(signature.type_name) || "") == code
     end)
   end
 
