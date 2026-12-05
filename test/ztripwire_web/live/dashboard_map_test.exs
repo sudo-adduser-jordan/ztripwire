@@ -462,10 +462,11 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     [system] = map.mask_id |> Mapping.list_systems()
     {node_w, _node_h} = Mapping.node_size()
+    {view_w, _view_h} = Mapping.view_size()
     {system_x, system_y} = view_pos(map, system.id)
 
     assert_push_event(view, "reset-pan", %{x: x, y: y})
-    assert_in_delta x, system_x + node_w / 2 - 625.0, 0.001
+    assert_in_delta x, system_x + node_w / 2 - view_w / 2, 0.001
     assert_in_delta y, system_y - 40.0, 0.001
   end
 
@@ -1237,7 +1238,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert has_element?(view, "#page-background[data-custom-image='false']")
     assert html =~ ~s|rx="44.0"|
     assert elem(view_pos(map, other.id), 1) == 220.0
-    assert_push_event(view, "reset-pan", %{zoom: 0.8, force: true})
+    assert_push_event(view, "reset-pan", %{zoom: 0.512, force: true})
   end
 
   test "map settings restore defaults works while the map is locked", %{
@@ -1268,7 +1269,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert settings.map_scale == 100
     assert settings.background_image == nil
     assert render(view) =~ ~s|data-locked="true"|
-    assert_push_event(view, "reset-pan", %{zoom: 0.8, force: true})
+    assert_push_event(view, "reset-pan", %{zoom: 0.512, force: true})
   end
 
   test "refresh-thera requires the Include Thera chain setting", %{
@@ -1296,6 +1297,15 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     {:ok, child} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
     {:ok, detached} = Mapping.add_system_to_map(map, %{solar_system_id: 3, name: "J150323"})
     {:ok, lone} = Mapping.add_system_to_map(map, %{solar_system_id: 4, name: "J150324"})
+
+    {:ok, _} =
+      Mapping.create_signature(detached, %{sig_id: "DET-001", site_type: "unknown"}, character)
+
+    {:ok, _} =
+      Mapping.create_signature(lone, %{sig_id: "LNE-001", site_type: "unknown"}, character)
+
+    {:ok, _} =
+      Mapping.create_signature(child, %{sig_id: "CHD-001", site_type: "unknown"}, character)
 
     {:ok, _, _} = Mapping.upsert_connection(map.mask_id, home.id, child.id, %{hole_type: "ABC"})
 
@@ -1414,7 +1424,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     refute has_element?(view, "#map-tabs-menu hr")
     assert has_element?(view, "span.badge[title='Home'][class~='sm:hidden']")
-    refute has_element?(view, "#chain-zoom-level")
+    assert has_element?(view, "#chain-zoom-level", "100%")
     assert has_element?(view, "#chain-zoom-reset.hidden")
   end
 
@@ -1505,7 +1515,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert render(view) =~ "Map is locked"
   end
 
-  test "only the home map renders until known space is enabled", %{
+  test "known space only reveals scanned or occupied systems", %{
     conn: conn,
     character: character
   } do
@@ -1519,6 +1529,11 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     {:ok, child} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
     {:ok, orphan} = Mapping.add_system_to_map(map, %{solar_system_id: 3, name: "J150323"})
+    {:ok, scanned} = Mapping.add_system_to_map(map, %{solar_system_id: 4, name: "J150324"})
+
+    {:ok, _} =
+      Mapping.create_signature(scanned, %{sig_id: "SCN-001", site_type: "unknown"}, character)
+
     {:ok, _, _} = Mapping.upsert_connection(map.mask_id, home.id, child.id)
 
     {:ok, view, html} = live(login(conn, character), ~p"/dashboard")
@@ -1534,7 +1549,51 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     {:ok, all_view, _html} = live(login(conn, character), ~p"/dashboard")
 
     assert has_element?(all_view, "#node-#{home.id}")
-    assert has_element?(all_view, "#node-#{orphan.id}")
+    assert has_element?(all_view, "#node-#{child.id}")
+    assert has_element?(all_view, "#node-#{scanned.id}")
+    refute has_element?(all_view, "#node-#{orphan.id}")
+  end
+
+  test "known space keeps a signatureless system while a character is visible in it", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, map, home} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, map} =
+      Mapping.update_map(map, %{
+        home_solar_system_id: home.solar_system_id,
+        home_name: home.name
+      })
+
+    {:ok, jita} = Mapping.add_system_to_map(map, %{solar_system_id: 30_000_142, name: "Jita"})
+
+    Ztripwire.Tracking.Presence.put(character.eve_id, %{
+      solar_system_id: 30_000_142,
+      system_name: "Jita",
+      character_on_chain: true
+    })
+
+    Ztripwire.Tracking.Presence.add_viewer(character.eve_id, self(), %{
+      mask_id: mask.id,
+      map_id: map.id
+    })
+
+    {:ok, _} = Settings.update(character, %{show_all: true})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+    assert has_element?(view, "#node-#{jita.id}")
+
+    view
+    |> element(
+      "#topbar button[phx-click='toggle-character-visibility'][phx-value-id='#{character.id}']"
+    )
+    |> render_click()
+
+    refute has_element?(view, "#node-#{jita.id}")
+
+    {:ok, hidden_view, _html} = live(login(conn, character), ~p"/dashboard")
+    refute has_element?(hidden_view, "#node-#{jita.id}")
   end
 
   test "known space shows other added characters' systems without storing them", %{

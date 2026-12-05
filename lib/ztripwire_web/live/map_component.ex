@@ -413,6 +413,13 @@ defmodule ZtripwireWeb.MapComponent do
             >
               <.icon name="hero-magnifying-glass-minus" class="size-4" />
             </button>
+            <span
+              id="chain-zoom-level"
+              class="w-10 text-center text-xs tabular-nums opacity-60"
+              title="Zoom level"
+            >
+              100%
+            </span>
             <button
               id="chain-zoom-in"
               type="button"

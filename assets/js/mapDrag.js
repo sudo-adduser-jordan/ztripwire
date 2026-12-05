@@ -9,7 +9,7 @@ const NODE_H = 88
 const MIN_ZOOM = 0.25
 const MAX_ZOOM = 4
 const ZOOM_STEP = 1.25
-const DEFAULT_ZOOM = 1 / ZOOM_STEP
+const DEFAULT_ZOOM = 1 / ZOOM_STEP ** 3
 
 function clampZoom(z) {
     return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
@@ -47,6 +47,7 @@ const MapDrag = {
     const at = this.viewBox()
     this.ox = at.x
     this.oy = at.y
+    this._homeX = at.x
     if (at.w) this.zoom = clampZoom(VIEW_W / at.w)
     this._aspect = VIEW_H / VIEW_W
     this._compact = false
@@ -193,6 +194,7 @@ const MapDrag = {
     this.handleEvent("reset-pan", ({ x, y, zoom, force }) => {
       if (this.isLocked() && !force) return
       this._bounds = this.bounds()
+      this._homeX = x
       this.setView(x, y, zoom || DEFAULT_ZOOM)
     })
 
@@ -210,8 +212,10 @@ const MapDrag = {
       const [x] = parseTransform(node.getAttribute("transform"))
       const { w } = this.nodeSize()
       const { w: viewW } = this.viewSize(this.zoom)
+      const homeX = x + w / 2 - viewW / 2
       this._bounds = bounds
-      this.setView(x + w / 2 - viewW / 2, bounds.minY - PAD, this.zoom)
+      this._homeX = homeX
+      this.setView(homeX, bounds.minY - PAD, this.zoom)
     })
 
     this.svg.addEventListener("pointerdown", this.onPointerDown)
@@ -233,6 +237,7 @@ const MapDrag = {
       const at = this.viewBox()
       this.ox = at.x
       this.oy = at.y
+      this._homeX = at.x
       if (at.w) this.zoom = clampZoom(VIEW_W / at.w)
       this.measureAspect()
     }
@@ -267,7 +272,9 @@ const MapDrag = {
     const before = this.viewWidth() / this.zoom
     this._aspect = aspect
     this._compact = compact
-    this.ox += (before - this.viewWidth() / this.zoom) / 2
+    const shift = (before - this.viewWidth() / this.zoom) / 2
+    this.ox += shift
+    this._homeX += shift
     return true
   },
 
@@ -308,6 +315,7 @@ const MapDrag = {
     const guides = document.getElementById("map-row-guides")
     if (guides) guides.setAttribute("viewBox", box)
     this.syncTipsView()
+    this.updateZoomLabel()
     this.syncGuides()
     this.syncTooltips()
   },
@@ -461,13 +469,20 @@ const MapDrag = {
     this.setView(nx, ny, next)
   },
 
+  updateZoomLabel() {
+    const label = document.getElementById("chain-zoom-level")
+    if (label) label.textContent = `${Math.round((this.zoom / DEFAULT_ZOOM) * 100)}%`
+  },
+
   clampView(x, y, zoom) {
     const bounds = this._bounds
     if (!bounds) return { x, y }
     const z = zoom || this.zoom
     const { w, h } = this.viewSize(z)
+    const lowX = Math.min(bounds.minX - PAD, this._homeX)
+    const highX = Math.max(bounds.maxX + PAD - w, this._homeX)
     return {
-      x: clampAxis(x, bounds.minX, bounds.maxX, w, "center"),
+      x: lowX <= highX ? clampValue(x, lowX, highX) : (bounds.minX + bounds.maxX - w) / 2,
       y: clampAxis(y, bounds.minY, bounds.maxY, h, "start"),
     }
   },

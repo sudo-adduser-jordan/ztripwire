@@ -73,6 +73,14 @@
 - Signature paste rows that fail to write are logged instead of silently skipped.
 - Token cache writes and deletes are no-ops when the cache is not running.
 - The container health check follows redirects.
+- The chain map opens two zoom-out steps wider than before and labels that view
+  100%, with the zoom percentage readout restored between the zoom buttons.
+- Every map reset now centers the home system horizontally, even when favorite
+  or known-space nodes stretch the chain past the viewport, and panning can no
+  longer drag the view away from that home-centered position.
+- Known space keeps every chain system plus systems with their own signatures or
+  a visible character, and hides stale systems with neither; the map updates as
+  characters hide or reveal themselves.
 
 ### Removed
 

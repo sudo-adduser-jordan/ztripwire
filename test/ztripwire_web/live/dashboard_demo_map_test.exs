@@ -248,7 +248,7 @@ defmodule ZtripwireWeb.Dashboard.DemoMapTest do
     assert_push_event(view, "reset-pan", %{x: x, y: y})
     assert is_number(x)
     assert is_number(y)
-    assert render(view) =~ "1250.0 875.0"
+    assert render(view) =~ "1953.125 1367.1875"
 
     map_html = view |> element("#chain-map") |> render()
     assert map_html =~ "Home"

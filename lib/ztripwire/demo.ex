@@ -466,6 +466,16 @@ defmodule Ztripwire.Demo do
     |> Enum.sort_by(& &1.sig_id)
   end
 
+  def signature_system_ids(%State{} = state, mask_id) do
+    ids =
+      state.systems |> Enum.filter(&(&1.mask_id == mask_id)) |> Enum.map(& &1.id) |> MapSet.new()
+
+    state.signatures
+    |> Enum.filter(&MapSet.member?(ids, &1.map_system_id))
+    |> Enum.map(& &1.map_system_id)
+    |> Enum.uniq()
+  end
+
   def get_signature(%State{} = state, id) do
     Enum.find(state.signatures, &(to_string(&1.id) == to_string(id)))
   end

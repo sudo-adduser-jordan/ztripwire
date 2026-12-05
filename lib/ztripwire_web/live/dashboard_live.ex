@@ -165,7 +165,24 @@ defmodule ZtripwireWeb.DashboardLive do
           occupants
       end
 
-    assign(socket, :occupants, occupants)
+    socket = assign(socket, :occupants, occupants)
+
+    maybe_refresh_known_space(socket)
+  end
+
+  defp maybe_refresh_known_space(socket) do
+    if socket.assigns[:show_all] == true and not is_nil(socket.assigns[:map]) do
+      current = MapSet.new(socket.assigns[:systems] || [], & &1.id)
+      systems = chain_systems(socket, socket.assigns[:map])
+
+      if MapSet.new(systems, & &1.id) == current do
+        socket
+      else
+        apply_tree_layout(socket, socket.assigns[:map_layout] || "top")
+      end
+    else
+      socket
+    end
   end
 
   defp view_only_occupants(socket, map, occupants) do
@@ -2830,10 +2847,36 @@ defmodule ZtripwireWeb.DashboardLive do
   defp spacing_factor(_), do: 1.0
 
   defp chain_systems(socket, map \\ nil) do
-    systems =
-      Data.list_chain_systems(data(socket), map || socket.assigns.map, socket.assigns.show_all)
+    map = map || socket.assigns.map
 
-    with_favorites(systems, socket)
+    systems =
+      Data.list_chain_systems(data(socket), map, socket.assigns.show_all)
+
+    systems
+    |> maybe_hide_unscanned(socket, map)
+    |> with_favorites(socket)
+  end
+
+  defp maybe_hide_unscanned(systems, socket, map) do
+    with true <- socket.assigns[:show_all],
+         %{mask_id: mask_id, home_solar_system_id: home} <- map do
+      chain_ids =
+        data(socket) |> Data.list_chain_systems(map, false) |> MapSet.new(& &1.id)
+
+      scanned = MapSet.new(Data.signature_system_ids(data(socket), mask_id))
+
+      occupied =
+        data(socket)
+        |> Data.occupants(mask_id, socket.assigns[:mask])
+        |> MapSet.new(& &1.system_id)
+
+      Enum.filter(systems, fn system ->
+        MapSet.member?(chain_ids, system.id) or MapSet.member?(scanned, system.id) or
+          MapSet.member?(occupied, system.id) or system.solar_system_id == home
+      end)
+    else
+      _ -> systems
+    end
   end
 
   defp ensure_favorites(socket) do

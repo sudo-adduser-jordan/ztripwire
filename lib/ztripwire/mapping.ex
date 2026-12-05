@@ -1080,6 +1080,18 @@ defmodule Ztripwire.Mapping do
     )
   end
 
+  def signature_system_ids(mask_id) do
+    system_ids = from(s in MapSystem, where: s.mask_id == ^mask_id, select: s.id)
+
+    Repo.all(
+      from(sig in Signature,
+        where: sig.map_system_id in subquery(system_ids),
+        select: sig.map_system_id,
+        distinct: true
+      )
+    )
+  end
+
   def upsert_signatures(%MapSystem{} = system, entries, %Character{id: character_id})
       when is_list(entries) do
     now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)

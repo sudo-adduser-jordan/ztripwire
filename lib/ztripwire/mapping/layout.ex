@@ -4,7 +4,7 @@ defmodule Ztripwire.Mapping.Layout do
   @node_h 88.0
   @view_w 1000.0
   @view_h 700.0
-  @default_zoom 0.8
+  @default_zoom 0.512
 
   def node_size, do: {@node_w, @node_h}
 
@@ -32,7 +32,7 @@ defmodule Ztripwire.Mapping.Layout do
     with solar when is_integer(solar) <- map && map.home_solar_system_id,
          home when not is_nil(home) <- Enum.find(systems, &(&1.solar_system_id == solar)) do
       {view_w, _view_h} = view_size(zoom)
-      clamp_pan(systems, home.x + @node_w / 2 - view_w / 2, top_pan(systems), zoom)
+      {home.x + @node_w / 2 - view_w / 2, top_pan(systems)}
     else
       _ -> clamp_pan(systems, 0, 0, zoom)
     end
