@@ -217,4 +217,12 @@ defmodule Ztripwire.LayoutsTest do
 
     assert Layouts.get_layout(other, "saved:#{layout.id}") == nil
   end
+
+  test "normalize_widgets/1 falls back for non-numeric coordinates" do
+    widgets = Layouts.normalize_widgets(%{"system" => %{"x" => %{"bad" => 1}, "y" => "nope"}})
+
+    assert widgets["system"]["x"] == 0
+    assert widgets["system"]["y"] == 0
+    assert widgets["map"]["w"] == 12
+  end
 end

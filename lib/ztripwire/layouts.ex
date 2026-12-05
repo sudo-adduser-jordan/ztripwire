@@ -85,8 +85,6 @@ defmodule Ztripwire.Layouts do
     }
   ]
 
-  def widget_ids, do: @widget_ids
-
   def core_layouts, do: @core_layouts
 
   def default_widgets, do: hd(@core_layouts).widgets
@@ -289,12 +287,18 @@ defmodule Ztripwire.Layouts do
     end
   end
 
-  defp clamp_int(value, default, min, max) do
-    case Integer.parse(to_string(value || "")) do
+  defp clamp_int(value, _default, min, max) when is_integer(value) do
+    value |> max(min) |> min(max)
+  end
+
+  defp clamp_int(value, default, min, max) when is_binary(value) do
+    case Integer.parse(value) do
       {n, ""} -> n |> max(min) |> min(max)
       _ -> default
     end
   end
+
+  defp clamp_int(_value, default, _min, _max), do: default
 
   defp valid_int?(value, min, max), do: is_integer(value) and value >= min and value <= max
 end
