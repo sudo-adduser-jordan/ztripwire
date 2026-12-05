@@ -3839,88 +3839,79 @@ defmodule ZtripwireWeb.DashboardLive do
   defp resolve_home_input(_socket, ""), do: {:ok, nil, nil}
 
   defp resolve_home_input(%{assigns: %{demo?: true}} = socket, input) do
-    state = data(socket)
-    systems = Demo.list_systems(state, socket.assigns.mask.id)
+    systems = Demo.list_systems(data(socket), socket.assigns.mask.id)
 
-    case Integer.parse(input) do
-      {solar, ""} ->
-        case Enum.find(systems, &(&1.solar_system_id == solar)) do
-          %{name: name} ->
-            {:ok, solar, name}
-
-          nil ->
-            case Systems.Catalog.get(solar) do
-              %{name: name} -> {:ok, solar, name}
-              _ -> {:error, "Home system not found: #{input}"}
-            end
+    resolve_home(input, systems,
+      match_alias?: true,
+      on_unknown_solar: fn solar ->
+        case Systems.Catalog.get(solar) do
+          %{name: name} -> {:ok, solar, name}
+          _ -> home_not_found(input)
         end
-
-      _ ->
-        case Enum.find(systems, fn system ->
-               String.downcase(system.name || "") == String.downcase(input) or
-                 String.downcase(system.alias || "") == String.downcase(input)
-             end) do
-          %{name: name, solar_system_id: solar} ->
-            {:ok, solar, name}
-
-          nil ->
-            case Systems.Catalog.find(input) do
-              %{solar_system_id: solar} -> {:ok, solar, input}
-              nil -> {:error, "Home system not found: #{input}"}
-            end
+      end,
+      on_unknown_name: fn ->
+        case Systems.Catalog.find(input) do
+          %{solar_system_id: solar} -> {:ok, solar, input}
+          nil -> home_not_found(input)
         end
-    end
+      end
+    )
   end
 
   defp resolve_home_input(socket, input) do
+    systems = socket.assigns.systems || []
+
+    resolve_home(input, systems,
+      match_alias?: false,
+      on_unknown_solar: fn solar ->
+        case ESI.get_system(solar) do
+          {:ok, %{"name" => name}} -> {:ok, solar, name}
+          _ -> home_not_found(input)
+        end
+      end,
+      on_unknown_name: fn ->
+        case Systems.Catalog.find(input) do
+          %{solar_system_id: solar} ->
+            {:ok, solar, input}
+
+          nil ->
+            case ESI.resolve_system_id(input) do
+              {:ok, solar} -> {:ok, solar, input}
+              :error -> home_not_found(input)
+            end
+        end
+      end
+    )
+  end
+
+  defp resolve_home(input, systems, opts) do
     case Integer.parse(input) do
       {solar, ""} ->
-        case system_name_for_solar(socket, solar) do
-          nil ->
-            case ESI.get_system(solar) do
-              {:ok, %{"name" => name} = body} ->
-                {:ok, solar, Map.get(body, "name", name)}
-
-              _ ->
-                {:error, "Home system not found: #{input}"}
-            end
-
-          name ->
-            {:ok, solar, name}
+        case Enum.find(systems, &(&1.solar_system_id == solar)) do
+          %{name: name} -> {:ok, solar, name}
+          nil -> opts[:on_unknown_solar].(solar)
         end
 
       _ ->
-        existing =
-          Enum.find(
-            socket.assigns.systems || [],
-            &(String.downcase(&1.name) == String.downcase(input))
-          )
+        lowered = String.downcase(input)
 
-        cond do
-          existing ->
-            {:ok, existing.solar_system_id, existing.name}
-
-          true ->
-            case Systems.Catalog.find(input) do
-              %{solar_system_id: solar} ->
-                {:ok, solar, input}
-
-              nil ->
-                case ESI.resolve_system_id(input) do
-                  {:ok, solar} -> {:ok, solar, input}
-                  :error -> {:error, "Home system not found: #{input}"}
-                end
-            end
+        case Enum.find(systems, &name_matches?(&1, lowered, opts[:match_alias?])) do
+          %{name: name, solar_system_id: solar} -> {:ok, solar, name}
+          nil -> opts[:on_unknown_name].()
         end
     end
   end
 
-  defp system_name_for_solar(socket, solar) do
-    case Enum.find(socket.assigns.systems || [], &(&1.solar_system_id == solar)) do
-      %{name: name} -> name
-      nil -> nil
-    end
+  defp name_matches?(system, lowered, true) do
+    String.downcase(system.name || "") == lowered or
+      String.downcase(system.alias || "") == lowered
   end
+
+  defp name_matches?(system, lowered, false) do
+    String.downcase(system.name || "") == lowered
+  end
+
+  defp home_not_found(input), do: {:error, "Home system not found: #{input}"}
 
   defp ensure_home_node(socket, map, solar, name) do
     case Enum.find(Data.list_systems(data(socket), map.mask_id), &(&1.solar_system_id == solar)) do
@@ -4926,12 +4917,7 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp sync_flash(socket, dropped, linked, hidden) do
-    parts =
-      [{dropped, "dropped"}, {linked, "linked"}, {hidden, "hid"}]
-      |> Enum.map(fn {count, verb} -> "#{count} #{verb}" end)
-      |> Enum.join(", ")
-
-    put_flash(socket, :info, "Map updated: #{parts}")
+    put_flash(socket, :info, "Map updated: #{map_delta_text(dropped, linked, hidden)}")
   end
 
   defp stale_flash(deleted, dropped, linked, hidden) do
@@ -4940,13 +4926,13 @@ defmodule ZtripwireWeb.DashboardLive do
     if dropped + linked + hidden == 0 do
       base
     else
-      parts =
-        [{dropped, "dropped"}, {linked, "linked"}, {hidden, "hid"}]
-        |> Enum.map(fn {count, verb} -> "#{count} #{verb}" end)
-        |> Enum.join(", ")
-
-      base <> ", map updated: " <> parts
+      base <> ", map updated: " <> map_delta_text(dropped, linked, hidden)
     end
+  end
+
+  defp map_delta_text(dropped, linked, hidden) do
+    [{dropped, "dropped"}, {linked, "linked"}, {hidden, "hid"}]
+    |> Enum.map_join(", ", fn {count, verb} -> "#{count} #{verb}" end)
   end
 
   defp preferred_system(systems) do
