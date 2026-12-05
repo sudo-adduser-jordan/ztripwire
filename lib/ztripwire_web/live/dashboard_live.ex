@@ -553,11 +553,17 @@ defmodule ZtripwireWeb.DashboardLive do
           {:noreply,
            socket |> select_system_and_patch(system_id) |> put_flash(:error, "Map is locked")}
         else
-          socket = select_system_and_patch(socket, system_id)
+          signature = signature_id && Data.get_signature(data(socket), signature_id)
+
+          target =
+            (signature && Data.get_system(data(socket), signature.map_system_id)) ||
+              Data.get_system(data(socket), system_id)
+
+          socket = select_system_and_patch(socket, (target && target.id) || system_id)
 
           socket =
-            case signature_id && Data.get_signature(data(socket), signature_id) do
-              %{map_system_id: ^system_id} = signature -> open_signature_edit(socket, signature)
+            case signature do
+              %{} = signature -> open_signature_edit(socket, signature, target)
               _ -> open_signature_add(socket)
             end
 

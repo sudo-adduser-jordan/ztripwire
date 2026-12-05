@@ -24,7 +24,7 @@
 - Removed the markdown-formatting demo note from the seeded welcome notes.
 - Signature tables in narrow containers lead with Status, Name, Type, Life and Age columns; the Name column is wider.
 - Shortened the blue loot buyer label to "Buyer: Nj" followed by the buyer system.
-- Map nodes show a wormhole signature's saved name on the bottom line instead of its ID; the line is hidden when the name is blank or a generic "Unstable Wormhole" label.
+- A wormhole signature appears on the destination node's bottom line as its three signature letters (for example `ABC`), prefixed by the saved name when one is entered (`Waypoint - ABC`). The chain root stays blank unless its signature has a saved name, which is then shown alone and is not clickable.
 - The system effect icon is inset evenly from the node's left and top edges so it sits inside the node and clear of the border.
 - Removed automatic mask pruning: corporation and alliance masks are no longer
   deleted when characters change corporation or are removed. The startup prune,

@@ -118,13 +118,14 @@ defmodule ZtripwireWeb.MapComponent do
     stats = Map.get_lazy(assigns, :stats, fn -> Data.list_system_stats(data, mask_id) end)
     occupants = Map.get(assigns, :occupants, [])
     wh_sigs = wormhole_sigs(data, mask_id)
+    parents = Mapping.tree_parents(systems, layout_connections, root_id: root_id)
+    root_ids = MapSet.new(for {id, nil} <- parents, do: id)
     signature_by_system = signature_by_system(connections, wh_sigs)
-    connecting_signature_by_system = connecting_signature_by_system(connections, wh_sigs)
 
     footer_by_system =
-      Map.new(signature_by_system, fn {id, sig} ->
-        {id, sig && SigParser.saved_name(sig.type_name)}
-      end)
+      layout_connections
+      |> footer_signature_by_system(parents, signature_by_system, wh_sigs)
+      |> footer_entries(parents)
 
     groups = row_groups(visible)
     occupant_members = occupant_members(occupants)
@@ -151,8 +152,8 @@ defmodule ZtripwireWeb.MapComponent do
      |> assign(:node_radius, node_radius(Map.get(assigns, :node_roundness), node_h))
      |> assign(:wh_sigs, wh_sigs)
      |> assign(:signature_by_system, signature_by_system)
-     |> assign(:connecting_signature_by_system, connecting_signature_by_system)
      |> assign(:footer_by_system, footer_by_system)
+     |> assign(:root_ids, root_ids)
      |> assign(:selected_name, selected_name(visible, Map.get(assigns, :selected_system_id)))
      |> assign(:row_groups, groups)
      |> assign(:row_levels, row_levels(groups, visible, map))
@@ -256,15 +257,21 @@ defmodule ZtripwireWeb.MapComponent do
     {:noreply, socket}
   end
 
-  def handle_event("open-node-signature", %{"id" => id}, socket) do
+  def handle_event("open-node-signature", %{"id" => id} = params, socket) do
     case parse_id(id) do
       nil ->
         {:noreply, socket}
 
       system_id ->
         signature =
-          Map.get(socket.assigns.signature_by_system, system_id) ||
-            Map.get(socket.assigns.connecting_signature_by_system, system_id)
+          case parse_id(Map.get(params, "sig")) do
+            nil ->
+              Map.get(socket.assigns.signature_by_system, system_id) ||
+                Map.get(socket.assigns.footer_by_system, system_id)
+
+            signature_id ->
+              %{id: signature_id}
+          end
 
         send(self(), {:open_node_signature, system_id, signature && signature.id})
         {:noreply, socket}
@@ -709,7 +716,7 @@ defmodule ZtripwireWeb.MapComponent do
                 data-unknown={to_string(system.unknown)}
                 data-ephemeral={to_string(system.id < 0)}
                 data-collapsed={to_string(MapSet.member?(@collapsed_ids, system.id))}
-                phx-click={node_click(system)}
+                phx-click={node_click(system, @root_ids)}
                 phx-value-id={system.id}
                 phx-value-solar={system.solar_system_id}
                 phx-target={@myself}
@@ -818,7 +825,7 @@ defmodule ZtripwireWeb.MapComponent do
                     y="41"
                     text-anchor="middle"
                     class="fill-base-content text-lg font-bold cursor-pointer hover:underline"
-                    phx-click={node_signature_click(@signature_by_system, system.id)}
+                    phx-click={node_signature_click(@signature_by_system, system.id, @root_ids)}
                     phx-value-id={system.id}
                     phx-target={@myself}
                   >
@@ -829,12 +836,13 @@ defmodule ZtripwireWeb.MapComponent do
                     x={@node_w / 2}
                     y="61"
                     text-anchor="middle"
-                    class="fill-base-content/60 text-sm cursor-pointer hover:underline"
-                    phx-click="open-node-signature"
+                    class={footer_class(@root_ids, system.id)}
+                    phx-click={footer_click(@root_ids, system.id)}
                     phx-value-id={system.id}
+                    phx-value-sig={footer.id}
                     phx-target={@myself}
                   >
-                    {footer}
+                    {footer.text}
                   </text>
                 </g>
                 <g :if={activity = node_activity(@stats, system.id)}>
@@ -1111,14 +1119,42 @@ defmodule ZtripwireWeb.MapComponent do
 
   defp home_row_index(_groups, _systems, _solar), do: nil
 
-  defp node_click(%{id: id}) when id < 0, do: "select-solar-system"
-  defp node_click(%{unknown: true}), do: "open-node-signature"
-  defp node_click(_system), do: "select-system"
+  defp node_click(%{id: id}, _root_ids) when id < 0, do: "select-solar-system"
+
+  defp node_click(%{unknown: true} = system, root_ids) do
+    if MapSet.member?(root_ids, system.id), do: nil, else: "open-node-signature"
+  end
+
+  defp node_click(_system, _root_ids), do: "select-system"
 
   defp node_class(system), do: Ztripwire.Systems.display_class(system)
 
-  defp node_signature_click(signatures, system_id) do
-    if Map.get(signatures, system_id), do: "open-node-signature"
+  defp node_signature_click(signatures, system_id, root_ids) do
+    if Map.get(signatures, system_id) && not MapSet.member?(root_ids, system_id),
+      do: "open-node-signature"
+  end
+
+  defp footer_class(root_ids, system_id) do
+    if MapSet.member?(root_ids, system_id),
+      do: "fill-base-content/60 text-sm",
+      else: "fill-base-content/60 text-sm cursor-pointer hover:underline"
+  end
+
+  defp footer_click(root_ids, system_id) do
+    if MapSet.member?(root_ids, system_id), do: nil, else: "open-node-signature"
+  end
+
+  defp signature_footer(signature) do
+    letters = signature_letters(signature.sig_id)
+
+    case SigParser.saved_name(signature.type_name) do
+      nil -> letters
+      name -> "#{name} - #{letters}"
+    end
+  end
+
+  defp signature_letters(sig_id) do
+    sig_id |> to_string() |> String.upcase() |> String.slice(0, 3)
   end
 
   defp node_label(%{unknown: true}), do: ""
@@ -1223,30 +1259,50 @@ defmodule ZtripwireWeb.MapComponent do
     end)
   end
 
-  defp connecting_signature_by_system(connections, wh_sigs) do
-    connections
+  defp footer_signature_by_system(drawn, parents, own_signatures, wh_sigs) do
+    drawn
     |> Enum.reduce(%{}, fn {conn, from, to}, acc ->
       cond do
         Mapping.gate_connection?(conn) ->
           acc
 
-        from.unknown ->
-          put_connection_signature(acc, from.id, wh_sigs, to.id, conn)
+        Map.get(parents, to.id) == from.id ->
+          put_child_signature(acc, to.id, connection_signature(wh_sigs, from.id, conn))
 
-        to.unknown ->
-          put_connection_signature(acc, to.id, wh_sigs, from.id, conn)
+        Map.get(parents, from.id) == to.id ->
+          put_child_signature(acc, from.id, connection_signature(wh_sigs, to.id, conn))
 
         true ->
           acc
       end
     end)
+    |> seed_root_signatures(parents, own_signatures)
   end
 
-  defp put_connection_signature(acc, system_id, wh_sigs, peer_id, conn) do
-    case connection_signature(wh_sigs, peer_id, conn) do
-      nil -> acc
-      signature -> Map.put_new(acc, system_id, signature)
-    end
+  defp put_child_signature(acc, _child_id, nil), do: acc
+  defp put_child_signature(acc, child_id, signature), do: Map.put_new(acc, child_id, signature)
+
+  defp footer_entries(signatures, parents) do
+    Map.new(signatures, fn {id, signature} ->
+      text =
+        if is_nil(Map.get(parents, id)),
+          do: SigParser.saved_name(signature.type_name),
+          else: signature_footer(signature)
+
+      {id, %{text: text, id: signature.id}}
+    end)
+  end
+
+  defp seed_root_signatures(footers, parents, own_signatures) do
+    Enum.reduce(parents, footers, fn {id, parent}, acc ->
+      signature = Map.get(own_signatures, id)
+
+      if (is_nil(parent) and signature) && SigParser.saved_name(signature.type_name) do
+        Map.put_new(acc, id, signature)
+      else
+        acc
+      end
+    end)
   end
 
   defp connection_signature(wh_sigs, system_id, conn) do

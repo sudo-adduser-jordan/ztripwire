@@ -553,7 +553,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert render(view) =~ "J150321"
   end
 
-  test "map nodes show class above name with the saved wormhole name below", %{
+  test "map nodes show class above name with the saved wormhole name and signature below", %{
     conn: conn,
     character: character
   } do
@@ -580,19 +580,22 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     {:ok, _view, html} = live(login(conn, character), ~p"/dashboard")
 
-    [_, node_html] = String.split(html, ~s|<g id="node-#{system.id}"|, parts: 2)
-    node_html = String.slice(node_html, 0, 2000)
+    root_html = node_html(html, system.id)
+    child_html = node_html(html, other.id)
 
-    {class_pos, _} = :binary.match(node_html, "C3")
-    {name_pos, _} = :binary.match(node_html, "J150321")
-    {sig_pos, _} = :binary.match(node_html, "Waypoint")
+    {class_pos, _} = :binary.match(root_html, "C3")
+    {name_pos, _} = :binary.match(root_html, "J150321")
+    {sig_pos, _} = :binary.match(root_html, "Waypoint")
     assert class_pos < name_pos
     assert name_pos < sig_pos
-    refute node_html =~ "AAA-111"
-    refute node_html =~ "K162"
+    assert root_html =~ ~r/>\s*Waypoint\s*</
+    assert child_html =~ "Waypoint - AAA"
+    refute root_html =~ "AAA"
+    refute child_html =~ "AAA-111"
+    refute child_html =~ "K162"
   end
 
-  test "generic wormhole names leave the node's third line empty", %{
+  test "unnamed wormhole signatures show only the signature letters on the child node", %{
     conn: conn,
     character: character
   } do
@@ -619,7 +622,13 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
     map_html = view |> element("#chain-map") |> render()
-    refute map_html =~ "text-sm cursor-pointer hover:underline"
+    root_html = node_html(map_html, system.id)
+    child_html = node_html(map_html, other.id)
+
+    refute root_html =~ "text-sm cursor-pointer hover:underline"
+    assert child_html =~ "text-sm cursor-pointer hover:underline"
+    assert child_html =~ ~r/>\s*AAA\s*</
+    refute map_html =~ "Unstable Wormhole"
     refute map_html =~ "AAA-111"
   end
 
@@ -645,7 +654,10 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     refute render(view) =~ "sig-modal"
 
     view
-    |> element("#chain-map text[phx-click='open-node-signature']", "Lost Hub")
+    |> element(
+      "#chain-map text[phx-click='open-node-signature']",
+      "Lost Hub - ABC"
+    )
     |> render_click()
 
     html = render(view)
@@ -658,7 +670,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert Mapping.get_signature!(sig.id).sig_id == "ABC-123"
   end
 
-  test "clicking a node's system name opens its wormhole signature in the editor", %{
+  test "the chain root node cannot open its signature from the map", %{
     conn: conn,
     character: character
   } do
@@ -677,11 +689,10 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
-    view
-    |> element("#chain-map text.text-lg[phx-click='open-node-signature']", "J150321")
-    |> render_click()
-
-    assert render(view) =~ "Edit Signature"
+    root_html = node_html(render(view), system.id)
+    assert root_html =~ "Lost Hub"
+    refute root_html =~ "open-node-signature"
+    refute render(view) =~ "Edit Signature"
     assert Mapping.get_signature!(sig.id).sig_id == "ABC-123"
   end
 
@@ -2030,5 +2041,11 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     assert toggle_html =~ "disabled"
     assert toggle_html =~ "Select a character to track before enabling auto-mapper"
+  end
+
+  defp node_html(map_html, system_id) do
+    [_, rest] = String.split(map_html, ~s|<g id="node-#{system_id}"|, parts: 2)
+    [node | _] = String.split(rest, ~s|<g id="node-|, parts: 2)
+    node
   end
 end

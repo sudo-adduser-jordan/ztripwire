@@ -71,6 +71,20 @@ defmodule Ztripwire.Mapping.Layout do
     end
   end
 
+  @spec tree_parents([term()], [term()], keyword()) :: map()
+  def tree_parents(systems, connections, opts \\ []) do
+    ids = Enum.map(systems, & &1.id)
+
+    if ids == [] do
+      %{}
+    else
+      adj = undirected_adj(ids, connections)
+      roots = tree_roots(ids, connections, opts)
+      {parent, _children, _depths, _roots} = spanning_tree(adj, roots, ids)
+      parent
+    end
+  end
+
   @spec collapse_hidden_ids([term()], [term()], term(), keyword()) :: MapSet.t()
   def collapse_hidden_ids(systems, connections, collapsed_ids, opts \\ []) do
     ids = Enum.map(systems, & &1.id)

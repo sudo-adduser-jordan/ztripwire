@@ -48,7 +48,7 @@ defmodule ZtripwireWeb.DemoNoDbTest do
     view |> element("#show-favorite") |> render_click()
 
     view
-    |> element("#chain-map text[phx-click='open-node-signature']", "Lost Hub")
+    |> element("#chain-map text[phx-click='open-node-signature']", "Lost Hub - ABC")
     |> render_click()
 
     assert render(view) =~ "sig-modal"

@@ -239,6 +239,9 @@ defmodule Ztripwire.Mapping do
   def tree_layout(systems, connections, orientation \\ "down", spacing \\ 1.0, opts \\ []),
     do: Layout.tree_layout(systems, connections, orientation, spacing, opts)
 
+  def tree_parents(systems, connections, opts \\ []),
+    do: Layout.tree_parents(systems, connections, opts)
+
   def collapse_hidden_ids(systems, connections, collapsed_ids, opts \\ []),
     do: Layout.collapse_hidden_ids(systems, connections, collapsed_ids, opts)
 
