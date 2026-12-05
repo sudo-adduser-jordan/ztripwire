@@ -553,7 +553,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert render(view) =~ "J150321"
   end
 
-  test "map nodes show class above name with signature code below", %{
+  test "map nodes show class above name with the saved wormhole name below", %{
     conn: conn,
     character: character
   } do
@@ -573,7 +573,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
           sig_id: "AAA-111",
           kind: "signature",
           site_type: "wormhole",
-          type_name: "Unstable Wormhole (K162)"
+          type_name: "Waypoint (K162)"
         },
         character
       )
@@ -585,10 +585,42 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
 
     {class_pos, _} = :binary.match(node_html, "C3")
     {name_pos, _} = :binary.match(node_html, "J150321")
-    {sig_pos, _} = :binary.match(node_html, "AAA-111")
+    {sig_pos, _} = :binary.match(node_html, "Waypoint")
     assert class_pos < name_pos
     assert name_pos < sig_pos
+    refute node_html =~ "AAA-111"
     refute node_html =~ "K162"
+  end
+
+  test "generic wormhole names leave the node's third line empty", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, other} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322", x: 300.0, y: 200.0})
+
+    {:ok, _link, _new?} =
+      Mapping.upsert_connection(map.mask_id, system.id, other.id, %{hole_type: "K162"})
+
+    {:ok, _} =
+      Mapping.create_signature(
+        system,
+        %{
+          sig_id: "AAA-111",
+          kind: "signature",
+          site_type: "wormhole",
+          type_name: "Unstable Wormhole (K162)"
+        },
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    map_html = view |> element("#chain-map") |> render()
+    refute map_html =~ "text-sm cursor-pointer hover:underline"
+    refute map_html =~ "AAA-111"
   end
 
   test "clicking a node's signature opens that signature in the editor", %{
@@ -604,7 +636,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     {:ok, sig} =
       Mapping.create_signature(
         system,
-        %{sig_id: "ABC-123", site_type: "wormhole", type_name: "Unstable Wormhole (K162)"},
+        %{sig_id: "ABC-123", site_type: "wormhole", type_name: "Lost Hub (K162)"},
         character
       )
 
@@ -613,7 +645,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     refute render(view) =~ "sig-modal"
 
     view
-    |> element("#chain-map text[phx-click='open-node-signature']", "ABC-123")
+    |> element("#chain-map text[phx-click='open-node-signature']", "Lost Hub")
     |> render_click()
 
     html = render(view)
@@ -623,6 +655,33 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert html =~ ~s|name="sig[number]" value="123"|
     assert html =~ ~s|name="sig[leads_to]"|
     assert view |> element("#sig-modal button[phx-click='delete-signature']") |> has_element?()
+    assert Mapping.get_signature!(sig.id).sig_id == "ABC-123"
+  end
+
+  test "clicking a node's system name opens its wormhole signature in the editor", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+    {:ok, unknown} = Mapping.add_unknown_system(map)
+
+    {:ok, _connection, _new?} =
+      Mapping.upsert_connection(map.mask_id, system.id, unknown.id, %{hole_type: "K162"})
+
+    {:ok, sig} =
+      Mapping.create_signature(
+        system,
+        %{sig_id: "ABC-123", site_type: "wormhole", type_name: "Lost Hub (K162)"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    view
+    |> element("#chain-map text.text-lg[phx-click='open-node-signature']", "J150321")
+    |> render_click()
+
+    assert render(view) =~ "Edit Signature"
     assert Mapping.get_signature!(sig.id).sig_id == "ABC-123"
   end
 
@@ -725,6 +784,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     refute map_html =~ ~r/>\s*C247\s*</
     refute map_html =~ ~r/>\s*H900\s*</
     assert map_html =~ "C4"
+    assert map_html =~ ~r/x="19.1" y="9.1"[^>]*data-effect="Magnetar"/
   end
 
   test "static badges wrap under the node when a system has many statics", %{

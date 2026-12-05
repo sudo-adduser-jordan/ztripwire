@@ -258,7 +258,7 @@ defmodule Ztripwire.Demo.Fixture do
         sig_id: "ABC-123",
         kind: "signature",
         site_type: "wormhole",
-        type_name: "Unstable Wormhole (O477)"
+        type_name: "Lost Hub (O477)"
       },
       %{
         sig_id: "ABC-124",

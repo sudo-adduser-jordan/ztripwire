@@ -356,6 +356,26 @@ defmodule Ztripwire.SignaturesTest do
     end
   end
 
+  describe "saved_name/1" do
+    test "returns the name part of a wormhole type name" do
+      assert Signatures.saved_name("Lost Hub (K162)") == "Lost Hub"
+      assert Signatures.saved_name("Lost Hub") == "Lost Hub"
+    end
+
+    test "treats generic wormhole labels and bare codes as unnamed" do
+      assert Signatures.saved_name("Unstable Wormhole (K162)") == nil
+      assert Signatures.saved_name("Unstable Wormhole") == nil
+      assert Signatures.saved_name("Trou de ver (H900)") == nil
+      assert Signatures.saved_name("K162") == nil
+    end
+
+    test "returns nil for blank or missing names" do
+      assert Signatures.saved_name(nil) == nil
+      assert Signatures.saved_name("") == nil
+      assert Signatures.saved_name("   ") == nil
+    end
+  end
+
   describe "life_status/1" do
     test "labels remaining lifetime like official Tripwire" do
       assert Signatures.life_status(4 * 3600) == :stable

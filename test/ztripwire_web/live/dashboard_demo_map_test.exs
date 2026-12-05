@@ -239,7 +239,7 @@ defmodule ZtripwireWeb.Dashboard.DemoMapTest do
     assert html =~ "Demo mode"
 
     assert html =~ "C3"
-    assert html =~ "ABC-123"
+    assert html =~ "Lost Hub"
 
     view
     |> element("#chain-zoom-reset")

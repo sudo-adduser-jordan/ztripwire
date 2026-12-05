@@ -120,7 +120,12 @@ defmodule ZtripwireWeb.MapComponent do
     wh_sigs = wormhole_sigs(data, mask_id)
     signature_by_system = signature_by_system(connections, wh_sigs)
     connecting_signature_by_system = connecting_signature_by_system(connections, wh_sigs)
-    footer_by_system = Map.new(signature_by_system, fn {id, sig} -> {id, sig && sig.sig_id} end)
+
+    footer_by_system =
+      Map.new(signature_by_system, fn {id, sig} ->
+        {id, sig && SigParser.saved_name(sig.type_name)}
+      end)
+
     groups = row_groups(visible)
     occupant_members = occupant_members(occupants)
     zoom = Mapping.zoom_for_scale(Map.get(assigns, :map_scale))
@@ -181,8 +186,16 @@ defmodule ZtripwireWeb.MapComponent do
     |> assign_new(:pan_y, fn -> y end)
   end
 
-  defp node_icon_x(radius), do: 4.0 + Float.round(radius * 0.55, 1)
-  defp node_icon_y(radius), do: 4.0 + Float.round(radius * 0.09, 1)
+  @effect_icon_size 16
+  @effect_angle 135
+
+  defp effect_icon_x, do: elem(effect_icon_pos(), 0)
+  defp effect_icon_y, do: elem(effect_icon_pos(), 1)
+
+  defp effect_icon_pos do
+    {x, y} = Mapping.border_point(@effect_angle)
+    {Float.round(x - @effect_icon_size / 2, 1), Float.round(y - @effect_icon_size / 2, 1)}
+  end
 
   defp node_text_offset(nil, node_h), do: node_h / 2 - 25.25
   defp node_text_offset(_footer, node_h), do: node_h / 2 - 35.25
@@ -734,8 +747,8 @@ defmodule ZtripwireWeb.MapComponent do
                 <.effect_icon
                   :if={effect = node_effect(system)}
                   effect={effect}
-                  x={node_icon_x(@node_radius)}
-                  y={node_icon_y(@node_radius)}
+                  x={effect_icon_x()}
+                  y={effect_icon_y()}
                 />
                 <rect
                   width={@node_w}
@@ -816,6 +829,9 @@ defmodule ZtripwireWeb.MapComponent do
                     y="41"
                     text-anchor="middle"
                     class="fill-base-content text-lg font-bold cursor-pointer"
+                    phx-click={node_signature_click(@signature_by_system, system.id)}
+                    phx-value-id={system.id}
+                    phx-target={@myself}
                   >
                     {node_label(system)}
                   </text>
@@ -1111,6 +1127,10 @@ defmodule ZtripwireWeb.MapComponent do
   defp node_click(_system), do: "select-system"
 
   defp node_class(system), do: Ztripwire.Systems.display_class(system)
+
+  defp node_signature_click(signatures, system_id) do
+    if Map.get(signatures, system_id), do: "open-node-signature"
+  end
 
   defp node_label(%{unknown: true}), do: ""
   defp node_label(system), do: system.alias || system.name

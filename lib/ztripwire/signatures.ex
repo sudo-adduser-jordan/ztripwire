@@ -65,6 +65,10 @@ defmodule Ztripwire.Signatures do
     "звёздные врата" => :gate
   }
 
+  @generic_wormhole_names MapSet.new([
+                            "unstable wormhole" | for({k, :wormhole} <- @site_types, do: k)
+                          ])
+
   @distance_units ["au", "ua", "ae", "m", "km", "а.е.", "км", "м"]
 
   @spec parse_paste(String.t()) :: [Parsed.t()]
@@ -645,6 +649,21 @@ defmodule Ztripwire.Signatures do
     case Integer.parse(value) do
       {number, ""} when number > 0 -> number
       _ -> default_life_length()
+    end
+  end
+
+  @spec saved_name(String.t() | nil) :: String.t() | nil
+  def saved_name(type_name) do
+    {name, _code} = split_wormhole(type_name)
+
+    case String.trim(name) do
+      "" ->
+        nil
+
+      trimmed ->
+        if MapSet.member?(@generic_wormhole_names, String.downcase(trimmed)),
+          do: nil,
+          else: trimmed
     end
   end
 

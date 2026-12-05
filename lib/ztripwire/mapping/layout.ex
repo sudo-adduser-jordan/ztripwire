@@ -8,6 +8,15 @@ defmodule Ztripwire.Mapping.Layout do
 
   def node_size, do: {@node_w, @node_h}
 
+  def border_point(angle_deg, inset \\ 6.0) do
+    rad = angle_deg * :math.pi() / 180
+    a = @node_w / 2 - inset
+    b = @node_h / 2 - inset
+
+    {Float.round(@node_w / 2 + a * :math.cos(rad), 1),
+     Float.round(@node_h / 2 - b * :math.sin(rad), 1)}
+  end
+
   def default_zoom, do: @default_zoom
 
   def zoom_for_scale(scale) when is_number(scale) do
