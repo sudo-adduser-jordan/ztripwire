@@ -47,7 +47,8 @@
 - The signature table remembers its sort column, direction and column order per
   character.
 - The map zoom stops at 200%.
-- Edit modals are slightly translucent with a blue top border while focused.
+- All dashboard modal boxes share the same slightly translucent, blurred
+  background instead of only the edit modals being translucent.
 
 ### Fixed
 
@@ -97,6 +98,8 @@
 - Known space keeps every chain system plus systems with their own signatures or
   a visible character, and hides stale systems with neither; the map updates as
   characters hide or reveal themselves.
+- Edit modals highlight the focused top border with the same light EVE-blue
+  gradient and glow as focused grid items instead of a flat dark info blue.
 
 ### Removed
 
