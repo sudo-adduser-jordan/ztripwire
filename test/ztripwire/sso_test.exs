@@ -1,5 +1,5 @@
 defmodule Ztripwire.SSOTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   @secret_key_base String.duplicate("sso", 32)
 
