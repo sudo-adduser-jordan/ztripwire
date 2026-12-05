@@ -11,12 +11,12 @@ defmodule Ztripwire.LogTest do
     assert event.request_id == "req_1"
     assert event.user_id == "user_123"
     assert event.service == "ztripwire-test"
-    assert is_binary(event.timestamp)
-    assert is_binary(event.node)
-    assert is_binary(event.pid)
+    assert {:ok, _, _} = DateTime.from_iso8601(event.timestamp)
+    assert event.node == Atom.to_string(Node.self())
+    assert String.starts_with?(event.pid, "#PID<")
     assert event.env.environment == "test"
-    assert is_binary(event.env.version)
-    assert is_binary(event.env.commit_hash)
+    assert event.env.version != ""
+    assert event.env.commit_hash != ""
   end
 
   test "emit/2 adds node, pid and env to a bare map" do

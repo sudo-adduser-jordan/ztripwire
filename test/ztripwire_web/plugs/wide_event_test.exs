@@ -26,8 +26,8 @@ defmodule ZtripwireWeb.Plugs.WideEventTest do
     assert event.outcome == "success"
     assert event.method == "GET"
     assert event.path == "/dashboard"
-    assert is_binary(event.request_id)
-    assert is_number(event.duration_ms)
+    assert String.starts_with?(event.request_id, "req_")
+    assert is_number(event.duration_ms) and event.duration_ms >= 0
     assert event.env.environment == "test"
   end
 

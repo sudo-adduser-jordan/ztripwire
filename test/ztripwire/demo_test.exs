@@ -422,7 +422,17 @@ defmodule Ztripwire.DemoTest do
     kills = Demo.kill_stream(jita)
     assert length(kills) == 5
     assert Enum.all?(kills, &(&1.url =~ "zkillboard.com/system"))
-    assert %DateTime{} = hd(kills).time
+
+    times = Enum.map(kills, & &1.time)
+    assert match?([%DateTime{}, _, _, _, _], times)
+    assert times == Enum.sort(times, {:desc, DateTime})
+
+    diffs =
+      times
+      |> Enum.chunk_every(2, 1, :discard)
+      |> Enum.map(fn [newer, older] -> DateTime.diff(newer, older, :second) end)
+
+    assert diffs == [2460, 2460, 2460, 2460]
 
     assert {:ok, %{region: "The Forge", constellation: "Kimotoro"}} = Demo.system_info(jita)
     assert {:error, :wormhole} = Demo.system_info(home)
