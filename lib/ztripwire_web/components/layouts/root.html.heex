@@ -104,7 +104,6 @@
       });
     </script>
     <style nonce={assigns[:csp_nonce]}>
-      /* eveonline.com hero art: the Fractured Skies loop over its still frame */
       .eve-hero {
         position: fixed;
         inset: 0;
@@ -129,7 +128,6 @@
         object-position: center top;
       }
 
-      /* Hero loop docked right like the EVE site, blended at its left edge. */
       .eve-hero video {
         z-index: 0;
         position: absolute;
@@ -145,7 +143,6 @@
         mask-image: linear-gradient(to right, transparent 0, #000 22%);
       }
 
-      /* Never expose playback chrome on this decorative loop. */
       .eve-hero video::-webkit-media-controls,
       .eve-hero video::-webkit-media-controls-enclosure,
       .eve-hero video::-webkit-media-controls-panel,
