@@ -197,31 +197,43 @@ defmodule Ztripwire.ESI.ClientTest do
   end
 
   test "maps server errors to status tuples without retrying" do
-    Ztripwire.TestEnv.put_app_env(
-      :ztripwire,
-      Ztripwire.ESI,
-      Keyword.merge(Application.get_env(:ztripwire, Ztripwire.ESI), retry: false)
-    )
+    disable_retries()
+    parent = self()
 
     Req.Test.stub(__MODULE__, fn conn ->
+      send(parent, :esi_requested)
       Plug.Conn.send_resp(conn, 500, "boom")
     end)
 
     assert {:error, {500, "boom"}} = Client.get("/status/", subject: :public)
+    assert_received :esi_requested
+    refute_received :esi_requested
   end
 
   test "maps transport failures to errors without retrying" do
-    Ztripwire.TestEnv.put_app_env(
-      :ztripwire,
-      Ztripwire.ESI,
-      Keyword.merge(Application.get_env(:ztripwire, Ztripwire.ESI), retry: false)
-    )
+    disable_retries()
+    parent = self()
 
     Req.Test.stub(__MODULE__, fn conn ->
+      send(parent, :esi_requested)
       Req.Test.transport_error(conn, :econnrefused)
     end)
 
     assert {:error, %Req.TransportError{reason: :econnrefused}} =
              Client.get("/status/", subject: :public)
+
+    assert_received :esi_requested
+    refute_received :esi_requested
+  end
+
+  defp disable_retries do
+    config = Application.get_env(:ztripwire, Ztripwire.ESI)
+    req_options = config |> Keyword.fetch!(:req_options) |> Keyword.put(:retry, false)
+
+    Ztripwire.TestEnv.put_app_env(
+      :ztripwire,
+      Ztripwire.ESI,
+      Keyword.put(config, :req_options, req_options)
+    )
   end
 end
