@@ -683,7 +683,7 @@ defmodule ZtripwireWeb.MapComponent do
                     x={@node_w / 2}
                     y="41"
                     text-anchor="middle"
-                    class="fill-base-content text-lg font-bold cursor-pointer"
+                    class="fill-base-content text-lg font-bold cursor-pointer hover:underline"
                   >
                     {node_label(leaf.system)}
                   </text>
@@ -817,7 +817,7 @@ defmodule ZtripwireWeb.MapComponent do
                     x={@node_w / 2}
                     y="41"
                     text-anchor="middle"
-                    class="fill-base-content text-lg font-bold cursor-pointer"
+                    class="fill-base-content text-lg font-bold cursor-pointer hover:underline"
                     phx-click={node_signature_click(@signature_by_system, system.id)}
                     phx-value-id={system.id}
                     phx-target={@myself}
