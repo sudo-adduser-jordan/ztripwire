@@ -4,8 +4,8 @@ defmodule Ztripwire.MappingLayoutPropertyTest do
 
   alias Ztripwire.Mapping
 
-  @node_w 156.0
-  @node_h 88.0
+  @node_w elem(Mapping.node_size(), 0)
+  @node_h elem(Mapping.node_size(), 1)
 
   defp graph do
     list_of(integer(1..12), min_length: 1, max_length: 10)

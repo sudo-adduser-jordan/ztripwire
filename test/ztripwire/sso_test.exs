@@ -19,6 +19,32 @@ defmodule Ztripwire.SSOTest do
     assert Ztripwire.SSO.state_param(conn) == nil
   end
 
+  test "configured? requires both a client id and a secret" do
+    Ztripwire.TestEnv.with_env(
+      %{"EVESSO_CLIENT_ID" => "id", "EVESSO_CLIENT_SECRET" => "secret"},
+      fn ->
+        assert Ztripwire.SSO.configured?()
+        refute Ztripwire.SSO.demo?()
+      end
+    )
+
+    Ztripwire.TestEnv.with_env(
+      %{"EVESSO_CLIENT_ID" => nil, "EVESSO_CLIENT_SECRET" => nil},
+      fn ->
+        refute Ztripwire.SSO.configured?()
+        assert Ztripwire.SSO.demo?()
+      end
+    )
+
+    Ztripwire.TestEnv.with_env(
+      %{"EVESSO_CLIENT_ID" => "id", "EVESSO_CLIENT_SECRET" => nil},
+      fn ->
+        refute Ztripwire.SSO.configured?()
+        assert Ztripwire.SSO.demo?()
+      end
+    )
+  end
+
   defp signed_state do
     %{value: value} =
       Plug.Test.conn(:get, "/auth/evesso")

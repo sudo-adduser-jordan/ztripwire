@@ -33,4 +33,20 @@ defmodule Ztripwire.RateLimitTest do
     assert :ok = Ztripwire.RateLimit.reset()
     assert {:ok, 0} = Ztripwire.RateLimit.hit(name, "1.2.3.4", 1, 60_000)
   end
+
+  test "rejects non-positive limits and windows without counting" do
+    name = bucket()
+
+    assert {:error, 0} = Ztripwire.RateLimit.hit(name, "1.2.3.4", 0, 60_000)
+    assert {:error, 0} = Ztripwire.RateLimit.hit(name, "1.2.3.4", -1, 60_000)
+    assert {:error, 0} = Ztripwire.RateLimit.hit(name, "1.2.3.4", 3, 0)
+    assert {:ok, 2} = Ztripwire.RateLimit.hit(name, "1.2.3.4", 3, 60_000)
+  end
+
+  test "accepts any term as a key" do
+    name = bucket()
+
+    assert {:ok, 0} = Ztripwire.RateLimit.hit(name, nil, 1, 60_000)
+    assert {:error, _} = Ztripwire.RateLimit.hit(name, nil, 1, 60_000)
+  end
 end

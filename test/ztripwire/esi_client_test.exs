@@ -5,9 +5,7 @@ defmodule Ztripwire.ESI.ClientTest do
   alias Ztripwire.ESI.Client
 
   setup do
-    previous = Application.get_env(:ztripwire, Ztripwire.ESI)
-
-    Application.put_env(
+    Ztripwire.TestEnv.put_app_env(
       :ztripwire,
       Ztripwire.ESI,
       base_url: "https://esi.test/latest",
@@ -18,11 +16,7 @@ defmodule Ztripwire.ESI.ClientTest do
     )
 
     Client.clear()
-
-    on_exit(fn ->
-      Application.put_env(:ztripwire, Ztripwire.ESI, previous)
-      Client.clear()
-    end)
+    on_exit(&Client.clear/0)
 
     :ok
   end
@@ -163,7 +157,7 @@ defmodule Ztripwire.ESI.ClientTest do
   end
 
   test "applies a per-source quota so pollers outlive interactive traffic" do
-    Application.put_env(
+    Ztripwire.TestEnv.put_app_env(
       :ztripwire,
       Ztripwire.ESI,
       Keyword.merge(Application.get_env(:ztripwire, Ztripwire.ESI),
@@ -200,5 +194,34 @@ defmodule Ztripwire.ESI.ClientTest do
     assert {:ok, _} = Client.get("/test/a", subject: :public)
     assert {:error, {:rate_limited, _}} = Client.get("/test/a", subject: :public)
     assert {:ok, _} = Client.get("/test/a", subject: :public, source: :poller)
+  end
+
+  test "maps server errors to status tuples without retrying" do
+    Ztripwire.TestEnv.put_app_env(
+      :ztripwire,
+      Ztripwire.ESI,
+      Keyword.merge(Application.get_env(:ztripwire, Ztripwire.ESI), retry: false)
+    )
+
+    Req.Test.stub(__MODULE__, fn conn ->
+      Plug.Conn.send_resp(conn, 500, "boom")
+    end)
+
+    assert {:error, {500, "boom"}} = Client.get("/status/", subject: :public)
+  end
+
+  test "maps transport failures to errors without retrying" do
+    Ztripwire.TestEnv.put_app_env(
+      :ztripwire,
+      Ztripwire.ESI,
+      Keyword.merge(Application.get_env(:ztripwire, Ztripwire.ESI), retry: false)
+    )
+
+    Req.Test.stub(__MODULE__, fn conn ->
+      Req.Test.transport_error(conn, :econnrefused)
+    end)
+
+    assert {:error, %Req.TransportError{reason: :econnrefused}} =
+             Client.get("/status/", subject: :public)
   end
 end

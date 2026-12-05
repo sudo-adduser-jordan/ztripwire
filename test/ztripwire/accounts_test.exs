@@ -166,7 +166,8 @@ defmodule Ztripwire.AccountsTest do
     {:ok, main} = Accounts.upsert_character(%{eve_id: 8701, name: "Main"})
 
     assert is_integer(main.user_id)
-    assert %{} = Accounts.get_user(main.user_id)
+    assert %{id: user_id} = Accounts.get_user(main.user_id)
+    assert user_id == main.user_id
     assert Enum.map(Accounts.list_account_characters(main), & &1.eve_id) == [8701]
   end
 

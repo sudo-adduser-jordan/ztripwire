@@ -20,8 +20,8 @@ defmodule Ztripwire.MasksTest do
     {:ok, character} = Accounts.upsert_character(%{eve_id: 2, name: "Tester Two"})
     {:ok, mask} = Masks.ensure_personal_mask(character)
 
-    assert {:ok, _} = Masks.add_membership(mask, character)
-    assert {:ok, _} = Masks.add_membership(mask, character)
+    {:ok, _} = Masks.add_membership(mask, character)
+    {:ok, _} = Masks.add_membership(mask, character)
 
     assert length(Masks.list_masks_for_character(character.id)) == 1
   end

@@ -44,8 +44,6 @@ defmodule ZtripwireWeb.Dashboard.AdminTest do
   end
 
   test "admin tab hides the metrics link without dev routes", %{conn: conn} do
-    refute Application.get_env(:ztripwire, :dev_routes)
-
     {:ok, view, _html} = live(conn, ~p"/dashboard")
 
     open_settings(view)
