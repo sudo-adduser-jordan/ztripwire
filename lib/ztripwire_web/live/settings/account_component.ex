@@ -27,16 +27,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
       assign(assigns, :stats, assigns.stats || Mapping.account_statistics(assigns.character))
 
     ~H"""
-    <input
-      type="radio"
-      name="my_tabs_6"
-      class="tab"
-      aria-label="Account"
-      checked={@settings_tab == "account"}
-      phx-click="settings-tab"
-      phx-value-tab="account"
-    />
-    <div class="tab-content w-full max-w-full p-3 sm:p-4">
+    <ZtripwireWeb.SettingsComponent.settings_tab tab="account" label="Account" active={@settings_tab}>
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
         <div class="flex items-center justify-between gap-3">
           <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -337,7 +328,7 @@ defmodule ZtripwireWeb.Settings.AccountComponent do
           </dl>
         </div>
       </div>
-    </div>
+    </ZtripwireWeb.SettingsComponent.settings_tab>
     """
   end
 

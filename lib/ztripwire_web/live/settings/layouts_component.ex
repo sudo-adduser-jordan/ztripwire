@@ -14,16 +14,7 @@ defmodule ZtripwireWeb.Settings.LayoutsComponent do
       )
 
     ~H"""
-    <input
-      type="radio"
-      name="my_tabs_6"
-      class="tab"
-      aria-label="Layouts"
-      checked={@settings_tab == "layouts"}
-      phx-click="settings-tab"
-      phx-value-tab="layouts"
-    />
-    <div class="tab-content w-full max-w-full p-3 sm:p-4">
+    <ZtripwireWeb.SettingsComponent.settings_tab tab="layouts" label="Layouts" active={@settings_tab}>
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
         <p class="text-sm font-semibold">Layouts</p>
 
@@ -119,7 +110,7 @@ defmodule ZtripwireWeb.Settings.LayoutsComponent do
           </div>
         </div>
       </div>
-    </div>
+    </ZtripwireWeb.SettingsComponent.settings_tab>
     """
   end
 

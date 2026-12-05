@@ -47,6 +47,31 @@ defmodule ZtripwireWeb.SettingsComponent do
   attr :branding, :map, default: nil
   attr :stats, :map, default: nil
 
+  attr :tab, :string, required: true
+  attr :label, :string, required: true
+  attr :active, :string, default: "account"
+  attr :show, :boolean, default: true
+  attr :rest, :global
+  slot :inner_block, required: true
+
+  def settings_tab(assigns) do
+    ~H"""
+    <input
+      :if={@show}
+      type="radio"
+      name="my_tabs_6"
+      class="tab"
+      aria-label={@label}
+      checked={@active == @tab}
+      phx-click="settings-tab"
+      phx-value-tab={@tab}
+    />
+    <div :if={@show} class="tab-content w-full max-w-full p-3 sm:p-4" {@rest}>
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
+
   def settings_live(assigns) do
     ~H"""
     <div

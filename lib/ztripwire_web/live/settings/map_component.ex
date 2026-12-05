@@ -15,16 +15,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
 
   def settings_map_live(assigns) do
     ~H"""
-    <input
-      type="radio"
-      name="my_tabs_6"
-      class="tab"
-      aria-label="Map"
-      checked={@settings_tab == "map"}
-      phx-click="settings-tab"
-      phx-value-tab="map"
-    />
-    <div class="tab-content w-full max-w-full p-3 sm:p-4">
+    <ZtripwireWeb.SettingsComponent.settings_tab tab="map" label="Map" active={@settings_tab}>
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
         <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <p class="text-sm font-semibold">Map Settings</p>
@@ -192,7 +183,7 @@ defmodule ZtripwireWeb.Settings.MapComponent do
           </form>
         </div>
       </div>
-    </div>
+    </ZtripwireWeb.SettingsComponent.settings_tab>
     """
   end
 end

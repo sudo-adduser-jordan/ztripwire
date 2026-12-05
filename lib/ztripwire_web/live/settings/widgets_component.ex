@@ -9,16 +9,7 @@ defmodule ZtripwireWeb.Settings.WidgetsComponent do
 
   def settings_widgets_live(assigns) do
     ~H"""
-    <input
-      type="radio"
-      name="my_tabs_6"
-      class="tab"
-      aria-label="Widgets"
-      checked={@settings_tab == "widgets"}
-      phx-click="settings-tab"
-      phx-value-tab="widgets"
-    />
-    <div class="tab-content w-full max-w-full p-3 sm:p-4">
+    <ZtripwireWeb.SettingsComponent.settings_tab tab="widgets" label="Widgets" active={@settings_tab}>
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
         <p class="text-sm font-semibold">Widgets</p>
         <div class="flex min-w-0 flex-row flex-wrap items-center gap-2 sm:gap-4">
@@ -69,7 +60,7 @@ defmodule ZtripwireWeb.Settings.WidgetsComponent do
           />
         </div>
       </div>
-    </div>
+    </ZtripwireWeb.SettingsComponent.settings_tab>
     """
   end
 end

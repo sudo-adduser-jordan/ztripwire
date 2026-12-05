@@ -4165,8 +4165,12 @@ defmodule ZtripwireWeb.DashboardLive do
   defp push_signature_history(socket, system_id, {:batch, [op]}),
     do: push_signature_history(socket, system_id, op)
 
+  @undo_depth 50
+
   defp push_signature_history(socket, system_id, op) do
-    undo = Map.update(socket.assigns.undo, system_id, [op], &[op | &1])
+    undo =
+      Map.update(socket.assigns.undo, system_id, [op], &[op | Enum.take(&1, @undo_depth - 1)])
+
     redo = Map.delete(socket.assigns.redo, system_id)
     assign(socket, undo: undo, redo: redo)
   end

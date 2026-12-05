@@ -72,19 +72,12 @@ defmodule ZtripwireWeb.Settings.ThemesComponent do
 
   def settings_themes_live(assigns) do
     ~H"""
-    <input
-      type="radio"
-      name="my_tabs_6"
-      class="tab"
-      aria-label="Theme"
-      checked={@settings_tab == "themes"}
-      phx-click="settings-tab"
-      phx-value-tab="themes"
-    />
-    <div
+    <ZtripwireWeb.SettingsComponent.settings_tab
+      tab="themes"
+      label="Theme"
+      active={@settings_tab}
       id="theme-settings"
       phx-hook="ThemeSelect"
-      class="tab-content w-full max-w-full p-3 sm:p-4"
     >
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3">
         <p class="text-sm font-semibold">Themes</p>
@@ -218,7 +211,7 @@ defmodule ZtripwireWeb.Settings.ThemesComponent do
           </div>
         <% end %>
       </div>
-    </div>
+    </ZtripwireWeb.SettingsComponent.settings_tab>
     """
   end
 end

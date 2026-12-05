@@ -14,17 +14,12 @@ defmodule ZtripwireWeb.Settings.AdminComponent do
 
   def settings_admin_live(assigns) do
     ~H"""
-    <input
-      :if={admin?(@character)}
-      type="radio"
-      name="my_tabs_6"
-      class="tab"
-      aria-label="Admin"
-      checked={@settings_tab == "admin"}
-      phx-click="settings-tab"
-      phx-value-tab="admin"
-    />
-    <div :if={admin?(@character)} class="tab-content w-full max-w-full p-3 sm:p-4">
+    <ZtripwireWeb.SettingsComponent.settings_tab
+      tab="admin"
+      label="Admin"
+      active={@settings_tab}
+      show={admin?(@character)}
+    >
       <div class="flex min-h-0 w-full max-w-full flex-col gap-3 overflow-hidden">
         <div class="settings-card w-full max-w-xl border border-base-300">
           <p class="text-sm font-semibold">Branding</p>
@@ -199,7 +194,7 @@ defmodule ZtripwireWeb.Settings.AdminComponent do
           </div>
         <% end %>
       </div>
-    </div>
+    </ZtripwireWeb.SettingsComponent.settings_tab>
     """
   end
 
