@@ -22,21 +22,47 @@ defmodule Ztripwire.SyncServer do
     schedule(:corp_sync, corp_sync_interval)
     schedule(:activity, activity_interval)
 
-    {:ok, %{corp_sync_interval: corp_sync_interval, activity_interval: activity_interval}}
+    {:ok,
+     %{
+       corp_sync_interval: corp_sync_interval,
+       activity_interval: activity_interval,
+       running: MapSet.new()
+     }}
   end
 
   @impl true
-  def handle_info({:run, :corp_sync}, state) do
-    run_corp_sync()
-    schedule(:corp_sync, state.corp_sync_interval)
-    {:noreply, state}
+  def handle_info({:run, job}, state) do
+    if MapSet.member?(state.running, job) do
+      schedule(job, interval(job, state))
+      {:noreply, state}
+    else
+      server = self()
+
+      Task.start(fn ->
+        result =
+          try do
+            run_job(job)
+          catch
+            kind, reason -> {:error, {kind, reason}}
+          end
+
+        send(server, {:job_finished, job, result})
+      end)
+
+      {:noreply, %{state | running: MapSet.put(state.running, job)}}
+    end
   end
 
-  def handle_info({:run, :activity}, state) do
-    sync_activity()
-    schedule(:activity, state.activity_interval)
-    {:noreply, state}
+  def handle_info({:job_finished, job, _result}, state) do
+    schedule(job, interval(job, state))
+    {:noreply, %{state | running: MapSet.delete(state.running, job)}}
   end
+
+  defp interval(:corp_sync, state), do: state.corp_sync_interval
+  defp interval(:activity, state), do: state.activity_interval
+
+  defp run_job(:corp_sync), do: run_corp_sync()
+  defp run_job(:activity), do: run_activity()
 
   defp run_corp_sync do
     do_run_corp_sync()
@@ -114,6 +140,7 @@ defmodule Ztripwire.SyncServer do
   def sync_activity do
     started = System.monotonic_time(:millisecond)
     pruned_flares = prune_flares()
+    pruned_signatures = prune_signatures()
     now = DateTime.utc_now() |> DateTime.truncate(:second)
     {jumps, jumps_error} = fetch(fn -> ESI.get_system_jumps(source: :background) end)
     {kills, kills_error} = fetch(fn -> ESI.get_system_kills(source: :background) end)
@@ -131,6 +158,7 @@ defmodule Ztripwire.SyncServer do
       jumps: length(jumps),
       kills: length(kills),
       pruned_flares: pruned_flares,
+      pruned_signatures: pruned_signatures,
       errors: errors,
       duration_ms: System.monotonic_time(:millisecond) - started
     }
@@ -138,6 +166,19 @@ defmodule Ztripwire.SyncServer do
     Ztripwire.Log.emit(if(errors == [], do: :info, else: :error), fields)
 
     :ok
+  end
+
+  defp run_activity do
+    sync_activity()
+  rescue
+    e ->
+      Ztripwire.Log.emit(:error, %{
+        event: "activity_sync",
+        outcome: "error",
+        error: Ztripwire.Log.error_from(e)
+      })
+
+      :ok
   end
 
   defp fetch(fun) do
@@ -150,6 +191,13 @@ defmodule Ztripwire.SyncServer do
 
   defp prune_flares do
     case Mapping.prune_expired_flares() do
+      {:ok, count} when is_integer(count) -> count
+      _result -> 0
+    end
+  end
+
+  defp prune_signatures do
+    case Mapping.prune_expired_signatures() do
       {:ok, count} when is_integer(count) -> count
       _result -> 0
     end

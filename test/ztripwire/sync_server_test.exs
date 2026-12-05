@@ -94,6 +94,25 @@ defmodule Ztripwire.SyncServerTest do
     assert {:ok, [%{"system_id" => @solar_system_id}]} = ESI.get_system_jumps()
   end
 
+  test "prunes expired signatures during the activity sync", %{system: system} do
+    stub_activity()
+
+    {:ok, _signature} =
+      %Mapping.Signature{}
+      |> Mapping.Signature.changeset(%{
+        map_system_id: system.id,
+        sig_id: "ABC-123",
+        site_type: "wormhole",
+        type_name: "K162",
+        life_length: 60,
+        expires_at: DateTime.add(DateTime.utc_now(), -60, :second)
+      })
+      |> Repo.insert()
+
+    assert :ok = SyncServer.sync_activity()
+    refute Repo.get_by(Mapping.Signature, map_system_id: system.id, sig_id: "ABC-123")
+  end
+
   defp disable_retries do
     previous = Application.get_env(:ztripwire, Ztripwire.ESI)
     options = previous |> Keyword.fetch!(:req_options) |> Keyword.put(:retry, false)
