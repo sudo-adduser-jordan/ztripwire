@@ -632,6 +632,42 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     refute map_html =~ "AAA-111"
   end
 
+  test "the chain root shows no wormhole code and opens no signature modal", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, map} =
+      Mapping.update_map(map, %{home_solar_system_id: home.solar_system_id, home_name: home.name})
+
+    {:ok, child} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322", x: 300.0, y: 200.0})
+
+    {:ok, _link, _new?} =
+      Mapping.upsert_connection(map.mask_id, home.id, child.id, %{hole_type: "H900"})
+
+    {:ok, _} =
+      Mapping.create_signature(
+        home,
+        %{sig_id: "SIA-756", kind: "signature", site_type: "wormhole", type_name: "H900"},
+        character
+      )
+
+    {:ok, view, html} = live(login(conn, character), ~p"/dashboard")
+
+    root_html = node_html(html, home.id)
+    child_html = node_html(html, child.id)
+
+    refute root_html =~ "open-node-signature"
+    refute root_html =~ "SIA"
+    refute root_html =~ "H900"
+    assert child_html =~ ~r/>\s*SIA\s*</
+
+    view |> element("#node-#{home.id}") |> render_click()
+    refute render(view) =~ "sig-modal"
+  end
+
   test "clicking a node's signature opens that signature in the editor", %{
     conn: conn,
     character: character
