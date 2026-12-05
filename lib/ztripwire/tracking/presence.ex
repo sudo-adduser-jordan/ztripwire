@@ -97,6 +97,7 @@ defmodule Ztripwire.Tracking.Presence do
       :ets.delete(@table, {:presence, eve_id})
       :ets.delete(@table, {:viewers, eve_id})
       :ets.delete(@table, {:targets, eve_id})
+      drop_viewer_watch(eve_id)
     end
 
     {:reply, :ok, state}
@@ -230,6 +231,30 @@ defmodule Ztripwire.Tracking.Presence do
       [] ->
         :ok
     end
+  end
+
+  defp drop_viewer_watch(eve_id) do
+    :ets.foldl(
+      fn
+        {{:viewer_pids, pid}, watched}, acc ->
+          if MapSet.member?(watched, eve_id) do
+            remaining = MapSet.delete(watched, eve_id)
+
+            if MapSet.size(remaining) == 0 do
+              :ets.delete(@table, {:viewer_pids, pid})
+            else
+              :ets.insert(@table, {{:viewer_pids, pid}, remaining})
+            end
+          end
+
+          acc
+
+        _other, acc ->
+          acc
+      end,
+      :ok,
+      @table
+    )
   end
 
   defp decrement_viewer(eve_id) do

@@ -33,6 +33,17 @@ defmodule Ztripwire.Tracking.PresenceTest do
     send(other, :stop)
   end
 
+  test "delete clears viewer bookkeeping so a re-added viewer counts again" do
+    Presence.add_viewer(303, self())
+    assert Presence.viewers(303) == 1
+
+    Presence.delete(303)
+    assert Presence.viewers(303) == 0
+
+    Presence.add_viewer(303, self())
+    assert Presence.viewers(303) == 1
+  end
+
   test "tracks one active mask/map per viewer and clears it on removal" do
     Presence.add_viewer(104, self(), %{mask_id: 1, map_id: 10})
     assert Presence.targets(104) == [%{mask_id: 1, map_id: 10}]
