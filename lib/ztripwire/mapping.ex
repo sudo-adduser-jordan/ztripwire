@@ -420,9 +420,14 @@ defmodule Ztripwire.Mapping do
       end
 
     if is_struct(existing, MapSystem) and existing.id != system.id do
-      merge_system(system, existing)
-      broadcast_map_update(existing.mask_id)
-      {:ok, existing}
+      case merge_system(system, existing) do
+        :ok ->
+          broadcast_map_update(existing.mask_id)
+          {:ok, existing}
+
+        error ->
+          error
+      end
     else
       system
       |> MapSystem.changeset(attrs)
@@ -439,21 +444,31 @@ defmodule Ztripwire.Mapping do
   end
 
   defp merge_system(%MapSystem{} = source, %MapSystem{} = target) do
+    case Repo.transaction(fn -> do_merge_system(source, target) end) do
+      {:ok, _result} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp do_merge_system(source, target) do
     merge_signatures(source, target)
     merge_comments_and_flares(source, target)
     merge_stats(source, target)
     merge_connections(source, target)
     merge_positions(source, target)
-    delete_system(source)
-    :ok
+
+    case delete_system(source) do
+      {:ok, _deleted} -> :ok
+      {:error, reason} -> Repo.rollback(reason)
+    end
   end
 
   defp merge_signatures(source, target) do
     Repo.all(from(s in Signature, where: s.map_system_id == ^source.id))
     |> Enum.each(fn signature ->
       case Repo.get_by(Signature, map_system_id: target.id, sig_id: signature.sig_id) do
-        nil -> Repo.update(Ecto.Changeset.change(signature, map_system_id: target.id))
-        _ -> Repo.delete(signature)
+        nil -> update_or_rollback(Ecto.Changeset.change(signature, map_system_id: target.id))
+        _ -> delete_or_rollback(signature)
       end
     end)
   end
@@ -480,7 +495,7 @@ defmodule Ztripwire.Mapping do
           nil ->
             source_stat
             |> Ecto.Changeset.change(map_system_id: target.id)
-            |> Repo.update()
+            |> update_or_rollback()
 
           target_stat ->
             target_stat
@@ -490,9 +505,9 @@ defmodule Ztripwire.Mapping do
               visits: (target_stat.visits || 0) + (source_stat.visits || 0),
               recorded_at: max_datetime(target_stat.recorded_at, source_stat.recorded_at)
             )
-            |> Repo.update()
+            |> update_or_rollback()
 
-            Repo.delete(source_stat)
+            delete_or_rollback(source_stat)
         end
     end
   end
@@ -532,7 +547,7 @@ defmodule Ztripwire.Mapping do
             nil ->
               conn
               |> MapConnection.changeset(%{from_system_id: from_id, to_system_id: to_id})
-              |> Repo.update()
+              |> update_or_rollback()
 
             %MapConnection{} = survivor ->
               Repo.update_all(
@@ -542,7 +557,7 @@ defmodule Ztripwire.Mapping do
                 set: [map_connection_id: survivor.id]
               )
 
-              Repo.delete(conn)
+              delete_or_rollback(conn)
           end
       end
     end)
@@ -559,7 +574,25 @@ defmodule Ztripwire.Mapping do
         y: position.y
       })
       |> Repo.insert(Ztripwire.Repo.Upsert.conflict_options(:nothing, [:map_id, :map_system_id]))
+      |> case do
+        {:ok, inserted} -> inserted
+        {:error, reason} -> Repo.rollback(reason)
+      end
     end)
+  end
+
+  defp update_or_rollback(changeset) do
+    case Repo.update(changeset) do
+      {:ok, row} -> row
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
+
+  defp delete_or_rollback(struct) do
+    case Repo.delete(struct) do
+      {:ok, row} -> row
+      {:error, reason} -> Repo.rollback(reason)
+    end
   end
 
   defp fill_system_data(attrs), do: attrs |> drop_empty() |> put_system_data()
@@ -1095,7 +1128,8 @@ defmodule Ztripwire.Mapping do
                signature.site_type == "wormhole"
              )}
 
-          {:error, _} ->
+          {:error, reason} ->
+            log_signature_paste_row_failure(system, entry, :insert, reason)
             {added, updated, counts}
         end
 
@@ -1117,11 +1151,24 @@ defmodule Ztripwire.Mapping do
                    updated_signature.site_type == "wormhole"
                  )}
 
-              {:error, _} ->
+              {:error, reason} ->
+                log_signature_paste_row_failure(system, entry, :update, reason)
                 {added, updated, counts}
             end
         end
     end
+  end
+
+  defp log_signature_paste_row_failure(system, entry, action, reason) do
+    Ztripwire.Log.error(%{
+      event: "signature_paste_row_failed",
+      mask_id: system.mask_id,
+      map_system_id: system.id,
+      sig_id: Map.get(entry, :sig_id),
+      action: action,
+      outcome: "error",
+      error: Ztripwire.Log.error_from(reason)
+    })
   end
 
   def create_signature(%MapSystem{} = system, attrs, %Character{id: character_id}) do
