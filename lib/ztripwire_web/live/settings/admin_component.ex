@@ -194,7 +194,7 @@ defmodule ZtripwireWeb.Settings.AdminComponent do
             <p class="text-sm font-semibold">Developer tools</p>
             <p class="mt-1 text-xs opacity-60">Available in dev builds only.</p>
             <div class="mt-2 flex flex-wrap items-center gap-2">
-              <a href={~p"/dev/dashboard"} class="btn btn-secondary btn-sm">Metrics</a>
+              <a href="/dev/dashboard" class="btn btn-secondary btn-sm">Metrics</a>
             </div>
           </div>
         <% end %>

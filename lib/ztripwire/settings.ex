@@ -54,7 +54,7 @@ defmodule Ztripwire.Settings do
 
       nil ->
         case Repo.insert(%UserSettings{character_id: id}, on_conflict: :nothing) do
-          {:ok, %UserSettings{id: new_id} = settings} when is_integer(new_id) ->
+          {:ok, %UserSettings{id: new_id} = settings} when is_integer(new_id) and new_id > 0 ->
             settings
 
           _ ->
