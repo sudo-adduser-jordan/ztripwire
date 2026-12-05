@@ -308,34 +308,34 @@ defmodule Ztripwire.Sde.Sync do
   defp effective_strategy(strategy), do: strategy
 
   defp build(dir) do
-    categories = name_map(entries(dir, "categories.jsonl"))
-    groups = group_map(entries(dir, "groups.jsonl"))
+    categories = name_map(stream_entries(dir, "categories.jsonl"))
+    groups = group_map(stream_entries(dir, "groups.jsonl"))
 
-    regions = parse_regions(entries(dir, "mapRegions.jsonl"))
-    constellations = parse_constellations(entries(dir, "mapConstellations.jsonl"))
-    factions = parse_factions(entries(dir, "factions.jsonl"))
+    regions = parse_regions(stream_entries(dir, "mapRegions.jsonl"))
+    constellations = parse_constellations(stream_entries(dir, "mapConstellations.jsonl"))
+    factions = parse_factions(stream_entries(dir, "factions.jsonl"))
 
-    planet_counts = system_counts(entries(dir, "mapPlanets.jsonl"))
-    moon_counts = system_counts(entries(dir, "mapMoons.jsonl"))
-    belt_counts = system_counts(entries(dir, "mapAsteroidBelts.jsonl"))
+    planet_counts = system_counts(stream_entries(dir, "mapPlanets.jsonl"))
+    moon_counts = system_counts(stream_entries(dir, "mapMoons.jsonl"))
+    belt_counts = system_counts(stream_entries(dir, "mapAsteroidBelts.jsonl"))
 
-    suns = sun_map(entries(dir, "mapSecondarySuns.jsonl"))
-    station_entries = Enum.to_list(entries(dir, "npcStations.jsonl"))
-    operations = operation_map(entries(dir, "stationOperations.jsonl"))
-    services = name_map(entries(dir, "stationServices.jsonl"), "serviceName")
-    corporations = name_map(entries(dir, "npcCorporations.jsonl"))
+    suns = sun_map(stream_entries(dir, "mapSecondarySuns.jsonl"))
+    station_entries = Enum.to_list(stream_entries(dir, "npcStations.jsonl"))
+    operations = operation_map(stream_entries(dir, "stationOperations.jsonl"))
+    services = name_map(stream_entries(dir, "stationServices.jsonl"), "serviceName")
+    corporations = name_map(stream_entries(dir, "npcCorporations.jsonl"))
 
     types =
-      entries(dir, "types.jsonl")
+      stream_entries(dir, "types.jsonl")
       |> parse_types(groups, categories, referenced_type_ids(station_entries, suns))
 
     type_names = Map.new(types, &{&1.type_id, &1.name})
     stations = parse_stations(station_entries, operations, services, corporations, type_names)
 
-    stars = star_map(entries(dir, "mapStars.jsonl"))
+    stars = star_map(stream_entries(dir, "mapStars.jsonl"))
 
     systems =
-      parse_systems(entries(dir, "mapSolarSystems.jsonl"), %{
+      parse_systems(stream_entries(dir, "mapSolarSystems.jsonl"), %{
         stars: stars,
         suns: suns,
         effect_names: type_names,
@@ -351,7 +351,7 @@ defmodule Ztripwire.Sde.Sync do
       factions: factions,
       types: types,
       systems: systems,
-      gates: parse_gates(entries(dir, "mapStargates.jsonl")),
+      gates: parse_gates(stream_entries(dir, "mapStargates.jsonl")),
       stations: stations
     }
   end
@@ -585,10 +585,10 @@ defmodule Ztripwire.Sde.Sync do
     |> Enum.each(fn chunk -> Repo.insert_all(schema, chunk, log: false) end)
   end
 
-  defp entries(dir, file) do
+  def stream_entries(dir, file) do
     path = Path.join(dir, file)
 
-    if File.exists?(path) do
+    if File.regular?(path) do
       path
       |> File.stream!(:line, [])
       |> Stream.flat_map(&decode/1)

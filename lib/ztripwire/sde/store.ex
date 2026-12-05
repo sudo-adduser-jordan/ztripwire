@@ -117,16 +117,19 @@ defmodule Ztripwire.Sde.Store do
 
   defp load_dir(dir) when is_binary(dir) do
     if File.dir?(dir) do
-      categories = Sync.name_map(stream_entries(dir, "categories.jsonl"))
-      groups = Sync.group_map(stream_entries(dir, "groups.jsonl"))
-      regions = Sync.parse_regions(stream_entries(dir, "mapRegions.jsonl"))
-      constellations = Sync.parse_constellations(stream_entries(dir, "mapConstellations.jsonl"))
-      suns = Sync.sun_map(stream_entries(dir, "mapSecondarySuns.jsonl"))
-      station_entries = Enum.to_list(stream_entries(dir, "npcStations.jsonl"))
+      categories = Sync.name_map(Sync.stream_entries(dir, "categories.jsonl"))
+      groups = Sync.group_map(Sync.stream_entries(dir, "groups.jsonl"))
+      regions = Sync.parse_regions(Sync.stream_entries(dir, "mapRegions.jsonl"))
+
+      constellations =
+        Sync.parse_constellations(Sync.stream_entries(dir, "mapConstellations.jsonl"))
+
+      suns = Sync.sun_map(Sync.stream_entries(dir, "mapSecondarySuns.jsonl"))
+      station_entries = Enum.to_list(Sync.stream_entries(dir, "npcStations.jsonl"))
 
       types =
         Sync.parse_types(
-          stream_entries(dir, "types.jsonl"),
+          Sync.stream_entries(dir, "types.jsonl"),
           groups,
           categories,
           Sync.referenced_type_ids(station_entries, suns)
@@ -135,7 +138,7 @@ defmodule Ztripwire.Sde.Store do
       type_names = Map.new(types, fn row -> {row.type_id, row.name} end)
 
       systems =
-        Sync.parse_systems(stream_entries(dir, "mapSolarSystems.jsonl"), %{
+        Sync.parse_systems(Sync.stream_entries(dir, "mapSolarSystems.jsonl"), %{
           stars: %{},
           suns: suns,
           effect_names: type_names,
@@ -163,25 +166,6 @@ defmodule Ztripwire.Sde.Store do
   end
 
   defp load_dir(_), do: {:error, :missing_dir}
-
-  defp stream_entries(dir, file) do
-    path = Path.join(dir, file)
-
-    if File.regular?(path) do
-      path
-      |> File.stream!(:line, [])
-      |> Stream.flat_map(&decode/1)
-    else
-      []
-    end
-  end
-
-  defp decode(line) do
-    case Jason.decode(line) do
-      {:ok, map} when is_map(map) -> [map]
-      _ -> []
-    end
-  end
 
   defp insert_all(_table, [], _key), do: :ok
 
