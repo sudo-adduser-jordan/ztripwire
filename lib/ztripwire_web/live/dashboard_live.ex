@@ -25,12 +25,7 @@ defmodule ZtripwireWeb.DashboardLive do
   @settings_tabs ~w(account map widgets layouts themes admin)
   @max_paste_bytes 200_000
   @undo_depth 50
-  @widgets %{
-    "system" => :widget_system,
-    "notes" => :widget_notes,
-    "signatures" => :widget_signatures,
-    "map" => :widget_map
-  }
+  @widgets Ztripwire.Layouts.visibility_keys()
 
   @map_toggles %{
     "toggle-row-guides" => :show_row_guides,

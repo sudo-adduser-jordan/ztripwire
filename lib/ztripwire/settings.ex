@@ -17,33 +17,22 @@ defmodule Ztripwire.Settings do
     :background_image
   ]
 
-  @assign_keys [
-    :map_layout,
-    :show_row_guides,
-    :show_row_counts,
-    :show_jump_lines,
-    :show_line_glow,
-    :show_node_badges,
-    :line_weight,
-    :node_spacing,
-    :node_roundness,
-    :map_scale,
-    :background_image,
-    :show_background_image,
-    :show_background_video,
-    :grid_locked,
-    :widget_system,
-    :widget_notes,
-    :widget_signatures,
-    :widget_map,
-    :include_thera,
-    :show_all,
-    :show_favorites,
-    :chart_range,
-    :chart_view,
-    :favorite_systems,
-    :active_layout
-  ]
+  @widget_keys Ztripwire.Layouts.visibility_keys() |> Map.values()
+
+  @assign_keys @map_keys ++
+                 @widget_keys ++
+                 [
+                   :show_background_image,
+                   :show_background_video,
+                   :grid_locked,
+                   :include_thera,
+                   :show_all,
+                   :show_favorites,
+                   :chart_range,
+                   :chart_view,
+                   :favorite_systems,
+                   :active_layout
+                 ]
 
   def get(%Character{id: id}), do: get(id)
 

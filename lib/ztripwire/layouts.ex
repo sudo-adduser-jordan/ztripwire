@@ -45,6 +45,8 @@ defmodule Ztripwire.Layouts do
     "map" => :widget_map
   }
 
+  def visibility_keys, do: @visibility_keys
+
   @core_layouts [
     %{
       id: "core:default",
