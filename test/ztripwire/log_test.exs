@@ -22,8 +22,8 @@ defmodule Ztripwire.LogTest do
   test "emit/2 adds node, pid and env to a bare map" do
     capture_io(fn ->
       assert {:ok, event} = Ztripwire.Log.info(%{event: "esi_request", status: 200})
-      assert is_binary(event.node)
-      assert is_binary(event.pid)
+      assert event.node == Atom.to_string(Node.self())
+      assert String.starts_with?(event.pid, "#PID<")
       assert event.env.environment == "test"
     end)
   end
