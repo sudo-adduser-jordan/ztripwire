@@ -62,13 +62,6 @@ defmodule ZtripwireWeb.MapComponent do
       pattern: "border-dotted"
     },
     %{
-      id: "unidentified",
-      label: "Unidentified (K162)",
-      color: @edge_stable,
-      width: "border-t-2",
-      pattern: "border-dashed"
-    },
-    %{
       id: "gate",
       label: "Stargate",
       color: @edge_gate,
@@ -1021,7 +1014,6 @@ defmodule ZtripwireWeb.MapComponent do
       Mapping.gate_connection?(conn) -> "2 4"
       conn.time_status == "critical" -> "4"
       conn.time_status == "<1h" -> "2 2"
-      unidentified_connection?(conn) -> "4 3"
       true -> nil
     end
   end
@@ -1380,17 +1372,10 @@ defmodule ZtripwireWeb.MapComponent do
     end
   end
 
-  defp unidentified_connection?(conn), do: not known_wormhole?(conn)
-
   defp known_jump(%{hole_type: code}) when is_binary(code) and code != "",
     do: Wormholes.jump(code)
 
   defp known_jump(_conn), do: nil
-
-  defp known_wormhole?(%{hole_type: code}) when is_binary(code) and code != "",
-    do: not is_nil(Wormholes.get(code))
-
-  defp known_wormhole?(_conn), do: false
 
   defp mass_factor(nil), do: 1.0
   defp mass_factor(jump) when jump <= 5_000_000, do: 0.6

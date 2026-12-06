@@ -1961,24 +1961,30 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert small_path =~ ~s(stroke-width="1")
   end
 
-  test "unidentified wormhole codes keep a neutral dashed line", %{
+  test "stable unidentified wormhole codes keep a neutral solid line", %{
     conn: conn,
     character: character
   } do
     {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
     {:ok, child} = Mapping.add_system_to_map(map, %{solar_system_id: 2, name: "J150322"})
+    {:ok, unnamed} = Mapping.add_system_to_map(map, %{solar_system_id: 3, name: "J150323"})
 
-    {:ok, link, _} =
+    {:ok, known_code, _} =
       Mapping.upsert_connection(map.mask_id, home.id, child.id, %{hole_type: "K162"})
+
+    {:ok, unknown_code, _} =
+      Mapping.upsert_connection(map.mask_id, home.id, unnamed.id, %{hole_type: "????"})
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
 
-    path = view |> element("#connection-#{link.id}") |> render()
+    for link <- [known_code, unknown_code] do
+      path = view |> element("#connection-#{link.id}") |> render()
 
-    assert path =~ "--class-ink: #9aa4b2"
-    assert path =~ ~s(stroke-dasharray="4 3")
-    refute path =~ "#ffb060"
-    refute path =~ "#90ff90"
+      assert path =~ "--class-ink: #9aa4b2"
+      refute path =~ "stroke-dasharray"
+      refute path =~ "#ffb060"
+      refute path =~ "#90ff90"
+    end
   end
 
   test "mass and life states keep their line colors", %{
@@ -2058,7 +2064,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     legend = view |> element("#show-chainLegend") |> render()
 
     for id <-
-          ~w(stable frigate destab critical eol expiring unidentified gate favorite loop collapsed effect activity occupant selected statics class) do
+          ~w(stable frigate destab critical eol expiring gate favorite loop collapsed effect activity occupant selected statics class) do
       assert legend =~ ~s(id="legend-#{id}")
     end
 

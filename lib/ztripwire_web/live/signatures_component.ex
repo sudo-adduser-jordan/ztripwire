@@ -768,6 +768,14 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
   defp life_seconds(%{site_type: "gate"}), do: :infinity
 
+  defp life_seconds(%{expires_at: %DateTime{} = expires_at}) do
+    max(DateTime.diff(expires_at, DateTime.utc_now(), :second), 0)
+  end
+
+  defp life_seconds(%{expires_at: %NaiveDateTime{} = expires_at}) do
+    max(NaiveDateTime.diff(expires_at, NaiveDateTime.utc_now(), :second), 0)
+  end
+
   defp life_seconds(%{inserted_at: inserted_at, life_length: life_length}) do
     inserted_at
     |> DateTime.from_naive!("Etc/UTC")

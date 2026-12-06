@@ -326,6 +326,12 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert connection.mass_status == "critical"
     assert connection.time_status == "critical"
 
+    row = view |> element("#signature-#{sig.id}") |> render()
+    assert row =~ "EOL"
+
+    path = view |> element("#connection-#{connection.id}") |> render()
+    assert path =~ ~s(stroke-dasharray="4")
+
     assert [%Mapping.Signature{sig_id: "DEF-456"}] = Mapping.list_signatures(far.id)
   end
 

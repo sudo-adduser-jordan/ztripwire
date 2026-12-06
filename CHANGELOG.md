@@ -22,6 +22,7 @@
 
 - Clicking the system name in the top bar opens the favorites menu, the same list reached from the system widget's `...` button.
 - The top bar player count links to the Tranquility status page on eve-offline.net.
+- Chain map lines are dashed only for end-of-life and expiring wormholes; unidentified hole codes stay neutral and solid, and the signature table reads its life state from the stored expiration.
 - SSO login and "Add character" buttons are no longer rendered when EVE SSO credentials are unset.
 - Removed the markdown-formatting demo note from the seeded welcome notes.
 - Signature tables in narrow containers lead with Status, Name, Type, Life and Age columns; the Name column is wider.
@@ -78,7 +79,7 @@
 - Chain map row guides span the full map width at every zoom level instead of
   drifting right when the view is panned out.
 - Stable `K162` and untested wormhole links no longer take an inferred jump-mass
-  color, so they stay neutral and dashed.
+  color, so they stay neutral.
 - Signature life status is read from the stored `:utc_datetime` expiration, so the
   edit form prefills `<1h`/`critical` instead of always `stable`.
 - Malformed widget layouts fall back to the default coordinates instead of
