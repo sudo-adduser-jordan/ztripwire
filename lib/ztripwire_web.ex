@@ -62,6 +62,7 @@ defmodule ZtripwireWeb do
       import Phoenix.HTML
       import ZtripwireWeb.CoreComponents
       import ZtripwireWeb.EffectIconComponent
+      import ZtripwireWeb.FavoriteComponents
       import ZtripwireWeb.FlashComponent
       import ZtripwireWeb.IconComponent
 

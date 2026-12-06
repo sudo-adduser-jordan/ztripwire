@@ -929,6 +929,36 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     html = render(view)
     assert html =~ "hero-star-solid"
     assert Mapping.get_system!(system.id).favorite
+    assert view |> element("#topbar-system") |> render() =~ ~s|href="/J150321"|
+  end
+
+  test "the topbar system name opens the favorites menu", %{conn: conn, character: character} do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "Perimeter")
+
+    seed_catalog([
+      %{solar_system_id: 30_000_142, name: "Jita", security: 0.9},
+      %{solar_system_id: 1, name: "Perimeter", security: 0.5}
+    ])
+
+    {:ok, _} = Settings.update(character, %{favorite_systems: [30_000_142]})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    topbar = view |> element("#topbar-system") |> render()
+    assert topbar =~ ~s|id="topbar-favorites"|
+    assert topbar =~ ~s|href="/Jita"|
+    assert topbar =~ "Jita"
+    refute topbar =~ "No favorites yet"
+
+    assert view |> element("#favorites-list-menu") |> render() =~ ~s|href="/Jita"|
+  end
+
+  test "the topbar favorites menu shows an empty state", %{conn: conn, character: character} do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "Perimeter")
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    assert view |> element("#topbar-system") |> render() =~ "No favorites yet"
   end
 
   test "show favorite renders gate-linked leaves with jump counts without touching the chain", %{

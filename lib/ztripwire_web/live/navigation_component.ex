@@ -2,6 +2,7 @@ defmodule ZtripwireWeb.NavigationComponent do
   use Phoenix.Component
 
   import ZtripwireWeb.IconComponent
+  import ZtripwireWeb.FavoriteComponents
   import ZtripwireWeb.CharacterVisibilityComponents
   import ZtripwireWeb.MaskAvatarComponents
   import ZtripwireWeb.PresenceHelpers, only: [presence_field: 3, tracked?: 1, tracking_title: 1]
@@ -16,6 +17,8 @@ defmodule ZtripwireWeb.NavigationComponent do
   attr :tq_players, :any, default: nil
   attr :selected_system_name, :any, default: nil
   attr :current_system_name, :any, default: nil
+  attr :systems, :list, default: []
+  attr :favorite_system_ids, :any, default: []
   attr :character_online, :any, default: nil
   attr :topbar_now, :any, default: nil
   attr :grid_locked, :boolean, default: true
@@ -63,13 +66,19 @@ defmodule ZtripwireWeb.NavigationComponent do
         </div>
       </div>
       <p class="tabular-nums text-xs" title="EVE time (UTC)">{format_time(@topbar_now)}</p>
-      <div
-        id="topbar-system"
-        class="hover:cursor-pointer hover:underline place-content-center px-2 text-center text-xs"
-        title={if @character_online == false, do: "Character offline"}
-      >
-        {@selected_system_name || @current_system_name || "Jita"}
-      </div>
+      <details id="topbar-system" class="dropdown">
+        <summary
+          class="list-none [&::-webkit-details-marker]:hidden hover:cursor-pointer hover:underline place-content-center px-2 text-center text-xs"
+          title={if @character_online == false, do: "Character offline"}
+        >
+          {@selected_system_name || @current_system_name || "Jita"}
+        </summary>
+        <.favorite_menu
+          id="topbar-favorites"
+          systems={@systems}
+          favorite_ids={@favorite_system_ids}
+        />
+      </details>
       <div class="flex items-center text-xs">&gt;</div>
       <div
         class="relative block"

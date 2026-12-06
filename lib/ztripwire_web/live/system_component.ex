@@ -4,7 +4,7 @@ defmodule ZtripwireWeb.SystemComponent do
   alias Ztripwire.EveImages
   alias Ztripwire.Mapping
   alias Ztripwire.Systems
-  alias Ztripwire.Systems.{BlueLoot, Catalog}
+  alias Ztripwire.Systems.BlueLoot
 
   import ZtripwireWeb.FormHelpers, only: [parse_id: 1]
 
@@ -35,7 +35,6 @@ defmodule ZtripwireWeb.SystemComponent do
 
     favorite_solar = favorite_solar(chart_system)
     favorite? = not is_nil(favorite_solar) and MapSet.member?(favorite_system_ids, favorite_solar)
-    favorites = favorites(systems, favorite_system_ids)
 
     {blue_loot, blue_loot_solar} =
       if socket.assigns[:blue_loot_solar] == chart_solar do
@@ -53,7 +52,6 @@ defmodule ZtripwireWeb.SystemComponent do
      |> assign(:favorite_system_ids, favorite_system_ids)
      |> assign(:favorite_solar, favorite_solar)
      |> assign(:favorite?, favorite?)
-     |> assign(:favorites, favorites)
      |> assign(:connected_systems, connected_systems)
      |> assign(:gate_systems, gate_systems(chart_system, connected_systems))
      |> assign(:blue_loot, blue_loot)
@@ -157,26 +155,11 @@ defmodule ZtripwireWeb.SystemComponent do
                 >
                   ...
                 </summary>
-                <div class="dropdown-content z-10 max-h-64 w-48 overflow-y-auto rounded bg-base-200 p-1 text-xs shadow">
-                  <p
-                    :if={@favorites == []}
-                    class="px-2 py-1 opacity-60"
-                  >
-                    No favorites yet
-                  </p>
-                  <a
-                    :for={fav <- @favorites}
-                    href={~p"/#{fav.name}"}
-                    title={"Select #{fav.name}"}
-                    class="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-base-300"
-                  >
-                    <span
-                      class="inline-block size-2.5 shrink-0 rounded-full"
-                      style={"background-color: #{Systems.color(fav)}"}
-                    ></span>
-                    <span class="truncate font-mono">{fav.alias || fav.name}</span>
-                  </a>
-                </div>
+                <.favorite_menu
+                  id="favorites-list-menu"
+                  systems={@systems}
+                  favorite_ids={@favorite_system_ids}
+                />
               </details>
               <button
                 :if={not is_nil(@favorite_solar)}
@@ -667,35 +650,6 @@ defmodule ZtripwireWeb.SystemComponent do
        do: solar_system_id
 
   defp favorite_solar(_), do: nil
-
-  defp favorites(systems, ids) do
-    ids
-    |> Enum.map(&favorite_entry(systems, &1))
-    |> Enum.reject(&is_nil/1)
-    |> Enum.uniq_by(& &1.solar_system_id)
-    |> Enum.sort_by(&String.downcase(&1.name || ""))
-  end
-
-  defp favorite_entry(systems, solar_system_id) do
-    Enum.find(systems, &(&1.solar_system_id == solar_system_id and not &1.unknown)) ||
-      case Catalog.get(solar_system_id) do
-        %{name: name, security: security} ->
-          %{
-            solar_system_id: solar_system_id,
-            name: name,
-            alias: nil,
-            security: security
-          }
-
-        _ ->
-          %{
-            solar_system_id: solar_system_id,
-            name: Systems.name_for(solar_system_id),
-            alias: nil,
-            security: nil
-          }
-      end
-  end
 
   defp connected_systems(systems, connections, chart_system) do
     known = Enum.reject(systems, & &1.unknown)

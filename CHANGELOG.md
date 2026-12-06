@@ -20,6 +20,7 @@
 
 ### Changed
 
+- Clicking the system name in the top bar opens the favorites menu, the same list reached from the system widget's `...` button.
 - SSO login and "Add character" buttons are no longer rendered when EVE SSO credentials are unset.
 - Removed the markdown-formatting demo note from the seeded welcome notes.
 - Signature tables in narrow containers lead with Status, Name, Type, Life and Age columns; the Name column is wider.
