@@ -254,7 +254,7 @@ defmodule Ztripwire.Mapping do
   def upsert_connection(mask_id, system_a_id, system_b_id, attrs \\ %{}) do
     case do_upsert_connection(mask_id, system_a_id, system_b_id, attrs) do
       {:ok, _, _} = ok ->
-        unhide_systems([system_a_id, system_b_id])
+        unhide_component(mask_id, [system_a_id, system_b_id])
         ok
 
       error ->
@@ -316,6 +316,15 @@ defmodule Ztripwire.Mapping do
     :ok
   end
 
+  defp unhide_component(mask_id, system_ids) do
+    system_ids
+    |> Enum.reduce(MapSet.new(), fn id, acc ->
+      MapSet.union(acc, reachable_system_ids(mask_id, id))
+    end)
+    |> MapSet.to_list()
+    |> unhide_systems()
+  end
+
   def add_system_to_map(%ChainMap{} = view, attrs, opts \\ []) do
     attrs = if Keyword.get(opts, :fill?, true), do: put_system_data(attrs), else: attrs
     solar_id = solar_system_id(attrs)
@@ -371,58 +380,149 @@ defmodule Ztripwire.Mapping do
 
   def ensure_unknown_nodes(%MapSystem{} = system) do
     view = first_map_for_mask(system.mask_id)
-    linked = connection_codes(system)
 
     signatures =
       system.id
       |> list_signatures()
       |> Enum.filter(&(&1.site_type == "wormhole"))
 
-    codes =
+    keys =
       signatures
-      |> Enum.map(&SigParser.wormhole_code(&1.type_name))
+      |> Enum.map(&SigParser.hole_code(&1.type_name))
       |> Enum.reject(&is_nil/1)
       |> Enum.uniq()
-      |> Enum.reject(&MapSet.member?(linked, &1))
+      |> Enum.reject(&MapSet.member?(connection_codes(system), &1))
 
     untyped =
       signatures
-      |> Enum.count(&(SigParser.wormhole_code(&1.type_name) == nil))
-      |> Kernel.-(untyped_placeholder_count(system))
-      |> max(0)
+      |> Enum.filter(&(SigParser.hole_code(&1.type_name) == nil))
+      |> Enum.count(&(not untyped_paired?(system, &1)))
 
-    (codes ++ List.duplicate(nil, untyped))
-    |> Enum.reduce(0, fn hole_type, count ->
-      case view && add_unknown_system(view) do
-        {:ok, placeholder} ->
-          case upsert_connection(system.mask_id, system.id, placeholder.id, %{
-                 hole_type: hole_type
-               }) do
-            {:ok, _conn, _created?} -> count + 1
-            _error -> count
-          end
+    existing = placeholder_connections(system)
 
-        _error ->
-          count
-      end
-    end)
+    {created, taken} =
+      Enum.reduce(keys, {0, MapSet.new()}, fn key, {created, taken} ->
+        case ensure_typed_placeholder(system, view, existing, key, taken) do
+          {:ok, nil, taken} -> {created, taken}
+          {:ok, _conn, taken} -> {created + 1, taken}
+          :error -> {created, taken}
+        end
+      end)
+
+    placeholders =
+      existing
+      |> Enum.reject(fn {conn, _peer} -> MapSet.member?(taken, conn.id) end)
+      |> Enum.filter(fn {conn, _peer} -> normalize_hole_type(conn.hole_type) == "" end)
+
+    created + reconcile_untyped_placeholders(system, view, placeholders, untyped)
   end
 
-  defp untyped_placeholder_count(%MapSystem{} = system) do
+  defp ensure_typed_placeholder(system, view, existing, key, taken) do
+    case Enum.find(existing, &(normalize_hole_type(elem(&1, 0).hole_type) == key)) do
+      {conn, _peer} ->
+        {:ok, nil, MapSet.put(taken, conn.id)}
+
+      nil ->
+        case Enum.find(existing, fn {conn, _peer} ->
+               normalize_hole_type(conn.hole_type) == "" and
+                 not MapSet.member?(taken, conn.id)
+             end) do
+          {conn, _peer} ->
+            case update_connection_hole_type(conn, key) do
+              {:ok, _conn} -> {:ok, nil, MapSet.put(taken, conn.id)}
+              {:error, _} -> :error
+            end
+
+          nil ->
+            case add_unknown_placeholder(view, system, key) do
+              {:ok, conn} -> {:ok, conn, MapSet.put(taken, conn.id)}
+              :error -> :error
+            end
+        end
+    end
+  end
+
+  defp reconcile_untyped_placeholders(system, view, placeholders, wanted) do
+    excess = length(placeholders) - wanted
+
+    cond do
+      excess > 0 ->
+        placeholders
+        |> Enum.sort_by(fn {conn, _peer} -> conn.id end, :desc)
+        |> Enum.take(excess)
+        |> Enum.each(fn {conn, _peer} -> Repo.delete(conn) end)
+
+        0
+
+      excess < 0 ->
+        Enum.reduce(1..-excess, 0, fn _, created ->
+          case add_unknown_placeholder(view, system, nil) do
+            {:ok, _conn} -> created + 1
+            :error -> created
+          end
+        end)
+
+      true ->
+        0
+    end
+  end
+
+  defp placeholder_connections(%MapSystem{} = system) do
     system.mask_id
     |> list_connections_with_endpoints()
-    |> Enum.count(fn {conn, from, to} ->
-      conn.hole_type in [nil, ""] and
-        ((from.id == system.id and to.unknown) or (to.id == system.id and from.unknown))
+    |> Enum.filter(fn {_conn, from, to} ->
+      (from.id == system.id and to.unknown) or (to.id == system.id and from.unknown)
     end)
+    |> Enum.map(fn {conn, from, to} -> {conn, if(from.id == system.id, do: to, else: from)} end)
   end
 
   defp connection_codes(%MapSystem{} = system) do
     system.mask_id
-    |> list_connections()
-    |> Enum.filter(&(&1.from_system_id == system.id or &1.to_system_id == system.id))
-    |> Enum.map(&(&1.hole_type || ""))
+    |> list_connections_with_endpoints()
+    |> Enum.filter(fn {_conn, from, to} -> from.id == system.id or to.id == system.id end)
+    |> Enum.map(fn {conn, _from, _to} -> normalize_hole_type(conn.hole_type) end)
     |> MapSet.new()
+  end
+
+  defp untyped_paired?(%MapSystem{} = system, signature) do
+    system.mask_id
+    |> list_connections_with_endpoints()
+    |> Enum.filter(fn {conn, from, to} ->
+      (from.id == system.id or to.id == system.id) and not gate_connection?(conn) and
+        normalize_hole_type(conn.hole_type) == ""
+    end)
+    |> Enum.map(fn {_conn, from, to} -> if from.id == system.id, do: to, else: from end)
+    |> Enum.any?(fn peer ->
+      peer.id
+      |> list_signatures()
+      |> Enum.any?(
+        &(&1.site_type == "wormhole" and &1.sig_id == signature.sig_id and
+            SigParser.hole_code(&1.type_name) == nil)
+      )
+    end)
+  end
+
+  defp add_unknown_placeholder(nil, _system, _hole_type), do: :error
+
+  defp add_unknown_placeholder(%ChainMap{} = view, %MapSystem{} = system, hole_type) do
+    case add_unknown_system(view) do
+      {:ok, placeholder} ->
+        case upsert_connection(system.mask_id, system.id, placeholder.id, %{
+               hole_type: hole_type
+             }) do
+          {:ok, conn, _created?} -> {:ok, conn}
+          _error -> :error
+        end
+
+      _error ->
+        :error
+    end
+  end
+
+  defp update_connection_hole_type(%MapConnection{} = conn, hole_type) do
+    conn
+    |> MapConnection.changeset(%{hole_type: hole_type})
+    |> Repo.update()
   end
 
   def delete_unlinked_unknowns(mask_id) do
@@ -435,6 +535,82 @@ defmodule Ztripwire.Mapping do
     )
 
     :ok
+  end
+
+  def reconcile_mask(mask_id) do
+    pruned = drop_linked_placeholders(mask_id)
+    :ok = delete_unlinked_unknowns(mask_id)
+    reconcile_unknown_nodes(mask_id)
+    :ok = delete_unlinked_unknowns(mask_id)
+    _ = hide_detached_systems(mask_id)
+    unhidden = unhide_reachable(mask_id)
+
+    %{pruned: pruned, unhidden: unhidden}
+  end
+
+  defp reconcile_unknown_nodes(mask_id) do
+    mask_id
+    |> signature_system_ids()
+    |> Enum.map(&get_system/1)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.each(&ensure_unknown_nodes/1)
+  end
+
+  defp drop_linked_placeholders(mask_id) do
+    connections = list_connections_with_endpoints(mask_id)
+
+    real_codes =
+      Enum.reduce(connections, %{}, fn {conn, from, to}, acc ->
+        key = normalize_hole_type(conn.hole_type)
+
+        if key == "" or from.unknown or to.unknown do
+          acc
+        else
+          acc
+          |> Map.update(from.id, MapSet.new([key]), &MapSet.put(&1, key))
+          |> Map.update(to.id, MapSet.new([key]), &MapSet.put(&1, key))
+        end
+      end)
+
+    connections
+    |> Enum.filter(fn {conn, from, to} ->
+      key = normalize_hole_type(conn.hole_type)
+      system_id = known_placeholder_peer(from, to)
+
+      key != "" and not is_nil(system_id) and
+        MapSet.member?(Map.get(real_codes, system_id, MapSet.new()), key)
+    end)
+    |> tap(fn dropping -> Enum.each(dropping, fn {conn, _, _} -> Repo.delete(conn) end) end)
+    |> length()
+  end
+
+  defp known_placeholder_peer(from, to) do
+    cond do
+      from.unknown and not to.unknown -> to.id
+      to.unknown and not from.unknown -> from.id
+      true -> nil
+    end
+  end
+
+  defp unhide_reachable(mask_id) do
+    ids =
+      mask_id
+      |> list_maps_for_mask()
+      |> Enum.map(&home_system_id/1)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+      |> Enum.reduce(MapSet.new(), fn home_id, acc ->
+        MapSet.union(acc, reachable_system_ids(mask_id, home_id))
+      end)
+      |> MapSet.to_list()
+
+    {count, _} =
+      Repo.update_all(
+        from(s in MapSystem, where: s.id in ^ids and not is_nil(s.hidden_at)),
+        set: [hidden_at: nil]
+      )
+
+    count
   end
 
   def convert_unknown_system(%MapSystem{unknown: true} = system, attrs) do
@@ -754,6 +930,7 @@ defmodule Ztripwire.Mapping do
 
         orphans = hide_orphan_systems(system.mask_id, Enum.uniq(candidates))
         hidden = orphans + hide_detached_systems(system.mask_id)
+        _ = reconcile_mask(system.mask_id)
 
         {length(dropped) + length(orphaned), length(linked), hidden}
       end)
@@ -765,12 +942,35 @@ defmodule Ztripwire.Mapping do
   end
 
   def drop_connections_for_signatures(%MapSystem{} = system, deleted_signatures) do
-    codes = deleted_codes(deleted_signatures)
+    connections = list_connections_with_endpoints(system.mask_id)
+    keys = dropped_hole_keys(system, deleted_signatures)
 
-    unknown =
+    untyped =
+      deleted_signatures
+      |> Enum.count(&(&1.site_type == "wormhole" and SigParser.hole_code(&1.type_name) == nil))
+
+    typed =
+      Enum.filter(connections, fn {conn, from, to} ->
+        (from.id == system.id or to.id == system.id) and
+          MapSet.member?(keys, normalize_hole_type(conn.hole_type))
+      end)
+
+    untyped_drops =
+      connections
+      |> Enum.filter(fn {conn, from, to} -> untyped_placeholder?(conn, from, to, system.id) end)
+      |> Enum.sort_by(fn {conn, _, _} -> conn.id end)
+      |> Enum.take(untyped)
+
+    (typed ++ untyped_drops)
+    |> Enum.uniq_by(fn {conn, _, _} -> conn.id end)
+    |> tap(fn dropping -> Enum.each(dropping, fn {conn, _, _} -> Repo.delete(conn) end) end)
+  end
+
+  defp dropped_hole_keys(%MapSystem{} = system, deleted_signatures) do
+    deleted =
       deleted_signatures
       |> Enum.filter(&(&1.site_type == "wormhole"))
-      |> Enum.map(&unknown_hole_key/1)
+      |> Enum.map(&SigParser.hole_code(&1.type_name))
       |> Enum.reject(&is_nil/1)
       |> MapSet.new()
 
@@ -778,30 +978,16 @@ defmodule Ztripwire.Mapping do
       system.id
       |> list_signatures()
       |> Enum.filter(&(&1.site_type == "wormhole"))
-      |> Enum.map(&unknown_hole_key/1)
+      |> Enum.map(&SigParser.hole_code(&1.type_name))
       |> Enum.reject(&is_nil/1)
       |> MapSet.new()
 
-    codes = MapSet.union(codes, MapSet.difference(unknown, remaining))
-
-    if MapSet.size(codes) == 0 do
-      []
-    else
-      system.mask_id
-      |> list_connections_with_endpoints()
-      |> Enum.filter(fn {conn, from, to} ->
-        (from.id == system.id or to.id == system.id) and
-          MapSet.member?(codes, normalize_hole_type(conn.hole_type))
-      end)
-      |> tap(fn dropping -> Enum.each(dropping, fn {conn, _, _} -> Repo.delete(conn) end) end)
-    end
+    MapSet.difference(deleted, remaining)
   end
 
-  defp unknown_hole_key(signature) do
-    case SigParser.wormhole_code(signature.type_name) do
-      nil -> normalize_hole_type(signature.type_name)
-      _code -> nil
-    end
+  defp untyped_placeholder?(conn, from, to, system_id) do
+    normalize_hole_type(conn.hole_type) == "" and
+      ((from.id == system_id and to.unknown) or (to.id == system_id and from.unknown))
   end
 
   defp normalize_hole_type(nil), do: ""
@@ -832,8 +1018,8 @@ defmodule Ztripwire.Mapping do
   end
 
   defp signature_hole_key(signature) do
-    case SigParser.wormhole_code(signature.type_name) do
-      nil -> normalize_hole_type(signature.type_name)
+    case SigParser.hole_code(signature.type_name) do
+      nil -> ""
       code -> normalize_hole_type(code)
     end
   end
@@ -877,7 +1063,8 @@ defmodule Ztripwire.Mapping do
       Map.has_key?(by_pair, Links.system_pair(system.id, target.map_system_id)) ->
         connect_wormhole(system, target, code)
 
-      placeholder = placeholder_connection(system, code, connections) ->
+      placeholder =
+          find_placeholder(system.id, target.map_system_id, code, connections) ->
         case repoint_placeholder(placeholder, system, target) do
           {:ok, conn} -> [conn]
           {:error, _} -> []
@@ -895,15 +1082,20 @@ defmodule Ztripwire.Mapping do
     end
   end
 
-  defp placeholder_connection(%MapSystem{} = system, code, connections) when is_binary(code) do
+  defp find_placeholder(system_id, target_id, code, connections) do
+    placeholder_connection(system_id, code, connections) ||
+      placeholder_connection(target_id, code, connections)
+  end
+
+  defp placeholder_connection(system_id, code, connections) when is_binary(code) do
     Enum.find(connections, fn conn ->
       conn.hole_type == code and
-        (conn.from_system_id == system.id or conn.to_system_id == system.id) and
-        placeholder_endpoint?(conn, system.id)
+        (conn.from_system_id == system_id or conn.to_system_id == system_id) and
+        placeholder_endpoint?(conn, system_id)
     end)
   end
 
-  defp placeholder_connection(_system, _code, _connections), do: nil
+  defp placeholder_connection(_system_id, _code, _connections), do: nil
 
   defp placeholder_endpoint?(conn, system_id) do
     peer_id =
@@ -1041,7 +1233,7 @@ defmodule Ztripwire.Mapping do
   defp auto_link_candidate?(system, signature) do
     case SigParser.wormhole_code(signature.type_name) do
       nil ->
-        false
+        true
 
       code ->
         case connection_for_code(system, code) do
@@ -1049,10 +1241,6 @@ defmodule Ztripwire.Mapping do
           connection -> placeholder_endpoint?(connection, system.id)
         end
     end
-  end
-
-  defp deleted_codes(signatures) do
-    Ztripwire.Mapping.Links.deleted_codes(signatures)
   end
 
   defp link_targets(signature, others) do
@@ -1084,6 +1272,7 @@ defmodule Ztripwire.Mapping do
 
       hide_orphan_systems(system.mask_id, candidates)
       hide_detached_systems(system.mask_id)
+      delete_unlinked_unknowns(system.mask_id)
       broadcast_map_update(system.mask_id)
     end)
 

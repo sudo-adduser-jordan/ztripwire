@@ -54,8 +54,14 @@
 
 ### Fixed
 
-- Adding or pasting signatures while a known-space character node or favorite leaf
-  is selected now resolves the real solar system instead of attempting to write to
+- Unknown wormhole placeholders no longer stay hidden after their chain reconnects:
+  a new link reveals the whole connected component, stale duplicate placeholders are
+  pruned, and the map is relaid out so newly visible placeholders get a position.
+- Unlabelled and `????` wormholes pair by signature id across systems, so a hole
+  already connected to a known system (for example Joamma) no longer creates an extra
+  unknown node, and each node footer and signature-table row shows its own signature
+  and destination instead of reusing the first unlabelled one.
+- Pasting signatures while a known-space character node or favorite leaf is selected now resolves the real solar system instead of attempting to write to
   the ephemeral node and crashing with a foreign-key constraint error.
 - Ore and combat anomalies show their site type instead of the generic "Anomaly"
   label.

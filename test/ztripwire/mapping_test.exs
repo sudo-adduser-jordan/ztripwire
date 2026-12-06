@@ -1243,6 +1243,145 @@ defmodule Ztripwire.MappingTest do
     assert length(Mapping.list_connections(map.mask_id)) == 1
   end
 
+  test "reconnecting a detached chain reveals its unknown placeholders", %{mask: mask} do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_201, name: "Reconnect"})
+    {:ok, map} = Mapping.create_map(%{name: "Reconnect", mask_id: mask.id})
+
+    {:ok, home} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_701, name: "J500701"})
+    {:ok, hub} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_702, name: "J500702"})
+
+    {:ok, _} =
+      Mapping.update_map(map, %{home_solar_system_id: home.solar_system_id, home_name: home.name})
+
+    for {sig_id, type_name} <- [{"AAA-701", "C247"}, {"BBB-702", "????"}, {"CCC-703", nil}] do
+      {:ok, _} =
+        Mapping.create_signature(
+          hub,
+          %{sig_id: sig_id, site_type: "wormhole", type_name: type_name},
+          character
+        )
+    end
+
+    assert {0, 0, 4} = Mapping.sync_map_after_signature_change(hub, [])
+    assert Enum.filter(Mapping.list_visible_systems(map.mask_id), & &1.unknown) == []
+
+    {:ok, _} =
+      Mapping.create_signature(
+        home,
+        %{sig_id: "DDD-704", site_type: "wormhole", type_name: "C247"},
+        character
+      )
+
+    assert {0, 1, 0} = Mapping.sync_map_after_signature_change(home, [])
+
+    unknowns = Enum.filter(Mapping.list_visible_systems(map.mask_id), & &1.unknown)
+    assert length(unknowns) == 2
+    assert Enum.all?(unknowns, &is_nil(&1.hidden_at))
+
+    assert %Mapping.MapConnection{hole_type: "C247"} =
+             Mapping.connection_between(map.mask_id, home.id, hub.id)
+
+    connections = Mapping.list_connections(map.mask_id)
+    assert length(connections) == 3
+    assert Enum.sort(Enum.map(connections, &(&1.hole_type || ""))) == ["", "????", "C247"]
+    assert length(Mapping.list_chain_systems(map, false)) == 4
+  end
+
+  test "an unlabelled wormhole paired with a known system needs no placeholder", %{mask: mask} do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_202, name: "Paired"})
+    {:ok, map} = Mapping.create_map(%{name: "Paired", mask_id: mask.id})
+
+    {:ok, a} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_721, name: "J500721"})
+    {:ok, b} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_722, name: "J500722"})
+
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, a.id, b.id)
+
+    for system <- [a, b] do
+      {:ok, _} =
+        Mapping.create_signature(
+          system,
+          %{sig_id: "OXX-600", site_type: "wormhole"},
+          character
+        )
+    end
+
+    assert 0 = Mapping.ensure_unknown_nodes(a)
+    assert Enum.filter(Mapping.list_systems(map.mask_id), & &1.unknown) == []
+    assert length(Mapping.list_connections(map.mask_id)) == 1
+  end
+
+  test "deleting one unlabelled wormhole drops one placeholder and keeps known links", %{
+    mask: mask
+  } do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_203, name: "Untyped Delete"})
+    {:ok, map} = Mapping.create_map(%{name: "Untyped Delete", mask_id: mask.id})
+
+    {:ok, a} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_731, name: "J500731"})
+    {:ok, b} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_732, name: "J500732"})
+
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, a.id, b.id)
+
+    {:ok, sig_a} =
+      Mapping.create_signature(
+        a,
+        %{sig_id: "AAA-731", site_type: "wormhole"},
+        character
+      )
+
+    {:ok, _sig_b} =
+      Mapping.create_signature(
+        a,
+        %{sig_id: "BBB-732", site_type: "wormhole"},
+        character
+      )
+
+    assert 2 = Mapping.ensure_unknown_nodes(a)
+    assert length(Enum.filter(Mapping.list_systems(map.mask_id), & &1.unknown)) == 2
+
+    {:ok, _} = Mapping.delete_signature(sig_a, character)
+    Mapping.sync_map_after_signature_change(a, [sig_a])
+
+    assert Mapping.connection_between(map.mask_id, a.id, b.id)
+    assert length(Enum.filter(Mapping.list_systems(map.mask_id), & &1.unknown)) == 1
+    assert length(Mapping.list_connections(map.mask_id)) == 2
+  end
+
+  test "reconcile_mask/1 unhides systems reachable from home", %{mask: mask} do
+    {:ok, map} = Mapping.create_map(%{name: "Reconcile", mask_id: mask.id})
+
+    {:ok, home} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_741, name: "J500741"})
+    {:ok, child} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_742, name: "J500742"})
+
+    {:ok, _} =
+      Mapping.update_map(map, %{home_solar_system_id: home.solar_system_id, home_name: home.name})
+
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, home.id, child.id, %{hole_type: "N770"})
+
+    {:ok, _} =
+      Mapping.update_system(child, %{hidden_at: DateTime.utc_now() |> DateTime.truncate(:second)})
+
+    assert %{unhidden: 1, pruned: 0} = Mapping.reconcile_mask(mask.id)
+    assert is_nil(Mapping.get_system!(child.id).hidden_at)
+    assert is_nil(Mapping.get_system!(home.id).hidden_at)
+  end
+
+  test "reconcile_mask/1 drops duplicate placeholders for a linked code", %{mask: mask} do
+    {:ok, map} = Mapping.create_map(%{name: "Duplicate", mask_id: mask.id})
+
+    {:ok, home} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_751, name: "J500751"})
+    {:ok, hub} = Mapping.add_system_to_map(map, %{solar_system_id: 31_000_752, name: "J500752"})
+    {:ok, placeholder} = Mapping.add_unknown_system(map)
+
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, home.id, hub.id, %{hole_type: "C247"})
+
+    {:ok, _, _} =
+      Mapping.upsert_connection(map.mask_id, hub.id, placeholder.id, %{hole_type: "C247"})
+
+    assert %{pruned: 1} = Mapping.reconcile_mask(mask.id)
+    assert is_nil(Mapping.get_system(placeholder.id))
+    assert length(Mapping.list_connections(map.mask_id)) == 1
+  end
+
   test "tree_layout/5 roots detached chains at level 0 beside the home tree" do
     systems = Enum.map(1..6, &%Mapping.MapSystem{id: &1})
 

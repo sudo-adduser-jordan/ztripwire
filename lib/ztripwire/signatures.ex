@@ -677,6 +677,23 @@ defmodule Ztripwire.Signatures do
 
   def wormhole_code(_), do: nil
 
+  @spec hole_code(String.t() | nil) :: String.t() | nil
+  def hole_code(name) do
+    case wormhole_code(name) do
+      nil ->
+        value =
+          name
+          |> to_string()
+          |> String.trim()
+          |> String.upcase()
+
+        if Regex.match?(~r/^[A-Z?][0-9?]{3}$/, value), do: value
+
+      code ->
+        code
+    end
+  end
+
   @spec external_link(String.t() | nil) :: String.t() | nil
   def external_link(name) when is_binary(name) and name != "" do
     if MapSet.member?(@known_site_set, name) do

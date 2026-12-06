@@ -207,6 +207,9 @@ defmodule Ztripwire.Data do
   def sync_map_after_signature_change(data, system, deleted),
     do: write(data, Mapping, :sync_map_after_signature_change, [system, deleted])
 
+  def reconcile_mask(data, mask_id),
+    do: write(data, Mapping, :reconcile_mask, [mask_id])
+
   def create_comment(data, system, attrs, character),
     do: write(data, Mapping, :create_comment, [system, attrs, character])
 

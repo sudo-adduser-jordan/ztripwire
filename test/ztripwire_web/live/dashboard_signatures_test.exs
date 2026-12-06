@@ -1148,6 +1148,40 @@ defmodule ZtripwireWeb.Dashboard.SignaturesTest do
     assert table =~ ~s(data-effect="Pulsar")
   end
 
+  test "an unlabelled wormhole paired with a known system shows its destination", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, joamma} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 30_004_086,
+        name: "Joamma",
+        security: 0.5
+      })
+
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, system.id, joamma.id)
+
+    for row <- [system, joamma] do
+      {:ok, _} =
+        Mapping.create_signature(
+          row,
+          %{sig_id: "OXX-600", site_type: "wormhole"},
+          character
+        )
+    end
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    render_patch(view, "/J150321")
+
+    table = view |> element("#signatures table") |> render()
+
+    assert table =~ "Joamma (HS)"
+    refute table =~ "unknown"
+  end
+
   test "linked wormhole names fall back to security colors and grey when unlinked", %{
     conn: conn,
     character: character

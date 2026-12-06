@@ -1,21 +1,16 @@
 defmodule Ztripwire.Mapping.Links do
   alias Ztripwire.Signatures, as: SigParser
 
-  def deleted_codes(signatures) do
-    signatures
-    |> Enum.filter(&(&1.site_type == "wormhole"))
-    |> Enum.map(&SigParser.wormhole_code(&1.type_name))
-    |> MapSet.new(fn
-      nil -> ""
-      code -> code
-    end)
-    |> MapSet.delete("")
-  end
-
   def link_targets(signature, others) do
     case SigParser.wormhole_code(signature.type_name) do
       nil ->
-        []
+        same_id =
+          Enum.filter(others, fn other ->
+            other.sig_id == signature.sig_id and
+              SigParser.wormhole_code(other.type_name) == nil
+          end)
+
+        if same_id != [] and unique_systems?(same_id), do: same_id, else: []
 
       code ->
         case Enum.filter(

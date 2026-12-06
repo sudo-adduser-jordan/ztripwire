@@ -36,8 +36,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
      socket
      |> assign(assigns)
      |> assign(:signatures, signatures)
-     |> assign(:wh_links, wh_links(Map.get(assigns, :connections, [])))
-     |> assign(:wh_mass, wh_mass(Map.get(assigns, :connections, [])))
+     |> assign(:wh_targets, wh_targets(signatures, Map.get(assigns, :connections, [])))
      |> assign(:automapper?, automapper?(assigns))
      |> assign_new(:automapper_available?, fn -> true end)
      |> assign_new(:sort, fn -> persisted_sort(assigns) end)
@@ -81,38 +80,71 @@ defmodule ZtripwireWeb.SignaturesComponent do
     update(socket, :selected_signature_ids, &MapSet.intersection(&1, ids))
   end
 
-  defp wh_links(connections) do
-    Enum.flat_map(connections, fn {conn, from, to} ->
-      if Mapping.gate_connection?(conn) do
-        []
-      else
-        code = SigParser.wormhole_code(conn.hole_type)
-        [{{from.id, code}, to}, {{to.id, code}, from}]
+  defp wh_targets(signatures, connections) do
+    {targets, _used} =
+      signatures
+      |> Enum.filter(&(&1.site_type == "wormhole"))
+      |> Enum.reduce({%{}, MapSet.new()}, fn sig, {targets, used} ->
+        case resolve_wormhole_target(sig, connections, used) do
+          nil -> {targets, used}
+          {conn, system} -> {Map.put(targets, sig.id, {conn, system}), MapSet.put(used, conn.id)}
+        end
+      end)
+
+    targets
+  end
+
+  defp resolve_wormhole_target(sig, connections, used) do
+    candidates =
+      connections
+      |> Enum.filter(fn {conn, from, to} ->
+        not MapSet.member?(used, conn.id) and from.id != to.id and
+          (from.id == sig.map_system_id or to.id == sig.map_system_id)
+      end)
+      |> Enum.reject(fn {conn, _from, _to} -> Mapping.gate_connection?(conn) end)
+
+    code = SigParser.hole_code(sig.type_name)
+
+    conn =
+      cond do
+        is_binary(code) and code != "????" ->
+          Enum.find(candidates, fn {conn, _from, _to} ->
+            SigParser.wormhole_code(conn.hole_type) == code
+          end)
+
+        code == "????" ->
+          Enum.find(candidates, fn {conn, _from, _to} ->
+            SigParser.hole_code(conn.hole_type) == "????"
+          end) || untyped_connection(candidates)
+
+        true ->
+          known_peer_untyped_connection(candidates) || untyped_connection(candidates)
       end
-    end)
-    |> Map.new()
+
+    case conn do
+      nil -> nil
+      {conn, from, to} -> {conn, if(from.id == sig.map_system_id, do: to, else: from)}
+    end
   end
 
-  defp wh_mass(connections) do
-    Enum.reduce(connections, %{}, fn {conn, from, to}, acc ->
-      if Mapping.gate_connection?(conn) do
-        acc
-      else
-        code = SigParser.wormhole_code(conn.hole_type)
-        mass = conn.mass_status || "stable"
+  defp untyped_connection(candidates) do
+    Enum.find(candidates, fn {conn, _from, _to} -> SigParser.hole_code(conn.hole_type) == nil end)
+  end
 
-        acc
-        |> Map.put({from.id, code}, mass)
-        |> Map.put({to.id, code}, mass)
-      end
+  defp known_peer_untyped_connection(candidates) do
+    Enum.find(candidates, fn {conn, from, to} ->
+      SigParser.hole_code(conn.hole_type) == nil and not from.unknown and not to.unknown
     end)
   end
 
-  defp mass_for(%{site_type: "wormhole"} = sig, wh_mass) do
-    Map.get(wh_mass, {sig.map_system_id, SigParser.wormhole_code(sig.type_name)})
+  defp mass_for(%{site_type: "wormhole"} = sig, wh_targets) do
+    case Map.get(wh_targets, sig.id) do
+      nil -> nil
+      {conn, _system} -> conn.mass_status || "stable"
+    end
   end
 
-  defp mass_for(_sig, _wh_mass), do: nil
+  defp mass_for(_sig, _wh_targets), do: nil
 
   defp mass_label(nil), do: "-"
   defp mass_label("stable"), do: "Stable"
@@ -215,7 +247,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
     socket.assigns.signatures
     |> Enum.filter(&MapSet.member?(selected, to_string(&1.id)))
-    |> sort_signatures(socket.assigns.sort, socket.assigns.wh_links, socket.assigns.wh_mass)
+    |> sort_signatures(socket.assigns.sort, socket.assigns.wh_targets)
   end
 
   defp clipboard_row(sig, assigns) do
@@ -224,7 +256,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
       site_label(sig),
       sig.type_name || "",
       life_label(life_status(sig)),
-      mass_label(mass_for(sig, assigns.wh_mass))
+      mass_label(mass_for(sig, assigns.wh_targets))
     ]
     |> Enum.join("\t")
   end
@@ -402,7 +434,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
             </thead>
             <tbody class="text-center">
               <tr
-                :for={sig <- sort_signatures(@signatures, @sort, @wh_links, @wh_mass)}
+                :for={sig <- sort_signatures(@signatures, @sort, @wh_targets)}
                 id={"signature-#{sig.id}"}
                 data-signature-id={sig.id}
                 data-selected={to_string(selected_signature?(@selected_signature_ids, sig))}
@@ -428,8 +460,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
                   <.signature_cell
                     column={col.key}
                     sig={sig}
-                    wh_links={@wh_links}
-                    wh_mass={@wh_mass}
+                    wh_targets={@wh_targets}
                   />
                 </td>
                 <td class="text-center">
@@ -468,8 +499,7 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
   attr :column, :string, required: true
   attr :sig, :any, required: true
-  attr :wh_links, :map, required: true
-  attr :wh_mass, :map, required: true
+  attr :wh_targets, :map, required: true
 
   defp signature_cell(%{column: "status"} = assigns) do
     ~H"""
@@ -506,16 +536,16 @@ defmodule ZtripwireWeb.SignaturesComponent do
       <span
         class="inline-block size-2 shrink-0 rounded-full"
         style={
-          "background-color: #{Systems.color(wormhole_target(@sig, @wh_links))}"
+          "background-color: #{Systems.color(wormhole_target(@sig, @wh_targets))}"
         }
       ></span>
       <.effect_icon
-        :if={effect = Systems.display_effect(wormhole_target(@sig, @wh_links))}
+        :if={effect = Systems.display_effect(wormhole_target(@sig, @wh_targets))}
         effect={effect}
         size={14}
         class="shrink-0"
       />
-      {wormhole_label(@sig, @wh_links) || "-"}
+      {wormhole_label(@sig, @wh_targets) || "-"}
     </span>
     <a
       :if={@sig.site_type != "wormhole" and sig_link(@sig)}
@@ -534,8 +564,8 @@ defmodule ZtripwireWeb.SignaturesComponent do
 
   defp signature_cell(%{column: "mass"} = assigns) do
     ~H"""
-    <span class={["text-xs", mass_text_class(mass_for(@sig, @wh_mass))]}>
-      {mass_label(mass_for(@sig, @wh_mass))}
+    <span class={["text-xs", mass_text_class(mass_for(@sig, @wh_targets))]}>
+      {mass_label(mass_for(@sig, @wh_targets))}
     </span>
     """
   end
@@ -614,33 +644,33 @@ defmodule ZtripwireWeb.SignaturesComponent do
   defp sort_aria(%{column: column, dir: :desc}, column), do: "descending"
   defp sort_aria(_sort, _column), do: nil
 
-  defp sort_signatures(signatures, nil, _wh_links, _wh_mass), do: signatures
+  defp sort_signatures(signatures, nil, _wh_targets), do: signatures
 
-  defp sort_signatures(signatures, %{column: column, dir: dir}, wh_links, wh_mass) do
-    Enum.sort_by(signatures, &sort_key(&1, column, wh_links, wh_mass), dir)
+  defp sort_signatures(signatures, %{column: column, dir: dir}, wh_targets) do
+    Enum.sort_by(signatures, &sort_key(&1, column, wh_targets), dir)
   end
 
-  defp sort_key(sig, "status", _wh_links, _wh_mass),
+  defp sort_key(sig, "status", _wh_targets),
     do: {scan_rank(sig), signature_id_label(sig)}
 
-  defp sort_key(sig, "id", _wh_links, _wh_mass),
+  defp sort_key(sig, "id", _wh_targets),
     do: String.downcase(signature_id_label(sig) || "")
 
-  defp sort_key(sig, "type", _wh_links, _wh_mass), do: String.downcase(site_label(sig))
+  defp sort_key(sig, "type", _wh_targets), do: String.downcase(site_label(sig))
 
-  defp sort_key(sig, "name", wh_links, _wh_mass) do
-    case wormhole_label(sig, wh_links) || sig.type_name do
+  defp sort_key(sig, "name", wh_targets) do
+    case wormhole_label(sig, wh_targets) || sig.type_name do
       nil -> {1, ""}
       name -> {0, String.downcase(name)}
     end
   end
 
-  defp sort_key(sig, "mass", _wh_links, wh_mass), do: mass_rank(mass_for(sig, wh_mass))
-  defp sort_key(sig, "age", _wh_links, _wh_mass), do: age_seconds(sig)
+  defp sort_key(sig, "mass", wh_targets), do: mass_rank(mass_for(sig, wh_targets))
+  defp sort_key(sig, "age", _wh_targets), do: age_seconds(sig)
 
-  defp sort_key(%{site_type: "gate"}, "life", _wh_links, _wh_mass), do: 9_999_999_999
+  defp sort_key(%{site_type: "gate"}, "life", _wh_targets), do: 9_999_999_999
 
-  defp sort_key(sig, "life", _wh_links, _wh_mass), do: life_seconds(sig)
+  defp sort_key(sig, "life", _wh_targets), do: life_seconds(sig)
 
   defp scan_rank(%{site_type: type}) when type in ~w(combat data relic ore gas wormhole gate),
     do: 0
@@ -672,20 +702,30 @@ defmodule ZtripwireWeb.SignaturesComponent do
   defp sig_link(%{type_name: name}), do: SigParser.external_link(name)
   defp sig_link(_), do: nil
 
-  defp wormhole_label(%{site_type: "wormhole"} = sig, wh_links) do
-    case wormhole_target(sig, wh_links) do
+  defp wormhole_label(%{site_type: "wormhole"} = sig, wh_targets) do
+    case wormhole_target(sig, wh_targets) do
       nil -> wormhole_display(sig)
-      system -> dest_name(system)
+      system -> dest_label(system)
     end
   end
 
-  defp wormhole_label(sig, _wh_links), do: sig.type_name
+  defp wormhole_label(sig, _wh_targets), do: sig.type_name
 
-  defp wormhole_target(%{site_type: "wormhole"} = sig, wh_links) do
-    Map.get(wh_links, {sig.map_system_id, SigParser.wormhole_code(sig.type_name)})
+  defp dest_label(system) do
+    case Systems.display_class(system) do
+      nil -> dest_name(system)
+      class -> "#{dest_name(system)} (#{class})"
+    end
   end
 
-  defp wormhole_target(_sig, _wh_links), do: nil
+  defp wormhole_target(%{site_type: "wormhole"} = sig, wh_targets) do
+    case Map.get(wh_targets, sig.id) do
+      nil -> nil
+      {_conn, system} -> system
+    end
+  end
+
+  defp wormhole_target(_sig, _wh_targets), do: nil
 
   defp wormhole_display(%{site_type: "wormhole", type_name: name})
        when is_binary(name) do

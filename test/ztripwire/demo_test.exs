@@ -265,6 +265,26 @@ defmodule Ztripwire.DemoTest do
     assert length(Demo.list_chain_systems(state, map, false)) < 27
   end
 
+  test "reconcile_mask/2 unhides systems reachable from home" do
+    state = Demo.fixture()
+    mask = Demo.default_mask(state)
+    system = Enum.find(state.systems, &(&1.mask_id == mask.id and &1.name == "Jita"))
+
+    hidden_at = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    state = %{
+      state
+      | systems:
+          Enum.map(state.systems, fn row ->
+            if row.id == system.id, do: %{row | hidden_at: hidden_at}, else: row
+          end)
+    }
+
+    {%{unhidden: 1}, state} = Demo.reconcile_mask(state, mask.id)
+
+    assert is_nil(Demo.get_system(state, system.id).hidden_at)
+  end
+
   test "deleting a wormhole signature removes its pair" do
     state = Demo.fixture()
     signature = Enum.find(state.signatures, &(&1.sig_id == "ABC-123"))

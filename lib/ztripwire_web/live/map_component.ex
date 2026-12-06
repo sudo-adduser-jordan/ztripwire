@@ -1252,7 +1252,8 @@ defmodule ZtripwireWeb.MapComponent do
       signature =
         Enum.find(
           wh_sigs,
-          &(&1.map_system_id == system_id and SigParser.wormhole_code(&1.type_name) == code)
+          &(&1.map_system_id == system_id and
+              (SigParser.hole_code(&1.type_name) || "") == code)
         )
 
       {system_id, signature}
@@ -1260,27 +1261,85 @@ defmodule ZtripwireWeb.MapComponent do
   end
 
   defp footer_signature_by_system(drawn, parents, own_signatures, wh_sigs) do
-    drawn
-    |> Enum.reduce(%{}, fn {conn, from, to}, acc ->
-      cond do
-        Mapping.gate_connection?(conn) ->
-          acc
+    footers =
+      drawn
+      |> child_edges(parents)
+      |> Enum.sort_by(fn {conn, parent, child} ->
+        {if(untyped_connection?(conn) and not paired_edge?(wh_sigs, parent.id, child.id),
+           do: 1,
+           else: 0
+         ), conn.id}
+      end)
+      |> Enum.reduce({%{}, MapSet.new()}, fn {conn, parent, child}, {acc, used} ->
+        case footer_signature(wh_sigs, parent.id, child.id, conn, used) do
+          nil -> {acc, used}
+          signature -> {Map.put_new(acc, child.id, signature), MapSet.put(used, signature.id)}
+        end
+      end)
+      |> elem(0)
 
-        Map.get(parents, to.id) == from.id ->
-          put_child_signature(acc, to.id, connection_signature(wh_sigs, from.id, conn))
-
-        Map.get(parents, from.id) == to.id ->
-          put_child_signature(acc, from.id, connection_signature(wh_sigs, to.id, conn))
-
-        true ->
-          acc
-      end
-    end)
-    |> seed_root_signatures(parents, own_signatures)
+    seed_root_signatures(footers, parents, own_signatures)
   end
 
-  defp put_child_signature(acc, _child_id, nil), do: acc
-  defp put_child_signature(acc, child_id, signature), do: Map.put_new(acc, child_id, signature)
+  defp child_edges(drawn, parents) do
+    Enum.flat_map(drawn, fn {conn, from, to} ->
+      cond do
+        Mapping.gate_connection?(conn) ->
+          []
+
+        Map.get(parents, to.id) == from.id ->
+          [{conn, from, to}]
+
+        Map.get(parents, from.id) == to.id ->
+          [{conn, to, from}]
+
+        true ->
+          []
+      end
+    end)
+  end
+
+  defp footer_signature(wh_sigs, parent_id, child_id, conn, used) do
+    code = connection_code(conn)
+
+    if code == "" do
+      candidates =
+        wh_sigs
+        |> Enum.filter(fn signature ->
+          signature.map_system_id == parent_id and
+            SigParser.hole_code(signature.type_name) == nil and
+            not MapSet.member?(used, signature.id)
+        end)
+
+      Enum.find(candidates, &(&1.sig_id in signature_ids(wh_sigs, child_id))) ||
+        List.first(candidates)
+    else
+      Enum.find(wh_sigs, fn signature ->
+        signature.map_system_id == parent_id and
+          SigParser.hole_code(signature.type_name) == code
+      end)
+    end
+  end
+
+  defp paired_edge?(wh_sigs, parent_id, child_id) do
+    child_sig_ids = signature_ids(wh_sigs, child_id)
+
+    Enum.any?(wh_sigs, fn signature ->
+      signature.map_system_id == parent_id and
+        SigParser.hole_code(signature.type_name) == nil and
+        MapSet.member?(child_sig_ids, signature.sig_id)
+    end)
+  end
+
+  defp signature_ids(wh_sigs, system_id) do
+    wh_sigs
+    |> Enum.filter(&(&1.map_system_id == system_id))
+    |> MapSet.new(& &1.sig_id)
+  end
+
+  defp untyped_connection?(conn), do: connection_code(conn) == ""
+
+  defp connection_code(conn), do: conn.hole_type |> to_string() |> String.upcase()
 
   defp footer_entries(signatures, parents) do
     Map.new(signatures, fn {id, signature} ->
@@ -1302,15 +1361,6 @@ defmodule ZtripwireWeb.MapComponent do
       else
         acc
       end
-    end)
-  end
-
-  defp connection_signature(wh_sigs, system_id, conn) do
-    code = conn.hole_type |> to_string() |> String.upcase()
-
-    Enum.find(wh_sigs, fn signature ->
-      signature.map_system_id == system_id and
-        (SigParser.wormhole_code(signature.type_name) || "") == code
     end)
   end
 

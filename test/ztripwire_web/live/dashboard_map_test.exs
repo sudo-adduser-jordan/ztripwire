@@ -765,6 +765,48 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     refute map_html =~ "ABC-123"
   end
 
+  test "unlabelled wormhole footers follow their paired signature", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, map} =
+      Mapping.update_map(map, %{home_solar_system_id: home.solar_system_id, home_name: home.name})
+
+    {:ok, joamma} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 30_004_086, name: "Joamma"})
+
+    {:ok, _, _} = Mapping.upsert_connection(map.mask_id, home.id, joamma.id)
+
+    {:ok, _} =
+      Mapping.create_signature(
+        home,
+        %{sig_id: "BGF-010", site_type: "wormhole", type_name: "????"},
+        character
+      )
+
+    for system <- [home, joamma] do
+      {:ok, _} =
+        Mapping.create_signature(
+          system,
+          %{sig_id: "OXX-600", site_type: "wormhole"},
+          character
+        )
+    end
+
+    Mapping.ensure_unknown_nodes(home)
+
+    {:ok, view, html} = live(login(conn, character), ~p"/dashboard")
+
+    [unknown] = Enum.filter(Mapping.list_systems(map.mask_id), & &1.unknown)
+
+    assert has_element?(view, "#node-#{unknown.id}")
+    assert node_html(html, unknown.id) =~ ~r/>\s*BGF\s*</
+    assert node_html(html, joamma.id) =~ ~r/>\s*OXX\s*</
+    refute node_html(html, joamma.id) =~ ~r/>\s*BGF\s*</
+  end
+
   test "edit modals are draggable, undimmed and replace each other", %{
     conn: conn,
     character: character

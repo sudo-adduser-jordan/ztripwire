@@ -421,6 +421,8 @@ defmodule ZtripwireWeb.DashboardLive do
       |> ensure_favorites()
       |> assign_layouts()
 
+    socket = reconcile_chain(socket, map)
+
     socket
     |> assign(:systems, chain_systems(socket, map))
     |> assign(:connections, Demo.list_connections_with_endpoints(state, map.mask_id))
@@ -3169,6 +3171,8 @@ defmodule ZtripwireWeb.DashboardLive do
       |> ensure_favorites()
       |> assign_layouts()
 
+    socket = reconcile_chain(socket, map)
+
     socket
     |> assign(:systems, chain_systems(socket, map))
     |> assign(:connections, Data.list_connections_with_endpoints(data(socket), map.mask_id))
@@ -5123,22 +5127,42 @@ defmodule ZtripwireWeb.DashboardLive do
   defp sync_signature_map(socket, _system, _signature), do: socket
 
   defp reload_map_from_sync(socket, dropped, linked, hidden) do
-    if dropped + linked + hidden == 0 do
-      socket
-    else
-      socket =
-        if dropped + hidden > 0 do
+    before = MapSet.new(socket.assigns[:systems] || [], & &1.id)
+
+    revealed? =
+      case socket.assigns[:map] do
+        nil -> false
+        map -> not MapSet.subset?(MapSet.new(chain_systems(socket, map), & &1.id), before)
+      end
+
+    socket =
+      cond do
+        dropped + hidden > 0 or revealed? ->
           socket = apply_tree_layout(socket, socket.assigns.map_layout || "top")
           zoom = map_zoom(socket)
           {x, y} = Mapping.home_center(pan_systems(socket), socket.assigns.map, zoom)
           push_event(socket, "reset-pan", %{x: x, y: y, zoom: zoom})
-        else
-          reload_map(socket)
-        end
 
+        dropped + linked + hidden > 0 ->
+          reload_map(socket)
+
+        true ->
+          socket
+      end
+
+    if dropped + linked + hidden == 0 do
+      socket
+    else
       sync_flash(socket, dropped, linked, hidden)
     end
   end
+
+  defp reconcile_chain(socket, %{mask_id: mask_id}) do
+    {_result, data} = Data.reconcile_mask(data(socket), mask_id)
+    put_data(socket, data)
+  end
+
+  defp reconcile_chain(socket, _map), do: socket
 
   defp reload_map(socket) do
     map = socket.assigns.map
