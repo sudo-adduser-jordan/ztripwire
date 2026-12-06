@@ -57,14 +57,18 @@ defmodule ZtripwireWeb.NavigationComponent do
           {if @branding, do: @branding.name, else: "zTripwire"}
         </span>
       </a>
-      <div
+      <a
+        id="topbar-tq"
+        href="https://eve-offline.net/?server=tranquility"
+        target="_blank"
+        rel="noopener noreferrer"
         class="m-1 hover:cursor-pointer hover:underline place-content-center flex gap-1 justify-center items-center"
         title={tq_title(@tq_online, @tq_players)}
       >
         <div class={["badge m-1", if(@tq_online, do: "badge-success", else: "badge-error")]}>
           {if @tq_online, do: format_players(@tq_players), else: "Down"}
         </div>
-      </div>
+      </a>
       <p class="tabular-nums text-xs" title="EVE time (UTC)">{format_time(@topbar_now)}</p>
       <details id="topbar-system" class="dropdown">
         <summary

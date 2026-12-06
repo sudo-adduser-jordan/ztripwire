@@ -227,4 +227,13 @@ defmodule ZtripwireWeb.DashboardLiveTest do
     assert html =~ "data-timeout=\"4000\""
     refute html =~ "stale-toast"
   end
+
+  test "the topbar player count links to eve-offline", %{conn: conn, character: character} do
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    topbar = view |> element("#topbar-tq") |> render()
+    assert topbar =~ ~s|href="https://eve-offline.net/?server=tranquility"|
+    assert topbar =~ ~s|target="_blank"|
+    assert topbar =~ ~s|rel="noopener noreferrer"|
+  end
 end
