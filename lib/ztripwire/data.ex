@@ -37,6 +37,11 @@ defmodule Ztripwire.Data do
   def signature_system_ids(%State{} = state, mask_id),
     do: Demo.signature_system_ids(state, mask_id)
 
+  def list_content_system_ids(:db, mask_id), do: Mapping.content_system_ids(mask_id)
+
+  def list_content_system_ids(%State{} = state, mask_id),
+    do: Demo.content_system_ids(state, mask_id)
+
   def list_wormhole_signatures(data, mask_id),
     do: read(data, Mapping, :list_wormhole_signatures, [mask_id])
 

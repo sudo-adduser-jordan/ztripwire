@@ -477,6 +477,28 @@ defmodule Ztripwire.Demo do
     |> Enum.uniq()
   end
 
+  def content_system_ids(%State{} = state, mask_id) do
+    systems = Enum.filter(state.systems, &(&1.mask_id == mask_id))
+    ids = MapSet.new(systems, & &1.id)
+
+    signature_ids =
+      state.signatures
+      |> Enum.filter(&MapSet.member?(ids, &1.map_system_id))
+      |> Enum.map(& &1.map_system_id)
+
+    comment_ids =
+      state.comments
+      |> Enum.filter(&MapSet.member?(ids, &1.map_system_id))
+      |> Enum.map(& &1.map_system_id)
+
+    favorite_ids =
+      systems
+      |> Enum.filter(& &1.favorite)
+      |> Enum.map(& &1.id)
+
+    Enum.uniq(signature_ids ++ comment_ids ++ favorite_ids)
+  end
+
   def get_signature(%State{} = state, id) do
     Enum.find(state.signatures, &(to_string(&1.id) == to_string(id)))
   end
@@ -1434,8 +1456,63 @@ defmodule Ztripwire.Demo do
     {pruned, state} = drop_linked_placeholders(state, mask_id)
     state = delete_unlinked_unknowns(state, mask_id)
     {unhidden, state} = unhide_reachable(state, mask_id)
+    {stale, state} = prune_stale_detached_systems(state, mask_id)
 
-    {%{pruned: pruned, unhidden: unhidden}, state}
+    {%{pruned: pruned, unhidden: unhidden, stale: stale}, state}
+  end
+
+  def prune_stale_detached_systems(%State{} = state, mask_id) do
+    systems = Enum.filter(state.systems, &(&1.mask_id == mask_id))
+
+    home_solars =
+      state.maps
+      |> Enum.filter(&(&1.mask_id == mask_id and not is_nil(&1.home_solar_system_id)))
+      |> Enum.map(& &1.home_solar_system_id)
+      |> MapSet.new()
+
+    home_ids =
+      for system <- systems, MapSet.member?(home_solars, system.solar_system_id), do: system.id
+
+    occupied =
+      state
+      |> occupants(mask_id)
+      |> MapSet.new(& &1.system_id)
+
+    keep =
+      connected_system_ids(state, mask_id)
+      |> MapSet.new()
+      |> MapSet.union(MapSet.new(content_system_ids(state, mask_id)))
+      |> MapSet.union(occupied)
+      |> MapSet.union(MapSet.new(home_ids))
+
+    stale_ids =
+      for system <- systems,
+          system.detached,
+          not MapSet.member?(keep, system.id),
+          not MapSet.member?(home_solars, system.solar_system_id),
+          do: system.id
+
+    case stale_ids do
+      [] ->
+        {0, state}
+
+      ids ->
+        set = MapSet.new(ids)
+
+        state = %{
+          state
+          | systems: Enum.reject(state.systems, &MapSet.member?(set, &1.id)),
+            signatures: Enum.reject(state.signatures, &MapSet.member?(set, &1.map_system_id)),
+            comments: Enum.reject(state.comments, &MapSet.member?(set, &1.map_system_id)),
+            stats: Enum.reject(state.stats, &MapSet.member?(set, &1.map_system_id)),
+            view_positions:
+              Map.new(state.view_positions, fn {map_id, positions} ->
+                {map_id, Map.drop(positions, ids)}
+              end)
+        }
+
+        {length(ids), state}
+    end
   end
 
   def create_comment(%State{} = state, %MapSystem{} = system, attrs, character \\ nil) do

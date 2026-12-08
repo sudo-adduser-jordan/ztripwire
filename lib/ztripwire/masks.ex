@@ -6,17 +6,48 @@ defmodule Ztripwire.Masks do
   alias Ztripwire.Masks.{Mask, MaskCorporation, MaskMembership}
   alias Ztripwire.Repo
 
-  def ensure_personal_mask(%Character{}) do
-    case Repo.one(from(m in Mask, where: m.kind == "personal", order_by: [asc: m.id], limit: 1)) do
+  def ensure_personal_mask(%Character{user_id: user_id} = character) when is_integer(user_id) do
+    case Repo.one(
+           from(m in Mask,
+             where: m.kind == "personal" and m.owner_user_id == ^user_id,
+             order_by: [asc: m.id],
+             limit: 1
+           )
+         ) do
       %Mask{} = mask ->
         {:ok, mask}
 
       nil ->
         %Mask{}
-        |> Mask.changeset(%{name: "Private", kind: "personal"})
+        |> Mask.changeset(%{
+          name: "Private",
+          kind: "personal",
+          owner_user_id: user_id,
+          owner_character_id: character.id
+        })
         |> Repo.insert()
     end
   end
+
+  def ensure_personal_mask(%Character{id: id}) when is_integer(id) do
+    case Repo.one(
+           from(m in Mask,
+             where: m.kind == "personal" and m.owner_character_id == ^id,
+             order_by: [asc: m.id],
+             limit: 1
+           )
+         ) do
+      %Mask{} = mask ->
+        {:ok, mask}
+
+      nil ->
+        %Mask{}
+        |> Mask.changeset(%{name: "Private", kind: "personal", owner_character_id: id})
+        |> Repo.insert()
+    end
+  end
+
+  def ensure_personal_mask(%Character{}), do: {:error, :no_user}
 
   def ensure_public_mask do
     case Repo.one(from(m in Mask, where: m.kind == "public", order_by: [asc: m.id], limit: 1)) do
@@ -265,6 +296,7 @@ defmodule Ztripwire.Masks do
 
   def list_masks_for_characters(characters) when is_list(characters) do
     character_ids = Enum.map(characters, & &1.id)
+    user_ids = characters |> Enum.map(& &1.user_id) |> Enum.reject(&is_nil/1)
     corporation_ids = characters |> Enum.map(& &1.corporation_id) |> Enum.reject(&is_nil/1)
     alliance_ids = characters |> Enum.map(& &1.alliance_id) |> Enum.reject(&is_nil/1)
 
@@ -280,7 +312,8 @@ defmodule Ztripwire.Masks do
     from(m in Mask,
       where: m.kind != "demo",
       where:
-        m.kind in ["personal", "public"] or
+        m.kind == "public" or
+          (m.kind == "personal" and m.owner_user_id in ^user_ids) or
           m.id in subquery(corporation_mask_ids) or
           (m.kind == "corporation" and m.eve_owner_id in ^corporation_ids) or
           (m.kind == "alliance" and m.eve_owner_id in ^alliance_ids) or
@@ -297,14 +330,10 @@ defmodule Ztripwire.Masks do
   end
 
   def list_masks_for_character(character_id) do
-    Repo.all(
-      from(m in Mask,
-        join: mm in MaskMembership,
-        on: mm.mask_id == m.id,
-        where: mm.character_id == ^character_id,
-        distinct: true
-      )
-    )
+    case Repo.get(Character, character_id) do
+      %Character{} = character -> list_masks_for_characters([character])
+      nil -> []
+    end
   end
 
   def list_masks do

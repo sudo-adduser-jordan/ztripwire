@@ -453,13 +453,32 @@ defmodule ZtripwireWeb.Dashboard.AccountTest do
     assert Mapping.list_maps_for_mask(corp_mask.id) != []
   end
 
-  test "the personal mask is shared by every character", %{conn: conn, character: character} do
-    {:ok, other} = Accounts.upsert_character(%{eve_id: 44_100, name: "Other Pilot"})
+  test "the personal mask is scoped to the account", %{conn: conn, character: character} do
+    {:ok, sibling} =
+      Accounts.upsert_character(%{
+        eve_id: 44_100,
+        name: "Sibling Pilot",
+        owner_hash: "shared-account"
+      })
+
+    {:ok, sibling_two} =
+      Accounts.upsert_character(%{
+        eve_id: 44_101,
+        name: "Sibling Two",
+        owner_hash: "shared-account"
+      })
+
+    {:ok, other} = Accounts.upsert_character(%{eve_id: 44_102, name: "Other Pilot"})
 
     {:ok, personal} = Masks.ensure_personal_mask(character)
-    {:ok, same} = Masks.ensure_personal_mask(other)
+    {:ok, same} = Masks.ensure_personal_mask(sibling)
+    {:ok, same_two} = Masks.ensure_personal_mask(sibling_two)
+    {:ok, foreign} = Masks.ensure_personal_mask(other)
 
-    assert personal.id == same.id
+    assert same.id == same_two.id
+    refute personal.id == same.id
+    refute personal.id == foreign.id
+    refute same.id == foreign.id
     assert personal.name == "Private"
 
     {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")

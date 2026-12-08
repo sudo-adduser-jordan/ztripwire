@@ -388,6 +388,7 @@ defmodule Ztripwire.MappingTest do
     {:ok, _} = Mapping.delete_signature(plain, character)
 
     {:ok, comment} = Mapping.create_comment(system, %{body: "hello"}, character)
+    assert comment.mask_id == system.mask_id
     {:ok, _} = Mapping.move_comment(comment, system.id, character)
     {:ok, _} = Mapping.delete_comment(Mapping.get_comment!(comment.id), character)
 
@@ -671,7 +672,11 @@ defmodule Ztripwire.MappingTest do
     assert Mapping.get_system!(perimeter.id).hidden_at == nil
   end
 
-  test "a detached system stays visible without a connection to home", %{map: map} do
+  test "a detached system with a signature stays visible without a connection to home", %{
+    map: map
+  } do
+    {:ok, character} = Accounts.upsert_character(%{eve_id: 99_098, name: "Detached Scan"})
+
     {:ok, home} =
       Mapping.add_system_to_map(map, %{solar_system_id: 31_000_999, name: "J100999"})
 
@@ -682,12 +687,36 @@ defmodule Ztripwire.MappingTest do
         detached: true
       })
 
+    {:ok, _} =
+      Mapping.create_signature(
+        detached,
+        %{sig_id: "RAN-001", site_type: "unknown"},
+        character
+      )
+
     {:ok, _map} = Mapping.update_map(map, %{home_solar_system_id: home.solar_system_id})
 
     assert Enum.any?(Mapping.list_chain_systems(map, false), &(&1.id == detached.id))
 
     assert {0, 0, 0} = Mapping.sync_map_after_signature_change(detached, [])
     assert Mapping.get_system!(detached.id).hidden_at == nil
+  end
+
+  test "a detached system with no content is pruned from the chain", %{map: map} do
+    {:ok, home} =
+      Mapping.add_system_to_map(map, %{solar_system_id: 31_000_998, name: "J100998"})
+
+    {:ok, stale} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 30_001_384,
+        name: "Rancer",
+        detached: true
+      })
+
+    {:ok, _map} = Mapping.update_map(map, %{home_solar_system_id: home.solar_system_id})
+
+    assert %{stale: 1} = Mapping.reconcile_mask(map.mask_id)
+    assert Mapping.get_system(stale.id) == nil
   end
 
   test "list_system_stats/1 returns activity keyed by system id" do

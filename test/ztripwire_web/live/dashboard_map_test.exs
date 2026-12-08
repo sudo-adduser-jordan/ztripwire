@@ -1123,6 +1123,7 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     html = render(view)
     assert html =~ "Jita"
     assert has_element?(view, "#system-favorite")
+    assert view |> element("#favorite-node--1") |> render() =~ "fill-primary/30"
   end
 
   test "favoriting an off-chain system stores it without adding a chain row", %{
@@ -1870,6 +1871,10 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     assert html =~ "J150777"
     assert has_element?(all_view, "#node--31000777[data-ephemeral='true']")
 
+    all_view |> element("#node--31000777") |> render_click()
+
+    assert all_view |> element("#node--31000777") |> render() =~ "fill-primary/30"
+
     render_click(all_view, "refresh-occupants", %{})
 
     assert has_element?(all_view, "#occupant-tip--31000777")
@@ -1877,6 +1882,80 @@ defmodule ZtripwireWeb.Dashboard.MapTest do
     refute Mapping.get_system_by_solar(mask.id, 31_000_777)
 
     assert render_click(all_view, "switch-map", %{"id" => to_string(map.id)}) =~ "J150777"
+  end
+
+  test "known space drops a detached system with no signatures or occupants", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, map, home} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, map} =
+      Mapping.update_map(map, %{
+        home_solar_system_id: home.solar_system_id,
+        home_name: home.name
+      })
+
+    {:ok, stale} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 31_000_999,
+        name: "J150999",
+        detached: true
+      })
+
+    {:ok, _} = Settings.update(character, %{show_all: true})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    refute has_element?(view, "#node-#{stale.id}")
+    assert Mapping.get_system(stale.id) == nil
+  end
+
+  test "a detached system with a signature or a linked gate peer stays on the map", %{
+    conn: conn,
+    character: character
+  } do
+    {mask, map, home} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, map} =
+      Mapping.update_map(map, %{
+        home_solar_system_id: home.solar_system_id,
+        home_name: home.name
+      })
+
+    {:ok, scanned} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 31_000_997,
+        name: "J150997",
+        detached: true
+      })
+
+    {:ok, peer} =
+      Mapping.add_system_to_map(map, %{
+        solar_system_id: 31_000_998,
+        name: "J150998",
+        detached: true
+      })
+
+    {:ok, _} =
+      Mapping.create_signature(
+        scanned,
+        %{sig_id: "DET-997", site_type: "wormhole", type_name: "K162"},
+        character
+      )
+
+    {:ok, _, _} =
+      Mapping.upsert_connection(mask.id, scanned.id, peer.id, %{
+        hole_type: Mapping.gate_hole_type(),
+        source: "gate"
+      })
+
+    {:ok, _} = Settings.update(character, %{show_all: true})
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    assert has_element?(view, "#node-#{scanned.id}")
+    assert has_element?(view, "#node-#{peer.id}")
   end
 
   test "layout reloads connections so edges follow the new node positions", %{

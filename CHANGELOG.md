@@ -54,6 +54,12 @@
 - The map zoom stops at 200%.
 - All dashboard modal boxes share the same slightly translucent, blurred
   background instead of only the edit modals being translucent.
+- Personal masks are scoped per EVE account instead of one shared global
+  Private mask, so separate logins no longer see each other's chain.
+- Known space hides detached systems with no signatures, characters, notes,
+  favorites or links, and reconcile prunes those empty rows.
+- Selected solar systems highlight ephemeral known-space nodes and favorite
+  leaves as well as chain systems, and the map header shows off-chain names.
 
 ### Fixed
 
@@ -116,6 +122,12 @@
   system, mirroring Tripwire's paired-signature model, so a linked system no
   longer shows an empty signature list. Re-pasting or re-saving keeps one
   counterpart per code.
+- Opening a wormhole signature or toggling a sticky note now ignores ids from
+  another mask instead of reading or writing that chain.
+- Notes saved from the map store the owning mask id, and existing null note
+  mask ids are backfilled.
+- Occupant badges follow ephemeral known-space nodes by solar system id instead
+  of disappearing when the real chain row is hidden.
 
 ### Removed
 

@@ -5,11 +5,14 @@ defmodule Ztripwire.Mapping do
   alias Ztripwire.Accounts.Character
 
   alias Ztripwire.Mapping.{
+    Comment,
+    Flare,
     MapConnection,
     MapSystem,
     MapViewSystem,
     Signature,
     SystemActivity,
+    SystemStat,
     WormholeSignatures
   }
 
@@ -544,8 +547,67 @@ defmodule Ztripwire.Mapping do
     :ok = delete_unlinked_unknowns(mask_id)
     _ = hide_detached_systems(mask_id)
     unhidden = unhide_reachable(mask_id)
+    stale = prune_stale_detached_systems(mask_id)
 
-    %{pruned: pruned, unhidden: unhidden}
+    %{pruned: pruned, unhidden: unhidden, stale: stale}
+  end
+
+  def prune_stale_detached_systems(mask_id) do
+    systems =
+      Repo.all(
+        from(s in MapSystem,
+          where: s.mask_id == ^mask_id,
+          select: %{id: s.id, solar_system_id: s.solar_system_id, detached: s.detached}
+        )
+      )
+
+    home_solars =
+      Repo.all(
+        from(m in ChainMap,
+          where: m.mask_id == ^mask_id and not is_nil(m.home_solar_system_id),
+          select: m.home_solar_system_id
+        )
+      )
+      |> MapSet.new()
+
+    home_ids =
+      for system <- systems, MapSet.member?(home_solars, system.solar_system_id), do: system.id
+
+    occupied =
+      mask_id
+      |> Ztripwire.Tracking.list_occupants()
+      |> MapSet.new(& &1.system_id)
+
+    keep =
+      connected_system_ids(mask_id)
+      |> MapSet.new()
+      |> MapSet.union(MapSet.new(content_system_ids(mask_id)))
+      |> MapSet.union(occupied)
+      |> MapSet.union(MapSet.new(home_ids))
+
+    stale_ids =
+      for system <- systems,
+          system.detached,
+          not MapSet.member?(keep, system.id),
+          not MapSet.member?(home_solars, system.solar_system_id),
+          do: system.id
+
+    delete_stale_systems(stale_ids)
+  end
+
+  defp delete_stale_systems([]), do: 0
+
+  defp delete_stale_systems(ids) do
+    Repo.transaction(fn ->
+      Repo.delete_all(from(p in MapViewSystem, where: p.map_system_id in ^ids))
+      Repo.delete_all(from(s in Signature, where: s.map_system_id in ^ids))
+      Repo.delete_all(from(c in Comment, where: c.map_system_id in ^ids))
+      Repo.delete_all(from(f in Flare, where: f.map_system_id in ^ids))
+      Repo.delete_all(from(s in SystemStat, where: s.map_system_id in ^ids))
+      Repo.delete_all(from(s in MapSystem, where: s.id in ^ids))
+    end)
+
+    length(ids)
   end
 
   defp reconcile_unknown_nodes(mask_id) do
@@ -1273,6 +1335,7 @@ defmodule Ztripwire.Mapping do
       hide_orphan_systems(system.mask_id, candidates)
       hide_detached_systems(system.mask_id)
       delete_unlinked_unknowns(system.mask_id)
+      prune_stale_detached_systems(system.mask_id)
       broadcast_map_update(system.mask_id)
     end)
 
@@ -1306,6 +1369,47 @@ defmodule Ztripwire.Mapping do
         distinct: true
       )
     )
+  end
+
+  def content_system_ids(mask_id) do
+    system_ids = from(s in MapSystem, where: s.mask_id == ^mask_id, select: s.id)
+
+    signature_ids =
+      Repo.all(
+        from(sig in Signature,
+          where: sig.map_system_id in subquery(system_ids),
+          select: sig.map_system_id,
+          distinct: true
+        )
+      )
+
+    comment_ids =
+      Repo.all(
+        from(c in Comment,
+          where: c.map_system_id in subquery(system_ids) and c.body != ^@welcome_shortcuts,
+          select: c.map_system_id,
+          distinct: true
+        )
+      )
+
+    flare_ids =
+      Repo.all(
+        from(f in Flare,
+          where: f.map_system_id in subquery(system_ids),
+          select: f.map_system_id,
+          distinct: true
+        )
+      )
+
+    favorite_ids =
+      Repo.all(
+        from(s in MapSystem,
+          where: s.mask_id == ^mask_id and s.favorite,
+          select: s.id
+        )
+      )
+
+    Enum.uniq(signature_ids ++ comment_ids ++ flare_ids ++ favorite_ids)
   end
 
   def upsert_signatures(%MapSystem{} = system, entries, %Character{id: character_id})
@@ -1735,6 +1839,7 @@ defmodule Ztripwire.Mapping do
          |> Ztripwire.Mapping.Comment.changeset(
            merge_attrs(attrs, %{
              map_system_id: system.id,
+             mask_id: system.mask_id,
              character_id: character_id,
              updated_by_id: character_id
            })

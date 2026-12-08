@@ -1,7 +1,7 @@
 defmodule Ztripwire.Tracking.PollerTest do
   use Ztripwire.DataCase, async: false
 
-  alias Ztripwire.Accounts.Character
+  alias Ztripwire.Accounts
   alias Ztripwire.ESI.TokenCache
   alias Ztripwire.Mapping
   alias Ztripwire.Masks
@@ -10,7 +10,14 @@ defmodule Ztripwire.Tracking.PollerTest do
 
   setup do
     eve_id = 900_000 + System.unique_integer([:positive])
-    character = %Character{eve_id: eve_id, name: "Poller Test", refresh_token: "refresh"}
+
+    {:ok, character} =
+      Accounts.upsert_character(%{
+        eve_id: eve_id,
+        name: "Poller Test",
+        refresh_token: "refresh"
+      })
+
     {:ok, mask} = Masks.ensure_personal_mask(character)
     {:ok, map} = Mapping.create_map(%{name: "Poller Home", mask_id: mask.id})
 

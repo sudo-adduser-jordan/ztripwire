@@ -3,17 +3,22 @@ defmodule Ztripwire.MasksTest do
 
   alias Ztripwire.{Accounts, Mapping, Masks}
 
-  test "ensure_personal_mask/1 creates one global Private mask" do
+  test "ensure_personal_mask/1 creates one Private mask per account" do
     {:ok, character} = Accounts.upsert_character(%{eve_id: 1, name: "Tester"})
     {:ok, other} = Accounts.upsert_character(%{eve_id: 11, name: "Other Tester"})
 
     {:ok, mask} = Masks.ensure_personal_mask(character)
     assert mask.kind == "personal"
     assert mask.name == "Private"
-    assert is_nil(mask.owner_character_id)
+    assert mask.owner_user_id == character.user_id
+    assert mask.owner_character_id == character.id
 
-    {:ok, reused} = Masks.ensure_personal_mask(other)
+    {:ok, reused} = Masks.ensure_personal_mask(character)
     assert reused.id == mask.id
+
+    {:ok, other_mask} = Masks.ensure_personal_mask(other)
+    assert other_mask.id != mask.id
+    assert other_mask.owner_user_id == other.user_id
   end
 
   test "add_membership/2 is idempotent" do

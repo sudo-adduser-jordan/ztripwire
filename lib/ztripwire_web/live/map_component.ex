@@ -109,7 +109,12 @@ defmodule ZtripwireWeb.MapComponent do
       end)
 
     stats = Map.get_lazy(assigns, :stats, fn -> Data.list_system_stats(data, mask_id) end)
-    occupants = Map.get(assigns, :occupants, [])
+
+    occupants =
+      assigns
+      |> Map.get(:occupants, [])
+      |> align_ephemeral_occupants(systems)
+
     wh_sigs = wormhole_sigs(data, mask_id)
     parents = Mapping.tree_parents(systems, layout_connections, root_id: root_id)
     root_ids = MapSet.new(for {id, nil} <- parents, do: id)
@@ -147,7 +152,11 @@ defmodule ZtripwireWeb.MapComponent do
      |> assign(:signature_by_system, signature_by_system)
      |> assign(:footer_by_system, footer_by_system)
      |> assign(:root_ids, root_ids)
-     |> assign(:selected_name, selected_name(visible, Map.get(assigns, :selected_system_id)))
+     |> assign(
+       :selected_name,
+       Map.get(assigns, :selected_system_name) ||
+         selected_name(visible, Map.get(assigns, :selected_system_id))
+     )
      |> assign(:row_groups, groups)
      |> assign(:row_levels, row_levels(groups, visible, map))
      |> assign(:legend_lines, @legend_lines)
@@ -657,7 +666,12 @@ defmodule ZtripwireWeb.MapComponent do
                   rx={@node_radius}
                   stroke-dasharray="6 4"
                   style={"--class-ink: #{node_color(leaf.system)}"}
-                  class="fill-base-200 class-ink-stroke"
+                  class={[
+                    if(selected_system?(leaf.system, assigns),
+                      do: "fill-primary/30 stroke-primary",
+                      else: "fill-base-200 class-ink-stroke"
+                    )
+                  ]}
                   stroke-width="2"
                 >
                   <title>{favorite_edge_title(leaf.system, leaf.parent, leaf.jumps)}</title>
@@ -740,7 +754,7 @@ defmodule ZtripwireWeb.MapComponent do
                   stroke-dasharray={if MapSet.member?(@loop_hint_ids, system.id), do: "6 4"}
                   style={"--class-ink: #{node_color(system)}"}
                   class={[
-                    if(system.id == @selected_system_id,
+                    if(selected_system?(system, assigns),
                       do: "fill-primary/30 stroke-primary",
                       else: "fill-base-200 class-ink-stroke"
                     ),
@@ -977,6 +991,12 @@ defmodule ZtripwireWeb.MapComponent do
       %{name: name} -> name
       nil -> nil
     end
+  end
+
+  defp selected_system?(system, assigns) do
+    system.id == Map.get(assigns, :selected_system_id) or
+      (is_integer(system.solar_system_id) and
+         system.solar_system_id == Map.get(assigns, :selected_solar_system_id))
   end
 
   defp favorite_edges(leaves) do
@@ -1404,6 +1424,26 @@ defmodule ZtripwireWeb.MapComponent do
     size = Wormholes.likely_wormhole(class1, class2)
 
     "Likely #{size} wormhole (#{class1 || "?"} ➔ #{class2 || "?"})"
+  end
+
+  defp align_ephemeral_occupants(occupants, systems) do
+    ids = MapSet.new(systems, & &1.id)
+
+    by_solar =
+      systems
+      |> Enum.filter(&(is_integer(&1.solar_system_id) and &1.solar_system_id > 0))
+      |> Map.new(&{&1.solar_system_id, &1.id})
+
+    Enum.map(occupants, fn occupant ->
+      if MapSet.member?(ids, occupant.system_id) do
+        occupant
+      else
+        case Map.get(by_solar, occupant.solar_system_id) do
+          nil -> occupant
+          system_id -> %{occupant | system_id: system_id}
+        end
+      end
+    end)
   end
 
   defp occupant_members(occupants) do

@@ -547,4 +547,55 @@ defmodule ZtripwireWeb.Dashboard.SystemTest do
 
     refute html =~ "J199999"
   end
+
+  test "opening a signature on a system outside the chain is ignored", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, foreign_mask} = Masks.create_mask(%{name: "Foreign", kind: "corporation"})
+    {:ok, foreign_map} = Mapping.create_map(%{name: "Foreign", mask_id: foreign_mask.id})
+
+    {:ok, foreign_system} =
+      Mapping.add_system_to_map(foreign_map, %{solar_system_id: 31_000_778, name: "J199998"})
+
+    {:ok, _signature} =
+      Mapping.create_signature(
+        foreign_system,
+        %{sig_id: "FOR-001", site_type: "unknown"},
+        character
+      )
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    send(view.pid, {:open_node_signature, foreign_system.id, nil})
+    html = render(view)
+
+    refute html =~ "J199998"
+    refute has_element?(view, "#sig-modal")
+  end
+
+  test "toggling a note outside the selected system is ignored", %{
+    conn: conn,
+    character: character
+  } do
+    {_mask, _map, _system} = setup_with_system(%{character: character}, "J150321")
+
+    {:ok, foreign_mask} = Masks.create_mask(%{name: "Foreign", kind: "corporation"})
+    {:ok, foreign_map} = Mapping.create_map(%{name: "Foreign", mask_id: foreign_mask.id})
+
+    {:ok, foreign_system} =
+      Mapping.add_system_to_map(foreign_map, %{solar_system_id: 31_000_776, name: "J199997"})
+
+    {:ok, comment} =
+      Mapping.create_comment(foreign_system, %{body: "foreign note"}, character)
+
+    {:ok, view, _html} = live(login(conn, character), ~p"/dashboard")
+
+    send(view.pid, {:toggle_note_sticky, comment.id})
+    render(view)
+
+    refute Mapping.get_comment(comment.id).sticky
+  end
 end

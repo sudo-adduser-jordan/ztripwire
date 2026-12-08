@@ -43,6 +43,8 @@ defmodule ZtripwireWeb.DashboardLive do
         maps: [],
         collapsed_by_map: %{},
         favorite_leaves: [],
+        selected_system_id: nil,
+        selected_solar_system_id: nil,
         selected_system_name: nil,
         demo_state: nil
       )
@@ -546,22 +548,23 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   def handle_info({:open_node_signature, system_id, signature_id}, socket) do
-    case Enum.find(socket.assigns[:systems] || [], &(&1.id == system_id and &1.unknown)) do
-      %{} = system ->
-        {:noreply, open_unknown_signature(socket, system, signature_id)}
+    system = Enum.find(socket.assigns[:systems] || [], &(&1.id == system_id))
+    signature = signature_id && Data.get_signature(data(socket), signature_id)
+    signature_system = signature && Data.get_system(data(socket), signature.map_system_id)
 
-      nil ->
-        if socket.assigns[:map_locked] do
+    with %{} <- system,
+         true <- signature_allowed?(socket, signature_system) do
+      cond do
+        system.unknown ->
+          {:noreply, open_unknown_signature(socket, system, signature_id)}
+
+        socket.assigns[:map_locked] ->
           {:noreply,
            socket |> select_system_and_patch(system_id) |> put_flash(:error, "Map is locked")}
-        else
-          signature = signature_id && Data.get_signature(data(socket), signature_id)
 
-          target =
-            (signature && Data.get_system(data(socket), signature.map_system_id)) ||
-              Data.get_system(data(socket), system_id)
-
-          socket = select_system_and_patch(socket, (target && target.id) || system_id)
+        true ->
+          target = signature_system || system
+          socket = select_system_and_patch(socket, target.id)
 
           socket =
             case signature do
@@ -570,7 +573,9 @@ defmodule ZtripwireWeb.DashboardLive do
             end
 
           {:noreply, socket}
-        end
+      end
+    else
+      _ -> {:noreply, socket}
     end
   end
 
@@ -591,10 +596,8 @@ defmodule ZtripwireWeb.DashboardLive do
 
   def handle_info({:toggle_note_sticky, id}, socket) do
     case Data.get_comment(data(socket), id) do
-      nil ->
-        {:noreply, socket}
-
-      comment ->
+      %{map_system_id: system_id} = comment
+      when system_id == socket.assigns.selected_system_id ->
         case Data.update_comment(
                data(socket),
                comment,
@@ -615,6 +618,9 @@ defmodule ZtripwireWeb.DashboardLive do
           {{:error, _}, _data} ->
             {:noreply, put_flash(socket, :error, "Could not update note")}
         end
+
+      _ ->
+        {:noreply, socket}
     end
   end
 
@@ -937,6 +943,15 @@ defmodule ZtripwireWeb.DashboardLive do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
+  defp signature_allowed?(_socket, nil), do: true
+
+  defp signature_allowed?(socket, %{mask_id: mask_id}) do
+    case socket.assigns[:map] do
+      %{mask_id: current} -> mask_id == current
+      _ -> false
+    end
+  end
+
   defp paste_signatures(socket, text) do
     case SigParser.parse_paste(text) do
       [] ->
@@ -1089,6 +1104,7 @@ defmodule ZtripwireWeb.DashboardLive do
          |> refresh_map_favorites()
          |> apply_tree_layout_with_home(socket.assigns[:map_layout] || "top", map)
          |> assign(:selected_system_id, nil)
+         |> assign(:selected_solar_system_id, nil)
          |> assign(:selected_system_name, nil)
          |> assign(:chart_system, nil)
          |> assign(:system_suggestions, [])
@@ -2907,29 +2923,88 @@ defmodule ZtripwireWeb.DashboardLive do
       Data.list_chain_systems(data(socket), map, socket.assigns.show_all)
 
     systems
-    |> maybe_hide_unscanned(socket, map)
+    |> drop_stale_systems(socket, map)
     |> with_favorites(socket)
   end
 
-  defp maybe_hide_unscanned(systems, socket, map) do
-    with true <- socket.assigns[:show_all],
-         %{mask_id: mask_id, home_solar_system_id: home} <- map do
-      chain_ids =
-        data(socket) |> Data.list_chain_systems(map, false) |> MapSet.new(& &1.id)
+  defp drop_stale_systems(systems, _socket, nil), do: systems
 
-      scanned = MapSet.new(Data.signature_system_ids(data(socket), mask_id))
+  defp drop_stale_systems(systems, _socket, %{mask_id: nil}), do: systems
 
-      occupied =
-        data(socket)
-        |> Data.occupants(mask_id, socket.assigns[:mask])
-        |> MapSet.new(& &1.system_id)
+  defp drop_stale_systems([], _socket, _map), do: []
 
-      Enum.filter(systems, fn system ->
-        MapSet.member?(chain_ids, system.id) or MapSet.member?(scanned, system.id) or
-          MapSet.member?(occupied, system.id) or system.solar_system_id == home
+  defp drop_stale_systems(systems, socket, %{mask_id: mask_id} = map) do
+    ids = MapSet.new(systems, & &1.id)
+    connections = Data.list_connections_with_endpoints(data(socket), mask_id)
+
+    chain_ids =
+      data(socket)
+      |> Data.list_chain_systems(map, false)
+      |> Enum.reject(& &1.detached)
+      |> MapSet.new(& &1.id)
+
+    content_ids = MapSet.new(Data.list_content_system_ids(data(socket), mask_id))
+
+    occupied =
+      data(socket)
+      |> Data.occupants(mask_id, socket.assigns[:mask])
+      |> MapSet.new(& &1.system_id)
+
+    linked =
+      Enum.reduce(connections, MapSet.new(), fn {_connection, from, to}, acc ->
+        acc |> MapSet.put(from.id) |> MapSet.put(to.id)
       end)
-    else
-      _ -> systems
+
+    seeds =
+      chain_ids
+      |> MapSet.union(content_ids)
+      |> MapSet.union(occupied)
+      |> MapSet.union(linked)
+      |> MapSet.intersection(ids)
+
+    keep = connected_system_ids(systems, connections, seeds)
+
+    Enum.filter(systems, &MapSet.member?(keep, &1.id))
+  end
+
+  defp connected_system_ids(systems, connections, seeds) do
+    ids = MapSet.new(systems, & &1.id)
+
+    adjacency =
+      Enum.reduce(connections, %{}, fn {_connection, from, to}, acc ->
+        if MapSet.member?(ids, from.id) and MapSet.member?(ids, to.id) do
+          acc
+          |> Map.update(from.id, [to.id], &[to.id | &1])
+          |> Map.update(to.id, [from.id], &[from.id | &1])
+        else
+          acc
+        end
+      end)
+
+    MapSet.intersection(seeds, ids)
+    |> MapSet.to_list()
+    |> :queue.from_list()
+    |> reachable_ids(adjacency, MapSet.intersection(seeds, ids))
+  end
+
+  defp reachable_ids(queue, adjacency, seen) do
+    case :queue.out(queue) do
+      {:empty, _queue} ->
+        seen
+
+      {{:value, id}, rest} ->
+        {rest, seen} =
+          adjacency
+          |> Map.get(id, [])
+          |> Enum.reduce({rest, seen}, fn neighbor, {queue, visited} ->
+            if MapSet.member?(visited, neighbor) do
+              {queue, visited}
+            else
+              {:queue.in(neighbor, queue), MapSet.put(visited, neighbor)}
+            end
+          end)
+
+        reachable_ids(rest, adjacency, seen)
     end
   end
 
@@ -3206,6 +3281,7 @@ defmodule ZtripwireWeb.DashboardLive do
   defp assign_blank_view(socket) do
     socket
     |> assign(:selected_system_id, nil)
+    |> assign(:selected_solar_system_id, nil)
     |> assign(:selected_system_name, nil)
     |> assign(:chart_system, nil)
     |> assign(:system_suggestions, [])
@@ -3312,6 +3388,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> refresh_map_favorites()
     |> apply_tree_layout_with_home(socket.assigns[:map_layout] || "top", map)
     |> assign(:selected_system_id, nil)
+    |> assign(:selected_solar_system_id, nil)
     |> assign(:selected_system_name, nil)
     |> assign(:chart_system, nil)
     |> assign(:system_suggestions, [])
@@ -3401,6 +3478,7 @@ defmodule ZtripwireWeb.DashboardLive do
     |> assign_layouts()
     |> apply_tree_layout_with_home(settings.map_layout, map)
     |> assign(:selected_system_id, nil)
+    |> assign(:selected_solar_system_id, nil)
     |> assign(:selected_system_name, nil)
     |> assign(:chart_system, nil)
     |> assign(:undo, %{})
@@ -3744,16 +3822,22 @@ defmodule ZtripwireWeb.DashboardLive do
       Enum.find(socket.assigns.systems, &(&1.id == system_id)) ||
         Data.get_system(data(socket), system_id)
 
-    socket =
-      socket
-      |> assign_selection_reset()
-      |> assign(:selected_system_id, system_id)
-      |> assign(:selected_system_name, selected_system_name(socket.assigns.systems, system_id))
-      |> assign(:chart_system, chart_system)
-      |> assign(:signatures, Data.list_signatures(data(socket), system_id))
-      |> assign(:comments, Data.list_comments(data(socket), system_id))
+    with %{mask_id: mask_id} <- chart_system,
+         true <- is_nil(socket.assigns[:map]) or mask_id == socket.assigns.map.mask_id do
+      socket =
+        socket
+        |> assign_selection_reset()
+        |> assign(:selected_system_id, system_id)
+        |> assign(:selected_solar_system_id, positive_solar(chart_system))
+        |> assign(:selected_system_name, selected_system_name(socket.assigns.systems, system_id))
+        |> assign(:chart_system, chart_system)
+        |> assign(:signatures, Data.list_signatures(data(socket), system_id))
+        |> assign(:comments, Data.list_comments(data(socket), system_id))
 
-    schedule_system_detail(socket, chart_system)
+      schedule_system_detail(socket, chart_system)
+    else
+      _ -> socket
+    end
   end
 
   defp select_gate_system(socket, solar_system_id, opts \\ []) do
@@ -3771,13 +3855,18 @@ defmodule ZtripwireWeb.DashboardLive do
         end
 
       nil ->
-        case Systems.Catalog.get(solar_system_id) do
+        system =
+          Systems.Catalog.get(solar_system_id) ||
+            Enum.find(socket.assigns[:systems] || [], &(&1.solar_system_id == solar_system_id))
+
+        case system do
           %{name: name} = system ->
             socket =
               socket
               |> assign_selection_reset()
               |> assign(:chart_system, system)
               |> assign(:selected_system_id, nil)
+              |> assign(:selected_solar_system_id, solar_system_id)
               |> assign(:selected_system_name, name)
               |> schedule_system_detail(system)
 
@@ -3794,17 +3883,28 @@ defmodule ZtripwireWeb.DashboardLive do
   end
 
   defp select_named_offchain(socket, system_name, systems) do
-    case Systems.Catalog.find(system_name) do
-      %{solar_system_id: solar_system_id} when is_integer(solar_system_id) ->
-        if chart_solar(socket.assigns[:chart_system]) == solar_system_id and
-             is_nil(socket.assigns[:selected_system_id]) do
-          {:noreply, socket}
-        else
-          {:noreply, select_gate_system(socket, solar_system_id, patch: false)}
-        end
+    lowered = String.downcase(system_name)
 
-      _ ->
-        {:noreply, select_preferred(socket, systems)}
+    case Enum.find(
+           systems,
+           &(String.downcase(&1.name || "") == lowered and &1.solar_system_id > 0)
+         ) do
+      %{solar_system_id: solar_system_id} ->
+        {:noreply, select_gate_system(socket, solar_system_id, patch: false)}
+
+      nil ->
+        case Systems.Catalog.find(system_name) do
+          %{solar_system_id: solar_system_id} when is_integer(solar_system_id) ->
+            if chart_solar(socket.assigns[:chart_system]) == solar_system_id and
+                 is_nil(socket.assigns[:selected_system_id]) do
+              {:noreply, socket}
+            else
+              {:noreply, select_gate_system(socket, solar_system_id, patch: false)}
+            end
+
+          _ ->
+            {:noreply, select_preferred(socket, systems)}
+        end
     end
   end
 
@@ -3820,6 +3920,12 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp chart_solar(%{solar_system_id: solar_system_id}), do: solar_system_id
   defp chart_solar(_), do: nil
+
+  defp positive_solar(%{solar_system_id: solar_system_id})
+       when is_integer(solar_system_id) and solar_system_id > 0,
+       do: solar_system_id
+
+  defp positive_solar(_), do: nil
 
   defp kspace_solar?(solar_system_id),
     do: is_integer(solar_system_id) and solar_system_id < 31_000_000
@@ -5234,6 +5340,7 @@ defmodule ZtripwireWeb.DashboardLive do
         socket =
           socket
           |> assign(:selected_system_id, id)
+          |> assign(:selected_solar_system_id, system.solar_system_id)
           |> assign(:selected_system_name, name)
           |> assign(:chart_system, system)
           |> assign(:signatures, Data.list_signatures(data(socket), id))
@@ -5513,8 +5620,6 @@ defmodule ZtripwireWeb.DashboardLive do
 
   defp empty_presence,
     do: %{system_name: nil, online: nil, ship_name: nil, ship_type_id: nil, ship_type_name: nil}
-
-  defp schedule_system_detail(socket, nil), do: socket
 
   defp schedule_system_detail(socket, system) do
     if connected?(socket) do
